@@ -386,7 +386,7 @@ export const es: Record<TextKey, string> = {
   "sync.onlyHereOne": "Hay 1 registro que está solo en este aparato.",
   "sync.onlyHereMany": "Hay {count} registros que están solo en este aparato.",
   "sync.doNotClear": "No borres los datos del navegador.",
-  "sync.mayClear": "No borres los datos del navegador. Si falta espacio, el navegador puede borrarlos solo.",
+  "sync.mayClear": "No borres los datos del navegador. Si falta espacio, el navegador puede borrarlos por su cuenta.",
   "sync.whenSignal": "La app vuelve a intentar cuando regrese la señal. Entrega también tus horas y reportes como siempre.",
   "sync.sendNow": "Mandar ahora",
   "sync.signIn": "Entrar para mandar",
