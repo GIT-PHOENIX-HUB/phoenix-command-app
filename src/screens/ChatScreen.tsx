@@ -40,7 +40,12 @@ export function useConversation(): Conversation {
     turns,
     asking,
     problem,
-    ask: (question) => { if (!asking) void request([...turns, { role: 'user', content: question }]); },
+    ask: (question) => {
+      if (asking) return;
+      // A question that got no answer is replaced, so one the model cannot take never blocks the chat.
+      const answered = problem ? turns.slice(0, -1) : turns;
+      void request([...answered, { role: 'user', content: question }]);
+    },
     askAgain: () => { if (!asking) void request(turns); },
   };
 }
@@ -51,14 +56,13 @@ const ChatScreen: React.FC<{ conversation: Conversation }> = ({ conversation }) 
   const [question, setQuestion] = useState('');
   const end = useRef<HTMLDivElement>(null);
   const tooLong = question.trim().length > MAX_CHAT_LENGTH;
-  const blocked = asking || problem !== null;
 
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [turns, asking, problem]);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const text = question.trim();
-    if (!text || tooLong || blocked) return;
+    if (!text || tooLong || asking) return;
     conversation.ask(text);
     setQuestion('');
   };
@@ -93,7 +97,7 @@ const ChatScreen: React.FC<{ conversation: Conversation }> = ({ conversation }) 
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
         />
-        <Button type="submit" look="primary" aria-label={t('chat.send')} disabled={!question.trim() || tooLong || blocked}>
+        <Button type="submit" look="primary" aria-label={t('chat.send')} disabled={!question.trim() || tooLong || asking}>
           <Send size={22} aria-hidden="true" />
         </Button>
         {tooLong && <p className="voice-failure" role="alert">{t('chat.tooLong', { max: MAX_CHAT_LENGTH })}</p>}

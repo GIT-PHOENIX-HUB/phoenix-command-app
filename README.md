@@ -17,12 +17,12 @@ The Phoenix Command App is the phone and tablet app for the crew: time clock, da
 | Check the types | `npm run typecheck` |
 | Run the tests | `npm test` |
 | Build it | `VITE_API_BASE=https://your-gateway npm run build` |
-| Check the build | `VITE_API_BASE=https://your-gateway npm run verify:build` |
+| Check the build | `VITE_API_BASE=https://your-gateway npm run verify:production` |
 
 How records are kept, and why:
 
 - A punch or a log is written to the phone first, with its own number and the time it was made. It is sent when there is a signal, oldest first.
-- The app says **Stored at the office** only when the gateway says it stored the record and gives it a number. Until then the record stays on the phone and the app says so.
+- The app says **Stored by the office** only when the gateway says it stored the record and gives it a number. Until then the record stays on the phone and the app says so.
 - A location is never made up. A punch without one is kept and waits for it.
 - What each request must look like is in `src/api/contracts.ts`, and nowhere else.
 
@@ -33,7 +33,7 @@ Running the app against a real gateway on this machine, with a made-up worker:
 3. `TEST_API_BASE=http://127.0.0.1:9351 npm run build:test`, then `node tests/browser/serve.js .run/test-app 9352 http://127.0.0.1:9351`
 4. `tests/browser/walk.js` walks every screen. Its first lines list what it needs.
 
-The made-up worker exists only under `tests/`. `npm run verify:build` fails if it ever reaches a production build.
+The made-up worker exists only under `tests/`. `npm run verify:production` fails if it ever reaches a production build.
 
 ---
 

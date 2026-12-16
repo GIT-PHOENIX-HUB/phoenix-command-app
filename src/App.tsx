@@ -78,7 +78,7 @@ interface WorkdayProps {
 const Workday: React.FC<WorkdayProps> = ({ person, auth, online, display }) => {
   const [screen, setScreen] = useState<Screen>(() => screenFrom(window.location.search));
   const [settings, setSettings] = useState(false);
-  const field = useField(person, auth.getToken, online);
+  const field = useField(person, auth.getToken, online, Boolean(auth.person));
   const conversation = useConversation();
   const today = dayKey(useNow(60_000));
 

@@ -41,7 +41,8 @@ const SignInScreen: React.FC<SignInScreenProps> = ({ online, lastPerson, onSignI
         <Button look="primary" big disabled={busy || !online} onClick={() => void signIn()}>
           {busy ? t('app.signingIn') : t('app.signIn')}
         </Button>
-        {lastPerson && (!online || failed) && (
+        {/* Always offered: a phone often says it is online when nothing gets through. */}
+        {lastPerson && (
           <>
             <Button big onClick={onWorkOffline}>{t('app.workOffline', { name: lastPerson.name })}</Button>
             <p className="sign-in-help">{t('app.workOfflineHelp')}</p>

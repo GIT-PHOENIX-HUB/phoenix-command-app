@@ -127,7 +127,7 @@ main { display: block; }
 .card-head h2 { border-left: 4px solid var(--gold-line); padding-left: .6rem; overflow-wrap: anywhere; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: .55rem;
-  min-height: 52px; padding: .5rem 1rem;
+  min-height: 52px; min-width: 52px; padding: .5rem 1rem;
   border-radius: 10px; border: 2px solid var(--line); background: var(--card); color: var(--ink);
   font-weight: 650; text-decoration: none; text-align: center; line-height: 1.2; cursor: pointer;
 }

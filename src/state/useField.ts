@@ -35,7 +35,7 @@ export interface Field {
 const isWaiting = (record: Sendable) => record.state === 'waiting' || record.state === 'needs_place';
 
 /** Everything the worker records on this device, and its way to the office. */
-export function useField(person: Person, getToken: Auth['getToken'], online: boolean): Field {
+export function useField(person: Person, getToken: Auth['getToken'], online: boolean, signedIn: boolean): Field {
   const punchList = useMemo(() => recordList<Punch>(localStorage, `phoenix-punches:${person.id}`), [person.id]);
   const logList = useMemo(() => recordList<LogRecord>(localStorage, `phoenix-logs:${person.id}`), [person.id]);
 
@@ -140,6 +140,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     await send({ ask: true });
   }, [punchList, logList, reload, send]);
 
+  // Runs at once when the signal returns and when a sign-in finishes, then keeps trying.
   useEffect(() => {
     reload();
     if (!online) return undefined;
@@ -151,7 +152,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(timer);
     };
-  }, [online, reload, send]);
+  }, [online, signedIn, reload, send]);
 
   // Another open tab changed a list.
   useEffect(() => {

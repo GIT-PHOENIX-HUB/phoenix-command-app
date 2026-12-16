@@ -48,9 +48,11 @@ const writes = async (path) => (await readFile(REQUESTS, 'utf8').catch(() => '')
 
 const PHOTO = Buffer.from(await readFile(new URL('../../public/icon-192.png', import.meta.url)));
 const results = [];
+let current;
 const only = process.env.ONLY?.split(',');
 const browser = await chromium.launch();
 
+try {
 for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   const w = WORDS[view.lang];
   const context = await browser.newContext({
@@ -64,6 +66,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
     colorScheme: 'light',
   });
   let page = await context.newPage();
+  current = () => page.screenshot({ path: join(SHOTS, `${view.name}-stopped-here.png`) });
   const faults = [];
   const outside = [];
   const watch = (target) => {
@@ -229,7 +232,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await tab('home');
   await shoot('home-after');
   await page.locator('.bar').getByRole('button', { name: w.settings }).click();
-  await page.getByText(w.dark, { exact: true }).click();
+  await page.getByRole('radio', { name: w.dark, exact: true }).check();
   await shoot('settings-dark', false);
   await page.getByRole('button', { name: w.close, exact: true }).click();
   for (const name of ['home', 'clock', 'log', 'chat']) {
@@ -246,5 +249,10 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   console.log(results.at(-1));
   await context.close();
 }
-await browser.close();
+} catch (error) {
+  await current?.();
+  throw error;
+} finally {
+  await browser.close();
+}
 console.log(`walked ${results.length} views`);
