@@ -7,6 +7,7 @@
  */
 import { DRAFT_KEY, readDraft } from './draft.ts';
 import { emptyLog, isStarted } from './log.ts';
+import { isProven } from './owner.ts';
 import { recordList } from './store.ts';
 import type { KeyValue } from './store.ts';
 import type { LogForm, LogRecord, Punch } from './types.ts';
@@ -26,8 +27,7 @@ const KINDS = ['phoenix-punches:', 'phoenix-logs:', DRAFT_KEY];
 export function olderRecords(storage: KeyValue & Pick<Storage, 'length' | 'key'>): Older[] {
   const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index) ?? '');
   const names = KINDS.flatMap((kind) => keys.filter((key) => key.startsWith(kind)).map((key) => key.slice(kind.length)));
-  // An id has a slash between the tenant and the person. No username has one.
-  return [...new Set(names)].filter((name) => name && !name.includes('/')).sort().flatMap((username) => {
+  return [...new Set(names)].filter((name) => name && !isProven(name)).sort().flatMap((username) => {
     const punches = recordList<Punch>(storage, `phoenix-punches:${username}`).read();
     const logs = recordList<LogRecord>(storage, `phoenix-logs:${username}`).read();
     const { form } = readDraft(storage, username, emptyLog({ name: '', job: null, now: new Date() }));
