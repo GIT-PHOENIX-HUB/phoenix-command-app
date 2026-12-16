@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Job, ReadResult } from '../api/contracts.ts';
+import OlderRecords from '../components/OlderRecords';
 import { Button, Card, HandIn, LookBadge, ReadProblem, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
 import { hoursBetween, looksBetween, stretches } from '../field/timeclock.ts';
@@ -77,6 +78,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({ name, field, draftStarted, jobs
             <p className="help">{t('home.jobsMore', { shown: jobs.data.items.length, total: jobs.data.total })}</p>
           )}
         </Card>}
+        <OlderRecords older={field.older} />
       </div>
     </div>
   );

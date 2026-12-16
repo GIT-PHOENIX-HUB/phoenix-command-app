@@ -1,26 +1,27 @@
 import React from 'react';
+import type { Older } from '../field/older.ts';
 import { useLanguage } from '../i18n/LanguageContext';
-import type { Field } from '../state/useField.ts';
-import { Button, Message } from './ui';
+import { olderText } from '../i18n/record.ts';
+import { Card, CopyButton } from './ui';
 
-/** Asks the signed-in worker about records kept under their username alone. Says how many and when, not what is in them. */
-const OlderRecords: React.FC<{ field: Field; username: string }> = ({ field, username }) => {
+/** Says that records with no proven owner are here, and copies them for the office. */
+const OlderRecords: React.FC<{ older: Older[] }> = ({ older }) => {
   const { t, format } = useLanguage();
-  const { older } = field;
-  if (!older) return null;
+  if (older.length === 0) return null;
   return (
-    <div className="older">
-      <Message tone="warn">
-        <p>
-          {older.first && older.last
-            ? t('older.text', { username, first: format.dayTime(older.first), last: format.dayTime(older.last), punches: older.punches.length, logs: older.logs.length })
-            : t('older.draftOnly', { username })}
-        </p>
-        <p>{t('older.help')}</p>
-        <Button onClick={() => void field.answerOlder(true)}>{t('older.mine')}</Button>
-        <Button onClick={() => void field.answerOlder(false)}>{t('older.notMine')}</Button>
-      </Message>
-    </div>
+    <Card title={t('older.title')}>
+      <p>{t('older.help')}</p>
+      {older.map((each) => (
+        <div key={each.username} className="older">
+          <p><strong>{each.username}</strong></p>
+          <p>
+            {t('older.count', { punches: each.punches.length, logs: each.logs.length + Number(each.draft !== null) })}
+            {each.first && each.last && ` ${t('older.dates', { first: format.dayTime(each.first), last: format.dayTime(each.last) })}`}
+          </p>
+          <CopyButton text={() => olderText(each, t, format)}>{t('older.copy')}</CopyButton>
+        </div>
+      ))}
+    </Card>
   );
 };
 

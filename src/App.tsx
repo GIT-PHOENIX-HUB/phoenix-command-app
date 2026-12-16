@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { gateway } from './api/gateway.ts';
 import { Shell } from './components/Shell';
-import OlderRecords from './components/OlderRecords';
 import SettingsPanel from './components/SettingsPanel';
 import SignInFirst from './components/SignInFirst';
 import SyncBar from './components/SyncBar';
@@ -118,8 +117,6 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
   const draft = useDraft(person.id, visit, () => (
     emptyLog({ name: person.name, job: field.state.job, now: new Date() })
   ));
-  const { lookForParked } = draft;
-  useEffect(() => lookForParked(), [field.older, lookForParked]);
 
   const { getToken } = auth;
   const [jobs, reloadJobs] = useReading(async () => gateway.jobs(today, await getToken()), [today, person.id, signedIn]);
@@ -156,12 +153,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
         onGo={go}
         onSettings={() => setSettings(true)}
         unsigned={signedIn ? null : { name: person.name, online, onSignIn: () => void auth.signIn() }}
-        bar={(
-          <>
-            <SyncBar field={field} draft={draft.form} online={online} onSignIn={() => void signInToSend()} />
-            {signedIn && <OlderRecords field={field} username={person.username ?? ''} />}
-          </>
-        )}
+        bar={<SyncBar field={field} draft={draft.form} online={online} onSignIn={() => void signInToSend()} />}
       >
         {screen === 'home' && (
           <HomeScreen name={person.name} field={field} draftStarted={isStarted(draft.form) || draft.parked.length > 0} jobs={jobs} onReloadJobs={reloadJobs} onGo={go} />

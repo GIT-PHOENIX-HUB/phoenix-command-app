@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildTimePunch } from '../src/api/contracts.ts';
+import { buildJobSwitch, buildTimePunch } from '../src/api/contracts.ts';
 import { clockWatch } from '../src/field/clockwatch.ts';
 import {
-  breakNeedsAnswer, clockState, hoursBetween, looksBetween, looksForgotten, markAhead, punchFor, stretches, weekDays,
+  breakNeedsAnswer, clockState, hoursBetween, heldPunches, looksBetween, looksForgotten, markAhead, punchFor, stretches, weekDays,
 } from '../src/field/timeclock.ts';
 import { dayFromKey, dayKey, dayStart, weekStart } from '../src/field/worktime.ts';
 import { punchText } from '../src/i18n/record.ts';
@@ -187,6 +187,60 @@ test('the clock watch sees a clock set back, open or closed, until it is on a pu
   wall -= 2 * hour;
   watch = open();
   assert.equal(watch.check(), true, 'set back while closed');
+});
+
+const office = (last) => ({ kind: 'conflict', office: last });
+const LAST_IN = { action: 'in', at: at(5).toISOString(), job: 'TEST-1002', id: 'other-phone' };
+
+test('after a refusal the office decides whether the worker is on the clock', () => {
+  const refusedIn = punch({ id: 'a', at: at(7).toISOString(), state: 'refused', problem: office(LAST_IN) });
+  assert.deepEqual(clockState([refusedIn]), { status: 'in', job: { id: 'TEST-1002', title: '' }, since: LAST_IN.at, check: true, inId: 'other-phone' });
+
+  const inThenOut = [punch({ id: 'a', state: 'stored' }), punch({ id: 'b', action: 'out', reason: 'shift_end', state: 'refused', problem: office(null) })];
+  assert.deepEqual([clockState(inThenOut).status, clockState(inThenOut).check], ['out', true]);
+
+  const held = [refusedIn, punch({ id: 'b', action: 'out', reason: 'break_start', at: at(9).toISOString() })];
+  assert.equal(clockState(held).status, 'in', 'a punch that waits behind it changes nothing at the office');
+
+  const silent = { ...refusedIn, problem: { kind: 'conflict' } };
+  assert.deepEqual([clockState([silent]).status, clockState([silent]).check, clockState([silent]).job.id], ['in', true, JOB_A.id], 'with no word from the office the phone\'s own order stands');
+});
+
+test('after a refusal the worker goes on from what the office has, and that punch is sent', () => {
+  const refusedIn = punch({ id: 'a', at: at(7).toISOString(), state: 'refused', problem: office(LAST_IN) });
+  const waiting = punch({ id: 'b', action: 'out', reason: 'break_start', at: at(9).toISOString() });
+  const before = [refusedIn, waiting];
+  const out = punchFor(before, { action: 'stop', now: at(12), place: PLACE, newId: counter('x') });
+  assert.deepEqual([out.action, out.job.id, out.inId], ['out', 'TEST-1002', 'other-phone']);
+  const after = [...before, out];
+  assert.deepEqual([...heldPunches(after)], ['b'], 'only what was pressed before the answer waits');
+  assert.deepEqual([clockState(after).status, clockState(after).check], ['out', true]);
+  const next = punchFor(after, { action: 'start', job: JOB_A, now: at(13), newId: counter('y') });
+  assert.equal(clockState([...after, next]).check, false, 'a new shift starts clean');
+});
+
+test('every clock-out, break and job switch names the clock-in it ends', () => {
+  let punches = [];
+  const newId = counter('p');
+  const press = (action, hour, job = null) => {
+    punches = [...punches, punchFor(punches, { action, job, now: at(hour), place: PLACE, newId })];
+    return punches.at(-1);
+  };
+  const named = (made) => (made.action === 'switch' ? buildJobSwitch(made) : buildTimePunch(made)).in_client_id;
+  const start = press('start', 7, JOB_A);
+  assert.equal(named(start), undefined);
+  assert.equal(named(press('break', 9)), start.id);
+  const back = press('resume', 10);
+  const change = press('switch', 12, JOB_B);
+  assert.equal(named(change), back.id);
+  assert.equal(named(press('stop', 16)), change.id);
+});
+
+test('a clock-out of a shift that started on another phone names no clock-in it does not know', () => {
+  const refusedIn = punch({ id: 'a', at: at(7).toISOString(), state: 'refused', problem: office({ action: 'in', at: at(5).toISOString(), job: '' }) });
+  const out = punchFor([refusedIn], { action: 'stop', now: at(12), place: PLACE, newId: counter('x') });
+  assert.equal('in_client_id' in buildTimePunch(out), false);
+  assert.equal('job_id' in buildTimePunch(out), false);
 });
 
 function watched() {

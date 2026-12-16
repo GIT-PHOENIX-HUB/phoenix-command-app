@@ -87,6 +87,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
       <div className="columns">
         <Card className="clock-card">
           <ClockFace state={state} />
+          {state.check && <Message tone="warn">{t('clock.check')}</Message>}
           {looksForgotten(state, now) && (
             <Message tone="warn">{t('clock.forgotten', { time: format.dayTime(state.since!) })}</Message>
           )}

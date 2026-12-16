@@ -24,15 +24,21 @@ How records are kept, and why:
 - A punch or a log is written to the phone first, with its own number and the time it was made. It is sent when there is a signal, oldest first.
 - The app says **Stored by the office** only when the gateway says it stored the record and gives it a number. Until then the record stays on the phone and the app says so.
 - A location is never made up. A punch without one is kept and waits for it.
-- Signing out shuts a worker's records on that device until the same worker signs in again, which needs a signal. A worker who only closed the app can go on without one.
-- Days and weeks are Denver days, whatever the phone is set to. When the phone's clock was set back or a punch is missing, the punch stays as it was made and the total says it needs a look.
+- Records belong to a worker's tenant id and object id, and are sent only with that worker's sign-in. Records an older app kept under a username are never sent or counted. The Home screen shows that they are there and copies them for the office.
+- Signing out shuts a worker's records on that device until the same worker signs in again, which needs a signal. Whoever opens an app that was only closed can go on as that worker, with the name in view, but sees and adds only new records until that worker signs in.
+- After the office refuses a punch, the punches that build on it wait, the clock shows what the office has, and the worker goes on from there.
+- A clock-out, a break and a job switch name the clock-in they end (`in_client_id`).
+- Photos go one at a time after the office has stored their log. One the office does not take is turned into a JPEG first, or stays on the phone with the reason.
+- Days and weeks are Denver days, whatever the phone is set to. When the phone's clock was changed or a punch is missing, the punch stays as it was made and the total says it needs a look.
 - Switching jobs is one record and one request, so the office has both halves or neither.
 - What each request must look like is in `src/api/contracts.ts`, and nowhere else.
 
 Running the app against a real gateway on this machine, with a made-up worker:
 
+The gateway keeps records, so every run needs new data folders. It needs the gateway's own packages and `pyjwt[crypto]` and `pillow`.
+
 1. `python tests/live/serve_gateway.py <copy of python-runtime> .run/open 9351`, and again for `.run/secured 9353 --secured`.
-2. `LIVE_GATEWAY=http://127.0.0.1:9351 LIVE_GATEWAY_SECURED=http://127.0.0.1:9353 npm run test:live`
+2. `LIVE_GATEWAY=http://127.0.0.1:9351 LIVE_DATA=.run/open LIVE_GATEWAY_SECURED=http://127.0.0.1:9353 LIVE_DATA_SECURED=.run/secured npm run test:live`
 3. `TEST_API_BASE=http://127.0.0.1:9351 npm run build:test`, then `node tests/browser/serve.js .run/test-app 9352 http://127.0.0.1:9351`
 4. `tests/browser/walk.js` walks every screen. Its first lines list what it needs.
 

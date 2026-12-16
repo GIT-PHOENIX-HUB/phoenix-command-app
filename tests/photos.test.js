@@ -70,6 +70,38 @@ test('a photo the office will not take, or that the device lost, does not stop t
   assert.deepEqual(photoCount(list.read()[0]), { atOffice: 1, total: 4, stuck: 3 });
 });
 
+test('an office that is busy or full gets the photo later', async () => {
+  const answers = [
+    new GatewayProblem({ kind: 'busy', status: 429, retryAfter: 30 }),
+    new GatewayProblem({ kind: 'down', status: 503, code: 'DEP_BLOCKED' }),
+    new GatewayProblem({ kind: 'down', status: 507 }),
+    new GatewayProblem({ kind: 'conflict', status: 409, retryAfter: 60 }),
+    STORED,
+  ];
+  const { list, calls, run } = sending([logRecord({ state: 'stored', officeId: 'log_1', form: photos('p1') })], async () => {
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
+  for (let n = 0; n < 4; n += 1) {
+    assert.ok((await run()).stoppedBy);
+    assert.deepEqual(photoCount(list.read()[0]), { atOffice: 0, total: 1, stuck: 0 });
+  }
+  await run();
+  assert.equal(new Set(calls.map(([, id]) => id)).size, 1);
+  assert.deepEqual(photoCount(list.read()[0]), { atOffice: 1, total: 1, stuck: 0 });
+});
+
+test('a photo of a kind the office refuses is never sent, and stays here with the reason', async () => {
+  const { list, calls, run } = sending([logRecord({ state: 'stored', officeId: 'log_1', form: photos('p1', 'p2') })], async () => STORED, {
+    read: async (id) => new Blob([id], { type: id === 'p1' ? 'image/heic' : 'image/jpeg' }),
+  });
+  await run();
+  assert.deepEqual(calls.map(([, id]) => id), ['p2']);
+  assert.deepEqual([list.read()[0].photoSends.p1.state, list.read()[0].photoSends.p1.problem.code], ['refused', 'PHOTO_KIND']);
+  assert.deepEqual(photoCount(list.read()[0]), { atOffice: 1, total: 2, stuck: 1 });
+});
+
 test('a photo is sent as the picture itself, with its kind and its own id', async () => {
   const calls = [];
   const gateway = createGatewayClient({

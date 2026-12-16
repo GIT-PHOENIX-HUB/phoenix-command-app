@@ -1,5 +1,7 @@
 /** Records as plain text, for handing in the usual way. */
 import type { LogForm, Punch, PunchReason } from '../field/types.ts';
+import type { Older } from '../field/older.ts';
+import { needsLook } from '../field/timeclock.ts';
 import { dayFromKey } from '../field/worktime.ts';
 import { jobName } from '../field/job.ts';
 import type { Format, TextValues } from './text.ts';
@@ -21,7 +23,7 @@ export const PHASE_TEXT: Record<LogForm['phase'], TextKey> = { rough: 'log.rough
 
 export function punchText(punch: Punch, t: Translate, format: Format): string {
   const line = [format.dayTime(punch.at), t(REASON_TEXT[punch.reason]), jobName(punch.job)].filter(Boolean).join(' - ');
-  return punch.look ? `${line} (${t('look.badge')})` : line;
+  return needsLook(punch) ? `${line} (${t('look.badge')})` : line;
 }
 
 export const logTitle = (form: LogForm, format: Format): string => {
@@ -48,4 +50,13 @@ export function logLines(form: LogForm, t: Translate): [string, string][] {
 
 export function logText(form: LogForm, t: Translate, format: Format): string {
   return [logTitle(form, format), ...logLines(form, t).map(([label, value]) => `${label}: ${value}`)].join('\n');
+}
+
+/** For the office, to decide whose these are. */
+export function olderText({ username, punches, logs, draft }: Older, t: Translate, format: Format): string {
+  return [
+    t('older.unproven', { username }),
+    ...punches.map((punch) => `${format.day(new Date(punch.at))}, ${punchText(punch, t, format)}`),
+    ...[...logs.map((log) => log.form), ...(draft ? [draft] : [])].map((form) => `\n${logText(form, t, format)}`),
+  ].join('\n');
 }

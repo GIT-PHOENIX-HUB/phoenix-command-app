@@ -16,6 +16,8 @@ export interface OfficePunch {
   action: 'in' | 'out';
   at: string;
   job: string;
+  /** The id the phone sent it with. Null when the office does not say. */
+  id: string | null;
 }
 
 export interface Problem {
@@ -66,9 +68,9 @@ function kindForStatus(status: number): ProblemKind {
 function officePunch(error: Record<string, unknown>): OfficePunch | null | undefined {
   const last = (error.context as { last?: unknown } | undefined)?.last;
   if (last === null) return null;
-  const { action, punched_at: at, job_id: job } = (last ?? {}) as Record<string, unknown>;
+  const { action, punched_at: at, job_id: job, client_id: id } = (last ?? {}) as Record<string, unknown>;
   if ((action !== 'in' && action !== 'out') || typeof at !== 'string' || Number.isNaN(Date.parse(at))) return undefined;
-  return { action, at, job: typeof job === 'string' ? job : '' };
+  return { action, at, job: typeof job === 'string' ? job : '', id: typeof id === 'string' ? id : null };
 }
 
 /** Reads the gateway's `{error: {code, message, request_id, retry_after, field}}` envelope. */

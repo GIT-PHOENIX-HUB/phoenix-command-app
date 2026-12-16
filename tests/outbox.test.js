@@ -4,7 +4,8 @@ import test from 'node:test';
 import { GatewayProblem } from '../src/api/errors.ts';
 import { problemFromResponse } from '../src/api/errors.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
-import { clockState, heldPunches, needsLook, weekDays } from '../src/field/timeclock.ts';
+import { buildTimePunch } from '../src/api/contracts.ts';
+import { clockState, freezeLook, heldPunches, needsLook, weekDays } from '../src/field/timeclock.ts';
 import { DeviceFullError, leaseLock, recordList } from '../src/field/store.ts';
 import { chainLock, listOf, memoryStorage, punch } from './helpers.js';
 
@@ -142,8 +143,8 @@ test('a 409 keeps the worker\'s punch, marks it, and says what the office has', 
   await run();
   const [, kept] = list.read();
   assert.deepEqual([kept.at, kept.state, needsLook(kept)], ['2026-12-14T23:00:00.000Z', 'refused', true]);
-  assert.deepEqual(kept.problem.office, { action: 'in', at: '2026-12-14T13:30:00.000Z', job: 'TEST-1009' });
-  assert.equal(clockState(list.read()).status, 'out', 'the worker can still punch what comes next');
+  assert.deepEqual(kept.problem.office, { action: 'in', at: '2026-12-14T13:30:00.000Z', job: 'TEST-1009', id: null });
+  assert.deepEqual([clockState(list.read()).status, clockState(list.read()).since], ['in', '2026-12-14T13:30:00.000Z'], 'what the office has');
   const [monday] = weekDays(list.read(), new Date('2026-12-15T16:00:00.000Z'));
   assert.deepEqual([monday.hours, monday.looks], [8, 1]);
 });
@@ -167,6 +168,25 @@ test('a clock-out after the clock was set back is kept through a 409 and goes wh
   await list.update((all) => all.map((p) => (p.state === 'refused' ? { ...p, state: 'waiting' } : p)));
   await run();
   assert.equal(list.read()[1].state, 'stored');
+});
+
+test('a punch marked after a lost answer goes again with the same words, and after a refusal with the new ones', async () => {
+  const bodies = [];
+  const answers = [new GatewayProblem({ kind: 'offline' }), doesNotFit(), STORED];
+  const { list, run } = outbox([punch()], async (record) => {
+    bodies.push(buildTimePunch(record));
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  }, { freeze: freezeLook, thaw: { lookSent: undefined } });
+  await run();
+  await list.update((all) => all.map((p) => ({ ...p, look: 'clock' })));
+  await run();
+  assert.deepEqual(bodies[1], bodies[0], 'the office may have the first one, and takes one number with one content');
+  await list.update((all) => all.map((p) => ({ ...p, state: 'waiting' })));
+  await run();
+  assert.equal(bodies[2].needs_look, 'clock');
+  assert.deepEqual(list.read().map((p) => [p.look, p.state]), [['clock', 'stored']]);
 });
 
 test('without a sign-in nothing is tried and nothing is lost', async () => {

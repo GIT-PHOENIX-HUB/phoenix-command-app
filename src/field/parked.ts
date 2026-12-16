@@ -1,6 +1,6 @@
 /**
- * Logs that were started away from the worker's own draft: without a sign-in,
- * or under an old username. They wait until the signed-in worker opens them.
+ * Logs that were started without a sign-in, away from the worker's own draft.
+ * They wait until the signed-in worker opens them.
  */
 import { draftKey, readDraft, saveDraft } from './draft.ts';
 import { emptyLog, isStarted } from './log.ts';
@@ -44,17 +44,11 @@ function keepPlaces(storage: KeyValue, person: string, list: Place[]): void {
   }
 }
 
-export const hasPlace = (storage: KeyValue, person: string, slot: string) => places(storage, person).some((place) => place.slot === slot);
+const hasPlace = (storage: KeyValue, person: string, slot: string) => places(storage, person).some((place) => place.slot === slot);
 
 /** Says where a log is going to be written, before its first word. */
 export function openPlace(storage: KeyValue, person: string, slot: string): void {
   if (!hasPlace(storage, person, slot)) keepPlaces(storage, person, [...places(storage, person), { slot, opened: false }]);
-}
-
-export function park(storage: KeyValue, person: string, slot: string, form: LogForm): void {
-  const owner = parkedOwner(person, slot);
-  saveDraft(storage, owner, form, readDraft(storage, owner, form).version);
-  openPlace(storage, person, slot);
 }
 
 const blank = () => emptyLog({ name: '', job: null, now: new Date() });

@@ -42,7 +42,7 @@ export const en = {
 
   // Working without a sign-in
   "unsigned.label": "Not signed in. Working as",
-  "unsigned.help": "Not you? Close the app. You can add new punches and a new log. Sign in to see earlier records and to send.",
+  "unsigned.help": "Not you? Close the app. Sign in to send and to see earlier records.",
   "unsigned.signIn": "Sign in",
   "unsigned.first": "Sign in to open this.",
   "unsigned.log": "You can write a new log.",
@@ -73,8 +73,8 @@ export const en = {
   "sync.waiting": "Waiting to be sent.",
   "sync.onlyHereOne": "1 record exists only on this device.",
   "sync.onlyHereMany": "{count} records exist only on this device.",
-  "sync.doNotClear": "Clearing the browser's data would erase them.",
-  "sync.mayClear": "Clearing the browser's data would erase them, and the browser may do it by itself when space runs low.",
+  "sync.doNotClear": "Do not clear the browser's data.",
+  "sync.mayClear": "Do not clear the browser's data. When space is low the browser may clear it by itself.",
   "sync.whenSignal": "The app tries again when the signal returns. Hand in your times and logs the usual way too.",
   "sync.sendNow": "Send now",
   "sync.signIn": "Sign in to send",
@@ -87,11 +87,12 @@ export const en = {
   "sync.keepAgain": "Try to keep it again",
 
   // Records from before workers had ids
-  "older.text": "This device has records kept under {username}, from {first} to {last}: punches {punches}, logs {logs}. Are they yours?",
-  "older.draftOnly": "This device has an unfinished log kept under {username}. Is it yours?",
-  "older.help": "Nothing is sent to the office until you answer. If you say no, it stays locked on this device.",
-  "older.mine": "Yes, mine",
-  "older.notMine": "No, not mine",
+  "older.title": "Found on this phone from before",
+  "older.help": "The office will sort these out. They are not sent and not counted in your hours, because the phone cannot tell whose they are. Copy them and give them to the office.",
+  "older.count": "Punches: {punches}. Logs: {logs}.",
+  "older.dates": "From {first} to {last}.",
+  "older.copy": "Copy for the office",
+  "older.unproven": "OWNER NOT PROVEN. Found on a phone under the name {username}. The office decides whose these are.",
 
   // Record states
   "state.needs_place": "Needs location",
@@ -175,6 +176,7 @@ export const en = {
   "clock.placeDenied": "Location is turned off for this app. Turn it on in your phone's settings, then tap Add location.",
   "clock.placeFailed": "Your location was not found. Move to open sky and tap Add location.",
   "clock.handIn": "Hand in your times the usual way too. The office has a punch from here only when it says \"Stored by the office.\"",
+  "clock.check": "The office needs to check your last punch. Keep punching as you work.",
   "clock.held": "The office did not take one of your punches, so the rest of that shift waits here. Tell the office the right times, then try again.",
   "clock.oldBreak": "Your break started {time} and never ended. What happened?",
   "clock.oldBreakDone": "I was done for the day",
@@ -232,6 +234,7 @@ export const en = {
   "log.addPhoto": "Add photos",
   "log.photosHelp": "Photos go to the office one at a time, after the office stores the log. They stay on this device too.",
   "log.photosAtOffice": "Photos at the office: {count} of {total}",
+  "log.photosKind": "This phone could not turn a photo into a kind the office takes (JPEG, PNG or WebP). It was not sent. It stays on this device.",
   "log.photosStuck": "Photos that did not get there: {count}",
   "log.photoAlt": "Photo {number}",
   "log.photoRemove": "Take photo {number} off this log",
@@ -351,7 +354,7 @@ export const es: Record<TextKey, string> = {
 
   // Working without a sign-in
   "unsigned.label": "Sin entrar. Trabajando como",
-  "unsigned.help": "¿No eres tú? Cierra la app. Puedes agregar marcas nuevas y un reporte nuevo. Entra con tu cuenta para ver lo de antes y para mandar.",
+  "unsigned.help": "¿No eres tú? Cierra la app. Entra con tu cuenta para mandar y para ver lo de antes.",
   "unsigned.signIn": "Entrar",
   "unsigned.first": "Entra con tu cuenta para abrir esto.",
   "unsigned.log": "Puedes hacer un reporte nuevo.",
@@ -382,8 +385,8 @@ export const es: Record<TextKey, string> = {
   "sync.waiting": "Por mandar a la oficina.",
   "sync.onlyHereOne": "Hay 1 registro que está solo en este aparato.",
   "sync.onlyHereMany": "Hay {count} registros que están solo en este aparato.",
-  "sync.doNotClear": "Si borras los datos del navegador, se pierden.",
-  "sync.mayClear": "Si borras los datos del navegador, se pierden. El navegador también puede borrarlos solo si falta espacio.",
+  "sync.doNotClear": "No borres los datos del navegador.",
+  "sync.mayClear": "No borres los datos del navegador. Si falta espacio, el navegador puede borrarlos solo.",
   "sync.whenSignal": "La app vuelve a intentar cuando regrese la señal. Entrega también tus horas y reportes como siempre.",
   "sync.sendNow": "Mandar ahora",
   "sync.signIn": "Entrar para mandar",
@@ -396,11 +399,12 @@ export const es: Record<TextKey, string> = {
   "sync.keepAgain": "Intentar guardarlo",
 
   // Records from before workers had ids
-  "older.text": "Este aparato tiene registros a nombre de {username}, desde {first} hasta {last}: marcas {punches}, reportes {logs}. ¿Son tuyos?",
-  "older.draftOnly": "Este aparato tiene un reporte sin terminar a nombre de {username}. ¿Es tuyo?",
-  "older.help": "No se manda nada a la oficina hasta que contestes. Si dices que no, se queda cerrado en este aparato.",
-  "older.mine": "Sí, es mío",
-  "older.notMine": "No es mío",
+  "older.title": "Estaba en este teléfono desde antes",
+  "older.help": "La oficina va a resolver esto. No se mandan ni cuentan en tus horas, porque el teléfono no sabe de quién son. Cópialos y dáselos a la oficina.",
+  "older.count": "Marcas: {punches}. Reportes: {logs}.",
+  "older.dates": "Desde {first} hasta {last}.",
+  "older.copy": "Copiar para la oficina",
+  "older.unproven": "NO SE SABE DE QUIÉN ES. Estaba en un teléfono a nombre de {username}. La oficina decide de quién es.",
 
   // Record states
   "state.needs_place": "Falta ubicación",
@@ -484,6 +488,7 @@ export const es: Record<TextKey, string> = {
   "clock.placeDenied": "La ubicación está apagada para esta app. Actívala en los ajustes del teléfono y toca Agregar ubicación.",
   "clock.placeFailed": "No se encontró tu ubicación. Sal a cielo abierto y toca Agregar ubicación.",
   "clock.handIn": "Entrega también tus horas como siempre. La oficina tiene una marca de aquí solo cuando dice \"Guardado en la oficina\".",
+  "clock.check": "La oficina tiene que revisar tu última marca. Sigue marcando mientras trabajas.",
   "clock.held": "La oficina no aceptó una de tus marcas, así que el resto de ese turno espera aquí. Dile a la oficina las horas correctas y luego intenta otra vez.",
   "clock.oldBreak": "Tu descanso empezó ({time}) y nunca terminó. ¿Qué pasó?",
   "clock.oldBreakDone": "Ya había terminado ese día",
@@ -541,6 +546,7 @@ export const es: Record<TextKey, string> = {
   "log.addPhoto": "Agregar fotos",
   "log.photosHelp": "Las fotos se mandan a la oficina una por una, después de que la oficina guarde el reporte. También se quedan en este aparato.",
   "log.photosAtOffice": "Fotos en la oficina: {count} de {total}",
+  "log.photosKind": "Este teléfono no pudo convertir una foto a un tipo que acepta la oficina (JPEG, PNG o WebP). No se mandó. Se queda en este aparato.",
   "log.photosStuck": "Fotos que no llegaron: {count}",
   "log.photoAlt": "Foto {number}",
   "log.photoRemove": "Quitar la foto {number} de este reporte",

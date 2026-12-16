@@ -11,7 +11,8 @@ export interface Draft {
 
 export type DraftSave = { kept: true; draft: Draft } | { kept: false; newer: Draft };
 
-export const draftKey = (person: string) => `phoenix-log-draft:${person}`;
+export const DRAFT_KEY = 'phoenix-log-draft:';
+export const draftKey = (person: string) => `${DRAFT_KEY}${person}`;
 
 const isObject = (value: unknown): value is Record<string, unknown> => (
   typeof value === 'object' && value !== null && !Array.isArray(value)

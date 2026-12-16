@@ -18,7 +18,7 @@ const press = (punches, action, time, job = null) => [
 
 test('without a sign-in only whether the worker is clocked in is shown', () => {
   assert.deepEqual(shownPunches(earlier, 'visit-2'), []);
-  assert.deepEqual(shownState(earlier, 'visit-2'), { status: 'in', job: null, since: null });
+  assert.deepEqual(shownState(earlier, 'visit-2'), { status: 'in', job: null, since: null, check: false, inId: null });
   assert.deepEqual(shownLogs([logRecord(), logRecord({ id: 'log-2', unsigned: 'visit-1' })], 'visit-2'), []);
 });
 

@@ -19,7 +19,6 @@ export interface DraftState {
   parked: Parked[];
   /** Puts one of them on the screen. Nothing happens while another log is being written. */
   openParked: (slot: string) => void;
-  lookForParked: () => void;
 }
 
 /**
@@ -109,6 +108,5 @@ export function useDraft(person: string, visit: string | null, empty: () => LogF
       if (save?.kept) show(save.draft.version, save.draft.form, true);
       lookForParked();
     },
-    lookForParked,
   };
 }

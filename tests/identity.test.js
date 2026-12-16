@@ -3,9 +3,13 @@ import test from 'node:test';
 
 import { personOf, tokenOf } from '../src/auth/person.ts';
 import { draftKey, readDraft, saveDraft } from '../src/field/draft.ts';
-import { claimOlder, olderRecords, refuseOlder } from '../src/field/older.ts';
-import { openParked, park, parkedLogs } from '../src/field/parked.ts';
+import { olderCount, olderRecords } from '../src/field/older.ts';
+import { sendWaiting } from '../src/field/outbox.ts';
+import { openParked, openPlace, parkedLogs, parkedOwner } from '../src/field/parked.ts';
 import { recordList } from '../src/field/store.ts';
+import { weekDays } from '../src/field/timeclock.ts';
+import { olderText } from '../src/i18n/record.ts';
+import { formatter, translate } from '../src/i18n/text.ts';
 import { chainLock, logForm, logRecord, memoryStorage, punch } from './helpers.js';
 
 const TENANT = '11111111-2222-3333-4444-555555555555';
@@ -31,7 +35,7 @@ const beforeIds = () => memoryStorage({
 
 test('a worker is their tenant and object id, so a username given to somebody else is somebody else', () => {
   assert.equal(personOf(FIRST).id, `${TENANT}/aaaaaaaa-0000-4000-8000-000000000001`);
-  assert.equal(personOf(FIRST).username, personOf(SECOND).username);
+  assert.equal(FIRST.username.toLowerCase(), SECOND.username.toLowerCase());
   assert.notEqual(personOf(FIRST).id, personOf(SECOND).id);
   assert.equal(personOf(account('', { idTokenClaims: {} })), null, 'an account without the ids is nobody');
 });
@@ -43,42 +47,55 @@ test('a token is used only for the worker whose records are being sent', () => {
   assert.throws(() => tokenOf({ accessToken: 'x', account: null }, personOf(FIRST).id), ({ problem }) => problem.kind === 'signin');
 });
 
-test('records kept under a username wait until their owner says they are theirs', async () => {
+test('records kept under a username are nobody\'s: not sent, not counted, and still there', async () => {
   const storage = beforeIds();
-  const me = personOf(FIRST);
-  const lists = listsOf(storage, me);
-  await lists.punches.update((all) => [...all, punch({ id: 'new-1', at: '2026-12-15T15:00:00.000Z' })]);
+  for (const me of [personOf(FIRST), personOf(SECOND)]) {
+    const lists = listsOf(storage, me);
+    const [found, ...others] = olderRecords(storage);
+    assert.deepEqual([found.username, others.length], ['sample.tech@example.test', 0]);
+    assert.deepEqual([found.punches.length, found.logs.length, found.draft.work, olderCount([found])], [2, 1, 'half written', 4]);
+    assert.deepEqual([found.first, found.last], ['2026-12-14T15:00:00.000Z', '2026-12-14T23:00:00.000Z']);
 
-  const found = olderRecords(storage, me);
-  assert.deepEqual([found.punches.length, found.logs.length, found.draft.work], [2, 1, 'half written']);
-  assert.deepEqual([found.first, found.last], ['2026-12-14T15:00:00.000Z', '2026-12-14T23:00:00.000Z']);
-  assert.deepEqual(lists.punches.read().map((p) => p.id), ['new-1'], 'nothing is taken over by itself');
-
-  await claimOlder(storage, me, lists);
-  assert.deepEqual(lists.punches.read().map((p) => p.id), ['old-1', 'old-2', 'new-1']);
-  assert.deepEqual(lists.logs.read().map((l) => l.id), ['old-log']);
-  assert.deepEqual(parkedLogs(storage, me.id).map(({ form }) => form.work), ['half written']);
-  assert.equal(olderRecords(storage, me), null);
-  assert.equal(JSON.parse(storage.getItem('phoenix-punches:sample.tech@example.test')).length, 2, 'the old copy stays');
+    const sent = [];
+    await sendWaiting({
+      list: lists.punches, lock: chainLock(), getToken: async () => 'token of whoever has the username now',
+      send: async (record) => { sent.push(record.id); return { stored: true, officeId: 'x', keptAt: null }; },
+    });
+    assert.deepEqual([sent, lists.punches.read(), lists.logs.read()], [[], [], []]);
+    assert.ok(weekDays(lists.punches.read(), new Date('2026-12-15T16:00:00.000Z')).every((day) => day.hours === 0));
+  }
+  assert.equal(JSON.parse(storage.getItem('phoenix-punches:sample.tech@example.test')).length, 2);
 });
 
-test('a claim that was cut short is offered again, and finished without doubles', async () => {
-  const storage = beforeIds();
-  const me = personOf(FIRST);
-  const lists = listsOf(storage, me);
-  const full = { ...lists.logs, update: async () => { throw new Error('no room'); } };
-  await assert.rejects(claimOlder(storage, me, { ...lists, logs: full }), /no room/);
-  assert.deepEqual([olderRecords(storage, me).punches.length, olderRecords(storage, me).logs.length], [0, 1]);
-  assert.equal(olderRecords(storage, personOf(SECOND)), null);
-  await claimOlder(storage, me, lists);
-  assert.deepEqual([lists.punches.read().length, lists.logs.read().length, olderRecords(storage, me)], [2, 1, null]);
+test('the copy for the office says whose name they were under, and that the owner is not proven', () => {
+  const [found] = olderRecords(beforeIds());
+  const texts = { en: /owner not proven/i, es: /no se sabe de quién/i };
+  for (const [lang, unproven] of Object.entries(texts)) {
+    const text = olderText(found, (key, values) => translate(lang, key, values), formatter(lang));
+    assert.match(text, unproven);
+    assert.match(text, /sample\.tech@example\.test/);
+    assert.match(text, /TEST-1001/);
+    assert.match(text, /half written/);
+    assert.equal(/33\.45|112\.07/.test(text), false, 'where somebody was is not in it');
+  }
+});
+
+test('a worker\'s own records are not older ones', () => {
+  const id = personOf(FIRST).id;
+  const storage = memoryStorage({
+    [`phoenix-punches:${id}`]: JSON.stringify([punch()]),
+    [draftKey(`${id}#visit-1`)]: JSON.stringify({ version: 1, form: logForm() }),
+    'phoenix-punches:unreadable@example.test': '{',
+  });
+  assert.deepEqual(olderRecords(storage), []);
 });
 
 test('a parked log never takes the place of the one being written', () => {
   const storage = memoryStorage();
   const empty = logForm({ work: '' });
   saveDraft(storage, 'me', logForm({ work: 'mine' }), 0);
-  park(storage, 'me', 'visit-1', logForm({ work: 'parked' }));
+  openPlace(storage, 'me', 'visit-1');
+  saveDraft(storage, parkedOwner('me', 'visit-1'), logForm({ work: 'parked' }), 0);
   assert.equal(openParked(storage, 'me', 'visit-1'), null);
   assert.equal(readDraft(storage, 'me', empty).form.work, 'mine');
 
@@ -86,22 +103,4 @@ test('a parked log never takes the place of the one being written', () => {
   assert.equal(openParked(storage, 'me', 'visit-1').kept, true);
   assert.equal(readDraft(storage, 'me', empty).form.work, 'parked');
   assert.deepEqual(parkedLogs(storage, 'me'), []);
-});
-
-test('once claimed, or refused, they are not offered to the wrong person', async () => {
-  const storage = beforeIds();
-  const [me, other] = [personOf(FIRST), personOf(SECOND)];
-  refuseOlder(storage, other);
-  assert.equal(olderRecords(storage, other), null);
-  assert.equal(olderRecords(storage, me).punches.length, 2, 'still held for their owner');
-  await claimOlder(storage, me, listsOf(storage, me));
-
-  const again = beforeIds();
-  await claimOlder(again, me, listsOf(again, me));
-  assert.equal(olderRecords(again, other), null);
-  await assert.rejects(claimOlder(again, other, listsOf(again, other)), /somebody else/);
-});
-
-test('a worker the phone remembers only by username has no older records to claim', () => {
-  assert.equal(olderRecords(beforeIds(), { id: 'sample.tech@example.test', name: 'Sample Tech' }), null);
 });

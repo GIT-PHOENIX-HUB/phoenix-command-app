@@ -9,8 +9,6 @@ export interface Owner {
   /** Tenant and object id. Separates one worker's records from another's on a shared device. */
   id: string;
   name: string;
-  /** For finding records kept before ids were used. It can be given to somebody else, so it opens nothing. */
-  username?: string;
 }
 
 const LAST_KEY = 'phoenix-last-person';

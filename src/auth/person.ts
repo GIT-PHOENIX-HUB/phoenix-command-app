@@ -10,7 +10,6 @@ export function personOf(account: AccountInfo): Owner | null {
   return {
     id: `${tenant}/${object}`.toLowerCase(),
     name: account.name || account.username,
-    username: account.username.toLowerCase(),
   };
 }
 

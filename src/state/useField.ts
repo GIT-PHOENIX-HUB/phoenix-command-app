@@ -5,13 +5,13 @@ import { clockWatch } from '../field/clockwatch.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
 import { logRecordFrom } from '../field/log.ts';
 import { sendWaiting } from '../field/outbox.ts';
-import { claimOlder, olderRecords, refuseOlder } from '../field/older.ts';
+import { olderCount, olderRecords } from '../field/older.ts';
 import type { Older } from '../field/older.ts';
 import { photosToSend, sendPhotos } from '../field/photosending.ts';
-import { readPhoto } from '../field/photos.ts';
+import { photoForOffice } from '../field/photos.ts';
 import { findPlace } from '../field/place.ts';
 import { DeviceFullError, deviceLock, recordList } from '../field/store.ts';
-import { ClockRuleError, heldPunches, markAhead, punchFor } from '../field/timeclock.ts';
+import { ClockRuleError, freezeLook, heldPunches, markAhead, punchFor } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { JobRef, LogForm, LogRecord, Punch, Sendable } from '../field/types.ts';
 import { shownLogs, shownPunches, shownState } from '../field/unsigned.ts';
@@ -55,9 +55,8 @@ export interface Field {
   /** Sends every punch, or every log, that the office answered without storing. */
   sendUnstored: (kind: 'punches' | 'logs') => Promise<void>;
   send: (options?: { ask?: boolean }) => Promise<void>;
-  /** Records kept under this worker's username alone, until they say whose they are. */
-  older: Older | null;
-  answerOlder: (mine: boolean) => Promise<void>;
+  /** Records with no proven owner, for a person at the office to settle. Empty without a sign-in. */
+  older: Older[];
 }
 
 const isWaiting = (record: Sendable) => record.state === 'waiting' || record.state === 'needs_place';
@@ -84,14 +83,14 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const [stoppedBy, setStoppedBy] = useState<Problem | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const [older, setOlder] = useState<Older | null>(null);
-  const { id, username } = person;
+  const [older, setOlder] = useState<Older[]>([]);
+  const { id } = person;
 
   const reload = useCallback(() => {
     setPunches(punchList.read());
     setLogs(logList.read());
-    setOlder(signedIn ? olderRecords(localStorage, { id, name: '', username }) : null);
-  }, [punchList, logList, signedIn, id, username]);
+    setOlder(signedIn ? olderRecords(localStorage) : []);
+  }, [punchList, logList, signedIn]);
 
   const tokenRef = useRef(getToken);
   tokenRef.current = getToken;
@@ -111,7 +110,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
         )));
       };
       const clock = await sendWaiting({
-        ...common, onAnswer, list: punchList, send: gateway.sendPunch, momentOf: (punch) => punch.at, holds: heldPunches,
+        ...common, onAnswer, list: punchList, send: gateway.sendPunch, momentOf: (punch) => punch.at, holds: heldPunches, freeze: freezeLook, thaw: { lookSent: undefined },
       });
       setPunches(punchList.read());
       const daily = clock.stoppedBy
@@ -120,7 +119,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       setLogs(logList.read());
       const photos = daily.stoppedBy
         ? daily
-        : await sendPhotos({ ...common, list: logList, read: readPhoto, send: gateway.sendPhoto });
+        : await sendPhotos({ ...common, list: logList, read: photoForOffice, send: gateway.sendPhoto });
       setStoppedBy(photos.stoppedBy);
     } catch (error) {
       if (!(error instanceof DeviceFullError)) throw error;
@@ -233,19 +232,6 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     await send({ ask: true });
   }, [punchList, logList, reload, send]);
 
-  const answerOlder = useCallback(async (mine: boolean) => {
-    const owner = { id, name: '', username };
-    try {
-      if (mine) await claimOlder(localStorage, owner, { punches: punchList, logs: logList });
-      else refuseOlder(localStorage, owner);
-    } catch (error) {
-      if (!(error instanceof DeviceFullError)) throw error;
-      setNotice('device_full');
-    }
-    reload();
-    if (mine) await send({ ask: true });
-  }, [id, username, punchList, logList, reload, send]);
-
   // Runs at once when the signal returns and when a sign-in finishes, then keeps trying.
   useEffect(() => {
     reload();
@@ -313,7 +299,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     logs: shown,
     waiting: [...punches, ...shown].filter((record) => isWaiting(record) && !held.has(record.id)).length,
     held,
-    onlyHere: onlyHere(leaving(punches, shown, null)),
+    onlyHere: onlyHere(leaving(punches, shown, null)) + olderCount(older),
     lasting,
     needsPlace: keptPunches.some((punch) => punch.state === 'needs_place'),
     sending,
@@ -328,6 +314,5 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     sendUnstored,
     send,
     older,
-    answerOlder,
   };
 }

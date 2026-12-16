@@ -1,13 +1,13 @@
 // Walks the real app in a browser against a real local gateway, with a made-up worker.
 // Needs: npm run build:test, tests/browser/serve.js and tests/live/serve_gateway.py running.
 // PLAYWRIGHT=<folder of an installed playwright package> APP=http://127.0.0.1:9352
-// REQUESTS=<gateway data folder>/requests.jsonl SHOTS=<folder> node tests/browser/walk.js
+// GATEWAY=http://127.0.0.1:9351 DATA=<a new gateway data folder> SHOTS=<folder> node tests/browser/walk.js
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const { PLAYWRIGHT, APP, REQUESTS, SHOTS } = process.env;
+const { PLAYWRIGHT, APP, GATEWAY, DATA, SHOTS } = process.env;
 const { chromium } = (await import(pathToFileURL(join(PLAYWRIGHT, 'index.js')).href)).default;
 await mkdir(SHOTS, { recursive: true });
 
@@ -23,6 +23,7 @@ const WORDS = {
     addTask: 'Add a task', task: 'Task', qty: 'Count',
     cannot: 'write your times down', signOut: 'Sign out', signOutNow: 'Sign out now', stay: 'Stay signed in', unsent: 'Not sent yet:', notKept: 'Sent, but the office does not store them:',
     handIn: 'Hand in your times the usual way too.', handInLog: 'Hand in your log the usual way too.', unkept: 'did NOT keep this', keepAgain: 'Try to keep it again',
+    onlyHere: /exists? only on this device/, sendAgain: 'Send them again', signInFirst: 'Sign in to open this.', parked: /Another unfinished log/, parkedOpen: 'Open it', photos: 'Photos at the office: 2 of 3', stuck: 'Photos that did not get there: 1', older: 'Found on this phone from before', olderCopy: 'Copy for the office', check: 'The office needs to check your last punch.', officeHas: /The office has: Clocked in.*FAKE-1002/, held: 'Held back', retry: 'Try again',
     copyIt: 'Copy it', copied: 'Copied.', oldBreak: 'never ended. What happened?', oldBreakMissed: 'I went back to work and did not punch', look: 'Needs a look',
   },
   es: {
@@ -36,6 +37,7 @@ const WORDS = {
     addTask: 'Agregar tarea', task: 'Tarea', qty: 'Cantidad',
     cannot: 'apunta tus horas', signOut: 'Salir', signOutNow: 'Salir ahora', stay: 'Quedarme', unsent: 'Sin mandar:', notKept: 'Mandado, pero la oficina no lo guarda:',
     handIn: 'Entrega también tus horas como siempre.', handInLog: 'Entrega también tu reporte como siempre.', unkept: 'NO guardó esto', keepAgain: 'Intentar guardarlo',
+    onlyHere: /solo en este aparato/, sendAgain: 'Mandarlos otra vez', signInFirst: 'Entra con tu cuenta para abrir esto.', parked: /Hay otro reporte sin terminar/, parkedOpen: 'Abrirlo', photos: 'Fotos en la oficina: 2 de 3', stuck: 'Fotos que no llegaron: 1', older: 'Estaba en este teléfono desde antes', olderCopy: 'Copiar para la oficina', check: 'La oficina tiene que revisar tu última marca.', officeHas: /La oficina tiene: .*FAKE-1002/, held: 'En espera', retry: 'Intentar otra vez',
     copyIt: 'Copiar', copied: 'Copiado.', oldBreak: 'nunca terminó. ¿Qué pasó?', oldBreakMissed: 'Regresé al trabajo y no marqué', look: 'Hay que revisar',
   },
 };
@@ -49,10 +51,20 @@ const VIEWS = [
   { name: 'desktop-en', lang: 'en', width: 1280, height: 860, touch: false },
 ];
 
-const writes = async (path) => (await readFile(REQUESTS, 'utf8').catch(() => ''))
+const writes = async (path) => (await readFile(join(DATA, 'requests.jsonl'), 'utf8').catch(() => ''))
   .split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((row) => row.path.startsWith(path) && row.method === 'POST');
 
+const { workers } = JSON.parse(await readFile(join(DATA, 'tokens.json'), 'utf8'));
+let used = 10; // The live checks use the first ones.
+/** Each phone has a worker of its own, because the office keeps every shift. */
+const newWorker = async (context) => {
+  const worker = workers[used];
+  used += 1;
+  await context.addInitScript((each) => { globalThis.phoenixTestWorker = each; }, worker);
+  return worker;
+};
 const PHOTO = Buffer.from(await readFile(new URL('../../public/icon-192.png', import.meta.url)));
+const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const results = [];
 let current;
 const only = process.env.ONLY?.split(',');
@@ -71,8 +83,9 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
     permissions: ['geolocation', 'clipboard-read', 'clipboard-write'],
     colorScheme: 'light',
   });
+  await newWorker(context);
   let page = await context.newPage();
-  current = () => page.screenshot({ path: join(SHOTS, `${view.name}-stopped-here.png`) });
+  current = () => page.screenshot({ path: join(SHOTS, `${view.name}-stopped-here.png`), fullPage: true });
   const faults = [];
   const outside = [];
   const watch = (target) => {
@@ -123,7 +136,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await shoot('clock-out');
   await button(w.clockIn).dblclick();
   await button(w.clockOut).waitFor();
-  await page.getByText(w.notStored).first().waitFor();
+  await page.locator('.rows .badge-stored').first().waitFor();
   assert.equal((await writes('/v1/timeclock')).length, punchesBefore + 1, 'a double tap sends one punch');
   await shoot('clock-in');
   await rest();
@@ -131,8 +144,19 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await button(w.back).waitFor();
   await shoot('clock-break');
   await rest();
+
+  // An office that answers without storing: said so, and it can be sent again.
+  await page.route('**/v1/timeclock', (route) => (
+    route.request().method() === 'POST' ? route.fulfill({ json: { stored: false, _readiness: 'scaffold' }, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.continue()
+  ), { times: 2 });
   await button(w.back).click();
   await button(w.switchJob).waitFor();
+  await page.getByText(w.notStored).first().waitFor();
+  await page.getByText(w.onlyHere).waitFor();
+  await shoot('clock-not-stored');
+  await page.unrouteAll();
+  await button(w.sendAgain).click();
+  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 3);
   await rest();
   await button(w.switchJob).click();
   await page.getByRole('button', { name: /Test Customer Beta/ }).click();
@@ -140,7 +164,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await button(w.switchTo).click();
   await page.locator('.face-job', { hasText: 'Test Customer Beta' }).waitFor();
   assert.equal(await page.evaluate(() => window.scrollY), 0, `${view.name}: a punch shows the new status`);
-  await page.waitForFunction((text) => document.querySelectorAll('.rows .badge-received').length === 4 && text, w.notStored);
+  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 4);
   assert.equal((await writes('/v1/timeclock')).length, punchesBefore + 4);
 
   // No signal: the punch is kept, the app is closed and opened again, and the punch goes once.
@@ -156,30 +180,63 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   page = await context.newPage();
   watch(page);
   await page.goto(`${APP}/?screen=clock`);
+  // A page opened while the browser is offline does not learn it until it is told again.
+  await context.setOffline(false);
+  await context.setOffline(true);
   await button(w.offline).waitFor();
   await shoot('opened-without-signal');
   await button(w.offline).click();
-  await page.locator('.badge-waiting').first().waitFor();
-  await page.waitForTimeout(1_500);
+
+  // Anybody could have opened it: the name is large, and only what is added now is shown.
+  await page.locator('.unsigned-name', { hasText: 'Sample Tech' }).waitFor();
+  assert.equal(await page.locator('.rows .row-top, .week').count(), 0, `${view.name}: earlier punches are hidden`);
+  assert.equal(await page.getByText(/FAKE-100|Test Customer/).count(), 0, `${view.name}: earlier jobs are hidden`);
+  await rest();
+  await page.getByLabel(w.jobType).fill('FAKE-1001');
+  await button(w.clockIn).click();
+  await page.locator('.rows .badge-waiting').waitFor();
+  assert.equal(await page.locator('.rows .row-top').count(), 1);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shoot('unsigned-clock');
+  for (const name of ['home', 'files', 'team', 'chat']) {
+    await tab(name);
+    await page.locator('.unsigned-name').waitFor();
+    if (name !== 'home') await page.getByText(w.signInFirst).waitFor();
+    assert.equal(await page.locator('.figures').count(), 0);
+  }
+  await tab('home');
+  await shoot('unsigned-home');
+  await tab('log');
+  await page.getByLabel(w.work, { exact: true }).fill('Started without a sign-in');
+  assert.equal(await page.locator('.past details').count(), 0);
+  await shoot('unsigned-log');
+  await tab('clock');
   await context.setOffline(false);
-  // This page was never signed in, so the punch waits for the worker's account.
-  await page.getByRole('button', { name: /Sign in to send|Entrar para mandar/ }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-received').length === 5);
+  // This page was never signed in, so the punches wait for the worker's account.
+  await page.locator('.unsigned').getByRole('button').click();
+  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 6);
+  assert.equal(await page.locator('.unsigned').count(), 0);
   await page.waitForTimeout(1_500);
   const sent = (await writes('/v1/timeclock')).slice(punchesBefore);
-  assert.equal(sent.length, 5, 'the kept punch is sent once');
+  assert.equal(sent.length, 6, 'the kept punches are sent once');
   assert.deepEqual(sent.map((row) => [row.path, row.body.reason, row.status]), [
     ['/v1/timeclock', 'shift_start', 200], ['/v1/timeclock', 'break_start', 200], ['/v1/timeclock', 'break_end', 200],
-    ['/v1/timeclock/switch', undefined, 200], ['/v1/timeclock', 'shift_end', 200],
+    ['/v1/timeclock/switch', undefined, 200], ['/v1/timeclock', 'shift_end', 200], ['/v1/timeclock', 'shift_start', 200],
   ]);
+  const ids = sent.map((row) => row.body.client_id);
+  assert.deepEqual(sent.map((row) => row.body.in_client_id), [undefined, ids[0], undefined, ids[2], ids[3], undefined], 'each end names its clock-in');
   assert.deepEqual([sent[3].body.from_job_id, sent[3].body.to_job_id], ['FAKE-1001', 'FAKE-1002']);
   assert.ok(Math.abs(Date.parse(sent[4].body.punched_at) - pressed) < 1_500, 'with the time it was pressed');
-  assert.equal(new Set(sent.map((row) => row.body.client_id)).size, 5);
+  assert.equal(new Set(sent.map((row) => row.body.client_id)).size, 6);
   await shoot('clock-week');
 
   // The log: what is missing, a closed tab, a photo, and sending.
   await tab('log');
   await page.getByText(w.handInLog).waitFor();
+  await page.getByText(w.parked).waitFor();
+  await shoot('log-parked');
+  await button(w.parkedOpen).click();
+  assert.equal(await page.getByLabel(w.work, { exact: true }).inputValue(), 'Started without a sign-in');
   await button(w.send).click();
   await page.getByText(w.missing, { exact: false }).waitFor();
   await page.getByRole('button', { name: /Test Customer Alpha/ }).click();
@@ -190,21 +247,26 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await page.getByLabel(w.qty, { exact: true }).fill('8');
   await page.getByLabel(w.materials, { exact: true }).fill('250 ft 12/2');
   await page.getByLabel(w.needed, { exact: true }).fill('Two 20 A breakers');
-  await page.locator('input[type=file]').setInputFiles({ name: 'panel.png', mimeType: 'image/png', buffer: PHOTO });
-  await page.locator('.photos img').waitFor();
+  // A picture, one of a kind the office does not take, and a file that is no picture.
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'panel.png', mimeType: 'image/png', buffer: PHOTO },
+    { name: 'label.gif', mimeType: 'image/gif', buffer: GIF },
+    { name: 'broken.heic', mimeType: 'image/heic', buffer: Buffer.from('not a picture') },
+  ]);
+  await page.locator('.photos li').nth(2).waitFor();
   await page.close();
   page = await context.newPage();
   watch(page);
   await page.goto(`${APP}/?screen=log`);
   await button(w.signIn).click();
-  await page.locator('.photos img').waitFor();
+  await page.locator('.photos li').nth(2).waitFor();
   assert.equal(await page.getByLabel(w.work, { exact: true }).inputValue(), 'Pulled wire on the second floor');
 
   // The same log in a second window: each shows what the other wrote, and neither undoes it.
   const second = await context.newPage();
   watch(second);
   await second.goto(`${APP}/?screen=log`);
-  await second.getByRole('button', { name: w.offline, exact: true }).click();
+  await second.getByRole('button', { name: w.signIn, exact: true }).click();
   const firstNeeded = page.getByLabel(w.needed, { exact: true });
   const secondNeeded = second.getByLabel(w.needed, { exact: true });
   assert.equal(await secondNeeded.inputValue(), 'Two 20 A breakers');
@@ -220,16 +282,21 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await shoot('log-filled');
   await button(w.send).click();
   await page.getByText(w.kept).waitFor();
-  await page.locator('.message .badge-received').waitFor();
+  await page.locator('.message .badge-stored').waitFor();
+  await page.getByText(w.photos).waitFor();
   await shoot('log-sent');
-  const logs = (await writes('/v1/dailylog')).slice(logsBefore);
+  const all = (await writes('/v1/dailylog')).slice(logsBefore);
+  const logs = all.filter((row) => row.path === '/v1/dailylog');
+  assert.deepEqual(all.map((row) => row.status), [200, 200, 200], 'the log, then the photos the office takes');
   assert.equal(logs.length, 1);
   assert.equal(logs[0].status, 200);
   assert.equal(logs[0].body.job_id, 'FAKE-1001');
   assert.equal(logs[0].body.hours, 7.5);
+  assert.match(logs[0].body.log_date, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(logs[0].body.work_performed, /Can lights, qty 8/);
   await page.locator('.past summary').first().click();
-  await page.locator('.past .photos img').waitFor();
+  await page.locator('.past .photos img').first().waitFor();
+  await page.getByText(w.stuck).waitFor();
   await shoot('log-past');
 
   await tab('files');
@@ -271,7 +338,6 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
 
   // A full phone: the punch is not kept, the worker is told at once, and it is kept later with its own time.
   await tab('clock');
-  await page.getByRole('button', { name: /Test Customer Alpha/ }).click();
   await page.evaluate(() => {
     for (let size = 1_000_000; size >= 1; size = Math.floor(size / 2)) {
       for (let index = 0; ; index += 1) {
@@ -280,9 +346,9 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
     }
   });
   const fullAt = Date.now();
-  await button(w.clockIn).click();
+  await button(w.clockOut).click();
   await page.getByText(w.unkept).waitFor();
-  await button(w.clockOut).waitFor();
+  await button(w.clockIn).waitFor();
   assert.equal(await page.locator('.badge-look').count(), 0, 'a fresh punch is not marked');
   await shoot('full-phone');
   await button(w.copyIt).click();
@@ -291,7 +357,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('test-filler-')).forEach((key) => localStorage.removeItem(key)));
   await page.waitForTimeout(1_200);
   await button(w.keepAgain).click();
-  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-received').length === 6);
+  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 7);
   assert.equal(await page.getByText(w.unkept).count(), 0);
   const late = (await writes('/v1/timeclock')).at(-1);
   assert.ok(Math.abs(Date.parse(late.body.punched_at) - fullAt) < 1_000, 'kept later with the time it was pressed');
@@ -304,7 +370,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await other.locator('.face').first().waitFor();
   await page.locator('.bar').getByRole('button', { name: w.settings }).click();
   await button(w.signOut).click();
-  await page.getByText(w.notKept).waitFor();
+  await page.locator('.leaving').waitFor();
   await shoot('sign-out', false);
   await button(w.signOutNow).click();
   await button(w.signIn).waitFor();
@@ -322,7 +388,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await context.setOffline(false);
   await button(w.signIn).click();
   await tab('clock');
-  await page.locator('.rows .badge-received').nth(5).waitFor();
+  await page.locator('.rows .badge-stored').nth(6).waitFor();
 
   // The failed chat question is the one error this walk causes on purpose.
   const unexpected = faults.filter((fault) => !/50[0-9] \(/.test(fault) && !/ERR_INTERNET_DISCONNECTED/.test(fault));
@@ -335,11 +401,12 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   // Two windows of a browser without Web Locks press at the same moment: one punch, and nothing lost.
   if (view.name === 'phone-en') {
     const plain = await browser.newContext({ geolocation: { latitude: 33.45, longitude: -112.07 }, permissions: ['geolocation'] });
+    await newWorker(plain);
     await plain.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }));
     const pair = [await plain.newPage(), await plain.newPage()];
-    for (const [index, each] of pair.entries()) {
+    for (const each of pair) {
       await each.goto(`${APP}/?screen=clock`);
-      await each.getByRole('button', { name: index ? w.offline : w.signIn, exact: true }).click();
+      await each.getByRole('button', { name: w.signIn, exact: true }).click();
       await each.getByLabel(w.jobType).fill('FAKE-1001');
     }
     assert.equal(await pair[0].evaluate(() => navigator.locks), undefined);
@@ -372,10 +439,13 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
     geolocation: { latitude: 33.45, longitude: -112.07, accuracy: 9 },
     permissions: ['geolocation'],
   });
+  await newWorker(odd);
   page = await odd.newPage();
   await page.clock.install({ time: new Date('2026-12-14T14:00:00Z') });
   await page.goto(`${APP}/?screen=clock`);
   await button(w.signIn).click();
+  await page.getByLabel(w.jobType).waitFor();
+  await odd.setOffline(true);
   const set = (time) => page.clock.setSystemTime(new Date(time));
   const clockIn = async () => {
     await page.getByLabel(w.jobType).fill('FAKE-1001');
@@ -405,6 +475,91 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   assert.match(days[7], new RegExp(`${w.look}.*5 h 00 m`), 'and so is the total');
   await shoot('clock-changed');
   await odd.close();
+
+  // The office already has this worker clocked in, from another phone: the punch is refused and the ones after it wait.
+  const phone = {
+    viewport: { width: view.width, height: view.height }, locale: view.lang === 'es' ? 'es-MX' : 'en-US', hasTouch: true,
+    deviceScaleFactor: 2, geolocation: { latitude: 33.45, longitude: -112.07, accuracy: 9 },
+    permissions: ['geolocation', 'clipboard-read', 'clipboard-write'],
+  };
+  const clash = await browser.newContext(phone);
+  const { token } = await newWorker(clash);
+  const otherPhone = async (action, hoursAgo) => {
+    const answer = await fetch(`${GATEWAY}/v1/timeclock`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: crypto.randomUUID(), punched_at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(), action,
+        job_id: 'FAKE-1002', lat: 33.45, lng: -112.07,
+      }),
+    });
+    assert.equal(answer.status, 200);
+  };
+  await otherPhone('in', 2);
+  const clashBefore = (await writes('/v1/timeclock')).length;
+  page = await clash.newPage();
+  await page.goto(`${APP}/?screen=clock`);
+  await button(w.signIn).click();
+  await page.getByText('Test Customer Alpha').waitFor();
+  await clash.setOffline(true);
+  await page.getByRole('button', { name: /Test Customer Alpha/ }).click();
+  await button(w.clockIn).click();
+  await button(w.breakStart).waitFor();
+  await page.waitForTimeout(3_200);
+  await button(w.breakStart).click();
+  await button(w.back).waitFor();
+  await clash.setOffline(false);
+  await page.locator('.rows .badge-refused').waitFor();
+  await page.getByText(w.officeHas).waitFor();
+  await page.locator('.rows').getByText(w.held, { exact: true }).waitFor();
+  await page.waitForTimeout(1_000);
+  const mine = (await writes('/v1/timeclock')).slice(clashBefore);
+  assert.deepEqual(mine.map((row) => row.status), [409], 'the break that depends on the refused punch is not sent');
+  // The clock shows what the office has, and the worker can go on from there.
+  await page.getByText(w.check).waitFor();
+  await page.locator('.face-in .face-job', { hasText: 'FAKE-1002' }).waitFor();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shoot('refused-and-held');
+  await button(w.clockOut).click();
+  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 1);
+  await button(w.clockIn).waitFor();
+  await page.getByText(w.check).waitFor();
+  const last = (await writes('/v1/timeclock')).at(-1);
+  assert.deepEqual([last.status, last.body.action, last.body.job_id], [200, 'out', 'FAKE-1002']);
+  await clash.close();
+
+  // Records an older app kept under the username alone.
+  const older = await browser.newContext(phone);
+  await newWorker(older);
+  await older.addInitScript(() => {
+    if (localStorage.getItem('seeded')) return;
+    localStorage.setItem('seeded', 'yes');
+    const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+    const made = (id, action, reason, hoursAgo) => ({
+      id, action, reason, at: at(hoursAgo), job: { id: 'FAKE-1001', title: 'Test Customer Alpha' }, state: 'waiting', tries: 0,
+      lastTryAt: null, sentAt: null, officeId: '', officeTime: null, problem: null, note: '',
+      place: { lat: 33.45, lng: -112.07, accuracy: 9, at: at(hoursAgo) },
+    });
+    localStorage.setItem('phoenix-punches:sample.tech@example.test', JSON.stringify([
+      made('old-1', 'in', 'shift_start', 5), made('old-2', 'out', 'switch_out', 3), made('old-3', 'in', 'switch_in', 3),
+      made('old-4', 'out', 'shift_end', 1),
+    ]));
+  });
+  page = await older.newPage();
+  const unasked = (await writes('/v1/timeclock')).length;
+  await page.goto(APP);
+  await button(w.signIn).click();
+  await page.getByText(w.older).waitFor();
+  await shoot('older-records');
+  await button(w.olderCopy).click();
+  await page.waitForTimeout(1_000);
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /sample\.tech@example\.test[\s\S]*FAKE-1001/);
+  await tab('clock');
+  await page.locator('.week').waitFor();
+  assert.equal(await page.locator('.rows .row-top').count(), 0);
+  assert.equal(await page.locator('.week li', { hasText: /[1-9] h/ }).count(), 0, 'no hours are counted from them');
+  assert.equal((await writes('/v1/timeclock')).length, unasked, 'nothing of theirs is sent');
+  await older.close();
 }
 } catch (error) {
   await current?.().catch(() => {});

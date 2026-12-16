@@ -1,7 +1,7 @@
 /** Sends the photos of stored logs, one at a time. Each has its own id, so a second try can never be kept twice. */
 import type { WriteReceipt } from '../api/contracts.ts';
 import { GatewayProblem, problemFrom } from '../api/errors.ts';
-import { TRY_LATER } from './outbox.ts';
+import { canTryLater } from './outbox.ts';
 import type { OutboxResult } from './outbox.ts';
 import type { Lock, RecordList } from './store.ts';
 import type { LogRecord, PhotoRef, PhotoSend } from './types.ts';
@@ -9,6 +9,10 @@ import type { LogRecord, PhotoRef, PhotoSend } from './types.ts';
 const KINDS: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif',
 };
+
+/** What the office takes as a photo. */
+export const OFFICE_KINDS = ['image/jpeg', 'image/png', 'image/webp'];
+export const OFFICE_MAX_BYTES = 20 * 1024 * 1024;
 
 /** Some phones give a photo no type. */
 export const photoType = (name: string, type: string): string => (
@@ -61,12 +65,13 @@ export function sendPhotos({ list, read, send, getToken, lock }: PhotoOptions): 
       try {
         const blob = await read(photo.id);
         if (!blob) throw new GatewayProblem({ kind: 'invalid', code: 'PHOTO_GONE' });
+        if (!OFFICE_KINDS.includes(photoType(photo.name, blob.type))) throw new GatewayProblem({ kind: 'invalid', code: 'PHOTO_KIND' });
         const receipt = await send(log.officeId, { ...photo, blob }, await getToken());
         await note(log.id, photo.id, { state: receipt.stored ? 'stored' : 'received', officeId: receipt.officeId, problem: null });
         sent += 1;
       } catch (error) {
         const problem = problemFrom(error);
-        if (TRY_LATER.has(problem.kind)) return { sent, stoppedBy: problem };
+        if (canTryLater(problem)) return { sent, stoppedBy: problem };
         await note(log.id, photo.id, { state: 'refused', officeId: '', problem });
       }
     }

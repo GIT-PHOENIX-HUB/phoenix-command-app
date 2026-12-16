@@ -9,6 +9,8 @@ import type { KeyValue } from './store.ts';
 
 const KEY = 'phoenix-clock-seen';
 const ALLOWED_MS = 60_000;
+/** The office's own clock may be a little off too. */
+const OFFICE_ALLOWED_MS = 120_000;
 
 type Moved = '' | 'back' | 'ahead';
 
@@ -76,7 +78,7 @@ export function clockWatch(
       const office = Date.parse(receivedAt);
       if (Number.isNaN(office)) return state.wrong;
       read();
-      const wrong = office < asked - ALLOWED_MS || office > answered + ALLOWED_MS;
+      const wrong = office < asked - OFFICE_ALLOWED_MS || office > answered + OFFICE_ALLOWED_MS;
       // A right clock clears a jump ahead. One that was set back stays: punches from before may be wrong.
       write({ wrong, moved: !wrong && state.moved === 'ahead' ? '' : state.moved });
       return wrong;

@@ -18,6 +18,8 @@ export interface TimePunchBody {
   client_id: string;
   punched_at: string;
   located_at: string;
+  /** On an "out": the `client_id` of the clock-in it ends, when this phone knows it. */
+  in_client_id?: string;
   reason?: string;
   needs_look?: string;
 }
@@ -25,12 +27,14 @@ export interface TimePunchBody {
 export interface JobSwitchBody {
   client_id: string;
   punched_at: string;
-  from_job_id: string;
+  /** Left out when only the office knows the open job. */
+  from_job_id?: string;
   to_job_id: string;
   lat: number;
   lng: number;
   accuracy_m?: number;
   located_at: string;
+  in_client_id?: string;
   needs_look?: string;
 }
 
@@ -46,7 +50,8 @@ function placeFields({ place }: Punch) {
   };
 }
 
-const lookField = ({ look }: Punch) => (look ? { needs_look: look } : {});
+const inField = ({ inId }: Punch) => (inId ? { in_client_id: inId } : {});
+const lookField = ({ look, lookSent = look }: Punch) => (lookSent ? { needs_look: lookSent } : {});
 
 export function buildTimePunch(punch: Punch): TimePunchBody {
   if (punch.action === 'switch') throw new Error('A switch is sent as a switch');
@@ -56,6 +61,7 @@ export function buildTimePunch(punch: Punch): TimePunchBody {
     ...(punch.job ? { job_id: punch.job.id } : {}),
     client_id: punch.id,
     punched_at: punch.at,
+    ...inField(punch),
     // Half of a switch from an older app. The office takes that reason only on a switch.
     ...(punch.reason === 'switch_out' || punch.reason === 'switch_in' ? {} : { reason: punch.reason }),
     ...lookField(punch),
@@ -64,13 +70,14 @@ export function buildTimePunch(punch: Punch): TimePunchBody {
 
 /** Leaving one job and starting the next is one request, so the office has both or neither. */
 export function buildJobSwitch(punch: Punch): JobSwitchBody {
-  if (punch.action !== 'switch' || !punch.fromJob || !punch.job) throw new Error('A switch needs both jobs');
+  if (punch.action !== 'switch' || !punch.job) throw new Error('A switch needs a job to go to');
   return {
     client_id: punch.id,
     punched_at: punch.at,
-    from_job_id: punch.fromJob.id,
+    ...(punch.fromJob ? { from_job_id: punch.fromJob.id } : {}),
     to_job_id: punch.job.id,
     ...placeFields(punch),
+    ...inField(punch),
     ...lookField(punch),
   };
 }

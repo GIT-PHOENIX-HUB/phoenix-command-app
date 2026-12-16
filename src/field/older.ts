@@ -1,17 +1,18 @@
 /**
  * Records this device kept under a username, before workers were told apart by
- * their tenant and object id. They are held until somebody with that username
- * signs in and says they are theirs. Nothing is sent before that.
+ * their tenant and object id. A username can be given to somebody else, so
+ * nothing here proves whose they are. The app never sends them, never counts
+ * them and never lets anybody take them over. It only shows that they are here
+ * and makes a copy for the office, where a person decides whose they are.
  */
-import { readDraft } from './draft.ts';
+import { DRAFT_KEY, readDraft } from './draft.ts';
 import { emptyLog, isStarted } from './log.ts';
-import type { Owner } from './owner.ts';
-import { hasPlace, park } from './parked.ts';
-import { DeviceFullError, recordList } from './store.ts';
-import type { KeyValue, RecordList } from './store.ts';
+import { recordList } from './store.ts';
+import type { KeyValue } from './store.ts';
 import type { LogForm, LogRecord, Punch } from './types.ts';
 
 export interface Older {
+  username: string;
   punches: Punch[];
   logs: LogRecord[];
   /** The log that was being written. */
@@ -20,75 +21,23 @@ export interface Older {
   last: string | null;
 }
 
-interface Answer {
-  /** Whoever said the records are theirs. */
-  owner: string | null;
-  /** Everyone who said they are not. */
-  refusedBy: string[];
+const KINDS = ['phoenix-punches:', 'phoenix-logs:', DRAFT_KEY];
+
+export function olderRecords(storage: KeyValue & Pick<Storage, 'length' | 'key'>): Older[] {
+  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index) ?? '');
+  const names = KINDS.flatMap((kind) => keys.filter((key) => key.startsWith(kind)).map((key) => key.slice(kind.length)));
+  // An id has a slash between the tenant and the person. No username has one.
+  return [...new Set(names)].filter((name) => name && !name.includes('/')).sort().flatMap((username) => {
+    const punches = recordList<Punch>(storage, `phoenix-punches:${username}`).read();
+    const logs = recordList<LogRecord>(storage, `phoenix-logs:${username}`).read();
+    const { form } = readDraft(storage, username, emptyLog({ name: '', job: null, now: new Date() }));
+    const draft = isStarted(form) ? form : null;
+    if (!punches.length && !logs.length && !draft) return [];
+    const times = [...punches.map((punch) => punch.at), ...logs.map((log) => log.writtenAt)].sort();
+    return [{ username, punches, logs, draft, first: times[0] ?? null, last: times.at(-1) ?? null }];
+  });
 }
 
-const OLDER_DRAFT = 'older';
-const answerKey = (username: string) => `phoenix-older:${username}`;
-
-function readAnswer(storage: KeyValue, username: string): Answer {
-  try {
-    const saved = JSON.parse(storage.getItem(answerKey(username)) ?? 'null');
-    return {
-      owner: typeof saved?.owner === 'string' ? saved.owner : null,
-      refusedBy: Array.isArray(saved?.refusedBy) ? saved.refusedBy : [],
-    };
-  } catch {
-    return { owner: null, refusedBy: [] };
-  }
-}
-
-function keepAnswer(storage: KeyValue, username: string, answer: Answer): void {
-  try {
-    storage.setItem(answerKey(username), JSON.stringify(answer));
-  } catch {
-    throw new DeviceFullError();
-  }
-}
-
-/** What waits for this worker's answer, or what a claim that was cut short left behind. Null when there is nothing. */
-export function olderRecords(storage: KeyValue, { id, username }: Owner): Older | null {
-  if (!username) return null;
-  const answer = readAnswer(storage, username);
-  if ((answer.owner ?? id) !== id || answer.refusedBy.includes(id)) return null;
-  const left = <T extends { id: string }>(kind: string): T[] => {
-    const own = new Set(recordList<T>(storage, `phoenix-${kind}:${id}`).read().map((record) => record.id));
-    return recordList<T>(storage, `phoenix-${kind}:${username}`).read().filter((record) => !own.has(record.id));
-  };
-  const punches = left<Punch>('punches');
-  const logs = left<LogRecord>('logs');
-  const { form } = readDraft(storage, username, emptyLog({ name: '', job: null, now: new Date() }));
-  const draft = isStarted(form) && !hasPlace(storage, id, OLDER_DRAFT) ? form : null;
-  if (!punches.length && !logs.length && !draft) return null;
-  const times = [...punches.map((punch) => punch.at), ...logs.map((log) => log.writtenAt)].sort();
-  return { punches, logs, draft, first: times[0] ?? null, last: times.at(-1) ?? null };
-}
-
-/** The worker says they are theirs. The old copies stay where they are. */
-export async function claimOlder(
-  storage: KeyValue,
-  person: Owner,
-  lists: { punches: RecordList<Punch>; logs: RecordList<LogRecord> },
-): Promise<void> {
-  const username = person.username ?? '';
-  const answer = readAnswer(storage, username);
-  if (answer.owner !== null && answer.owner !== person.id) throw new Error('These records are somebody else\'s');
-  const older = olderRecords(storage, person);
-  if (!older) return;
-  // First, so a second worker on this device can never be offered them as well.
-  keepAnswer(storage, username, { ...answer, owner: person.id });
-  await lists.punches.update((own) => [...older.punches, ...own]);
-  await lists.logs.update((own) => [...older.logs, ...own]);
-  if (older.draft) park(storage, person.id, OLDER_DRAFT, older.draft);
-}
-
-/** The worker says they are not. They stay locked for whoever they belong to. */
-export function refuseOlder(storage: KeyValue, { id, username }: Owner): void {
-  if (!username) return;
-  const answer = readAnswer(storage, username);
-  keepAnswer(storage, username, { ...answer, refusedBy: [...new Set([...answer.refusedBy, id])] });
-}
+export const olderCount = (older: Older[]): number => (
+  older.reduce((sum, { punches, logs, draft }) => sum + punches.length + logs.length + Number(draft !== null), 0)
+);

@@ -64,7 +64,13 @@ export interface Punch extends Sendable {
   at: string;
   job: JobRef | null;
   fromJob: JobRef | null;
+  /** For an "out" or a switch: the id of the clock-in it ends. */
+  inId?: string;
+  /** Pressed after a refusal, going on from what the office said it has. */
+  fromOffice?: boolean;
   look: Look | null;
+  /** `look` as it was at the first try, until the office answers. */
+  lookSent?: Look | null;
   place: Place | null;
 }
 

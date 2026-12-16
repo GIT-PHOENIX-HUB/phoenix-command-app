@@ -370,7 +370,7 @@ const PastLog: React.FC<{ log: LogRecord; signedIn: boolean; onSendAgain: () => 
       {photos.stuck > 0 && (
         <div className="refused">
           <p>{t('log.photosStuck', { count: photos.stuck })}</p>
-          {problem && <ProblemDetail problem={problem} />}
+          {problem && (problem.code === 'PHOTO_KIND' ? <p>{t('log.photosKind')}</p> : <ProblemDetail problem={problem} />)}
           <Button look="quiet" onClick={onSendAgain}>{t('problem.retry')}</Button>
         </div>
       )}

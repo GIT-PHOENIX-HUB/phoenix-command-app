@@ -57,7 +57,8 @@ test('a job switch is one request that names both jobs', async () => {
     accuracy_m: 12,
     located_at: '2026-12-14T15:00:00.000Z',
   });
-  assert.throws(() => buildJobSwitch({ ...change, fromJob: null }), /both jobs/);
+  assert.equal('from_job_id' in buildJobSwitch({ ...change, fromJob: null }), false);
+  assert.throws(() => buildJobSwitch({ ...change, job: null }), /a job to go to/);
   assert.throws(() => buildJobSwitch({ ...change, place: null }), /without a location/);
   assert.throws(() => buildTimePunch(change), /sent as a switch/);
 });

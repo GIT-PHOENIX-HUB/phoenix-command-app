@@ -25,6 +25,6 @@ export function shownState(punches: Punch[], visit: string | null): ClockState {
   const state = clockState(punches);
   if (visit === null) return state;
   const last = shownPunches(punches, visit).at(-1);
-  if (!last || last.id !== punches.at(-1)?.id) return { status: state.status, job: null, since: null };
+  if (!last || state.check || last.id !== punches.at(-1)?.id) return { status: state.status, job: null, since: null, check: false, inId: null };
   return { ...state, job: state.job && last.job };
 }

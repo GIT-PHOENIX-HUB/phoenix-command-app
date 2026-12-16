@@ -80,12 +80,16 @@ export const Shell: React.FC<ShellProps> = ({ screen, onGo, onSettings, unsigned
       </nav>
       <main id="main" ref={main} tabIndex={-1}>
         {unsigned && (
-          <section className="unsigned" aria-label={t('unsigned.label')}>
-            <p>{t('unsigned.label')}</p>
-            <p className="unsigned-name">{unsigned.name}</p>
-            <p>{t('unsigned.help')}</p>
-            {unsigned.online && <Button look="dark" onClick={unsigned.onSignIn}>{t('unsigned.signIn')}</Button>}
-          </section>
+          <>
+            <section className="unsigned" aria-label={t('unsigned.label')}>
+              <div>
+                <p>{t('unsigned.label')}</p>
+                <p className="unsigned-name">{unsigned.name}</p>
+              </div>
+              {unsigned.online && <Button look="dark" onClick={unsigned.onSignIn}>{t('unsigned.signIn')}</Button>}
+            </section>
+            <p className="unsigned-help">{t('unsigned.help')}</p>
+          </>
         )}
         {bar}
         {children}

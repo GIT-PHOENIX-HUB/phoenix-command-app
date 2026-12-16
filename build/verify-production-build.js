@@ -47,7 +47,7 @@ assert.equal(
   'production bundle must contain the configured runtime base URL'
 );
 const gatewayCalls = [
-  '/v1/timeclock', '/v1/timeclock/switch', '/v1/dailylog', '/v3/chat', '/v1/sf/jobs', '/v1/sf/crew/live', '/v1/files/tree', '/v1/files/file'
+  '/v1/timeclock', '/v1/timeclock/switch', '/v1/dailylog', '/photos', '/v3/chat', '/v1/sf/jobs', '/v1/sf/crew/live', '/v1/files/tree', '/v1/files/file'
 ];
 for (const path of gatewayCalls) {
   assert.equal(bundle.includes(path), true, `production bundle is missing ${path}`);
@@ -58,7 +58,7 @@ assert.equal(
   'production bundle must not contain the development-only localhost runtime'
 );
 
-for (const marker of ['phoenix-test-identity', 'unverified-signature-segment']) {
+for (const marker of ['phoenix-test-identity', 'phoenixTestWorker']) {
   assert.equal(bundle.includes(marker), false, `production bundle must not contain the test identity (${marker})`);
 }
 assert.equal(bundle.includes('x-functions-key'), false, 'production bundle must not send a function key');
