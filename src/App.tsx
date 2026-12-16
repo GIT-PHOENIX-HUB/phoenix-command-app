@@ -1,245 +1,198 @@
-import React, { useState, useEffect } from 'react';
-import { InteractionStatus } from '@azure/msal-browser';
+import React, { useEffect, useMemo, useState } from 'react';
+import { gateway } from './api/gateway.ts';
+import { SettingsPanel, Shell } from './components/Shell';
+import SyncBar from './components/SyncBar';
+import { Button } from './components/ui';
+import { emptyLog, isStarted, keepDraft, readDraft, recentJobs } from './field/log.ts';
+import { clockState, dayKey } from './field/timeclock.ts';
+import type { JobRef, LogForm } from './field/types.ts';
 import { useAuth } from './hooks/useAuth';
-import { clockInOut, submitDailyLog, askPhoenixAI, getCurrentLocation } from './api/phoenix-api';
-import { colors, typography } from './theme/tokens';
-import { LanguageProvider } from './i18n/LanguageContext';
-
-// Layout
-import Header from './components/layout/Header';
-
-// Screens
-import SplashScreen from './screens/SplashScreen';
-import DashboardScreen from './screens/DashboardScreen';
-import TimeClockScreen from './screens/TimeClockScreen';
+import type { Auth, Person } from './hooks/useAuth';
+import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
+import { addressOf, screenFrom } from './navigation.ts';
+import type { Screen } from './navigation.ts';
+import ChatScreen, { useConversation } from './screens/ChatScreen';
+import ClockScreen from './screens/ClockScreen';
 import FilesScreen from './screens/FilesScreen';
-import TeamsScreen from './screens/TeamsScreen';
-import DailyLogScreen from './screens/DailyLogScreen';
+import HomeScreen from './screens/HomeScreen';
+import LogScreen from './screens/LogScreen';
+import SignInScreen from './screens/SignInScreen';
+import TeamScreen from './screens/TeamScreen';
+import { useDisplay, useNow, useOnline, useReading } from './state/browser.ts';
+import type { Display } from './state/browser.ts';
+import { useField } from './state/useField.ts';
 
-// Chat
-import ChatWidget from './components/chat/ChatWidget';
+const LAST_PERSON_KEY = 'phoenix-last-person';
 
-// Types
-import type { Screen, ChatMessage, DailyLogFormData } from './types';
+function readLastPerson(): Person | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAST_PERSON_KEY) ?? 'null');
+    return typeof saved?.id === 'string' && typeof saved?.name === 'string' ? saved : null;
+  } catch {
+    return null;
+  }
+}
 
-// ============================================================================
-// PHOENIX COMMAND APP - Component Architecture
-// Built for: Shane Warehime, Phoenix Electric
-// Refactored: February 2026 — TypeScript + component extraction
-// All state management and auth logic remains here in App.tsx
-// ============================================================================
+const Entry: React.FC = () => {
+  const { t } = useLanguage();
+  const auth = useAuth();
+  const online = useOnline();
+  const display = useDisplay();
+  const [lastPerson, setLastPerson] = useState(readLastPerson);
+  const [working, setWorking] = useState(false);
+  const signedInId = auth.person?.id;
+  const signedInName = auth.person?.name;
 
-const PhoenixCommandApp: React.FC = () => {
-  const {
-    inProgress,
-    isAuthenticated,
-    userName: authUserName,
-    handleLogin,
-    handleLogout,
-    getApiToken,
-  } = useAuth();
-
-  const [currentScreen, setCurrentScreen] = useState<Screen>('splash');
-  const [showChatWidget, setShowChatWidget] = useState(false);
-  const [clockedIn, setClockedIn] = useState(false);
-  const [clockTime, setClockTime] = useState<Date | null>(null);
-  const [todayHours, setTodayHours] = useState(0);
-  const [weekHours, setWeekHours] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    { role: 'ai', content: "Hi! I can help you with job status, customer info, time tracking, finding files in SharePoint, and Service Fusion data." },
-  ]);
-  const [chatInput, setChatInput] = useState('');
-  const [userName, setUserName] = useState('');
-  const [jobsThisWeek, setJobsThisWeek] = useState(0);
-  const [logsSubmitted, setLogsSubmitted] = useState(0);
-  const [customers, setCustomers] = useState<string[]>([]);
-  const [jobs, setJobs] = useState<string[]>([]);
-  const [jobFiles, setJobFiles] = useState<{ name: string; type: string; items?: string; size?: string }[]>([]);
-  const [sharepointFolders, setSharepointFolders] = useState<string[]>([]);
-
-  // Get user info when authenticated
   useEffect(() => {
-    if (isAuthenticated) {
-      setUserName(authUserName);
-      setCurrentScreen('dashboard');
-    }
-  }, [isAuthenticated, authUserName]);
+    if (!signedInId || !signedInName) return;
+    const person = { id: signedInId, name: signedInName };
+    localStorage.setItem(LAST_PERSON_KEY, JSON.stringify(person));
+    setLastPerson(person);
+    setWorking(false);
+  }, [signedInId, signedInName]);
 
-  // Handle login with loading state
-  const onLogin = async () => {
-    try {
-      setIsLoading(true);
-      await handleLogin();
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  // A phone that is reopened with no signal cannot sign in, but must still take a punch.
+  const person = auth.person ?? (working ? lastPerson : null);
 
-  // Clock in/out handler
-  const handleClockToggle = async () => {
-    try {
-      setIsLoading(true);
-      const location = await getCurrentLocation();
-      const token = await getApiToken();
-      const action = clockedIn ? 'clock_out' : 'clock_in';
-
-      await clockInOut({ action, location, token });
-
-      if (!clockedIn) {
-        setClockedIn(true);
-        setClockTime(new Date());
-      } else {
-        setClockedIn(false);
-        setClockTime(null);
-      }
-    } catch (error) {
-      console.error('Clock toggle failed:', error);
-      alert(`Clock ${clockedIn ? 'out' : 'in'} failed: ${(error as Error).message}`);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Chat message send handler
-  const handleChatSend = async () => {
-    if (!chatInput.trim()) return;
-
-    const userMessage = chatInput;
-    setChatInput('');
-    setChatMessages(prev => [...prev, { role: 'user', content: userMessage }]);
-
-    try {
-      const token = await getApiToken();
-      const response = await askPhoenixAI(userMessage, ['knowledge_keeper', 'servicefusion'], token);
-      setChatMessages(prev => [...prev, {
-        role: 'ai',
-        content: response.result || response.message || 'I received your message but had trouble processing it.',
-      }]);
-    } catch (error) {
-      console.error('Chat failed:', error);
-      setChatMessages(prev => [...prev, {
-        role: 'ai',
-        content: `Sorry, I couldn't process that: ${(error as Error).message}`,
-      }]);
-    }
-  };
-
-  // Daily log submit handler — sends full paper-form contract
-  const handleSubmitLog = async (logData: DailyLogFormData) => {
-    const token = await getApiToken();
-    await submitDailyLog({
-      date: logData.date,
-      technicianName: logData.technicianName,
-      jobAddress: logData.jobAddress,
-      phase: logData.phase,
-      completedWork: logData.completedWork,
-      incompleteWork: logData.incompleteWork,
-      notes: logData.notes,
-      materialNeeded: logData.materialNeeded,
-      techSignature: logData.techSignature,
-      leadSignature: logData.leadSignature,
-      photos: logData.photos,
-    }, token);
-  };
-
-  // ============================================================================
-  // RENDER
-  // ============================================================================
-
-  // MSAL loading state
-  if (inProgress !== InteractionStatus.None) {
-    return (
-      <div style={{
-        width: '100vw',
-        height: '100vh',
-        background: colors.background,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontFamily: typography.fontDisplay,
-      }}>
-        <div style={{ textAlign: 'center', color: 'white' }}>
-          <div style={{
-            width: '40px',
-            height: '40px',
-            border: '3px solid rgba(255,26,26,0.2)',
-            borderTopColor: colors.primary,
-            borderRadius: '50%',
-            animation: 'spin 1s linear infinite',
-            margin: '0 auto 20px',
-          }} />
-          <div style={{ fontSize: '24px', letterSpacing: '3px' }}>PHOENIX</div>
-          <div style={{ fontSize: '12px', color: colors.accent, marginTop: '8px', letterSpacing: '2px' }}>AUTHENTICATING...</div>
-        </div>
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-      </div>
-    );
+  if (person) {
+    return <Workday key={person.id} person={person} auth={auth} online={online} display={display} />;
   }
-
-  if (!isAuthenticated || currentScreen === 'splash') {
-    return (
-      <SplashScreen
-        inProgress={inProgress}
-        isLoading={isLoading}
-        onLogin={onLogin}
-      />
-    );
-  }
-
+  if (!auth.ready) return <p className="opening" role="status">{t('app.loading')}</p>;
   return (
-    <LanguageProvider>
-    <div style={{ fontFamily: typography.fontPrimary }}>
-      <Header
-        userName={userName}
-        currentScreen={currentScreen}
-        onNavigate={setCurrentScreen}
-        onLogout={handleLogout}
-      />
-
-      {currentScreen === 'dashboard' && (
-        <DashboardScreen
-          clockedIn={clockedIn}
-          clockTime={clockTime}
-          todayHours={todayHours}
-          weekHours={weekHours}
-          jobsThisWeek={jobsThisWeek}
-          logsSubmitted={logsSubmitted}
-          isLoading={isLoading}
-          onClockToggle={handleClockToggle}
-          onNavigate={setCurrentScreen}
-        />
-      )}
-      {currentScreen === 'timeclock' && (
-        <TimeClockScreen weekHours={weekHours} />
-      )}
-      {currentScreen === 'files' && (
-        <FilesScreen
-          jobFiles={jobFiles}
-          sharepointFolders={sharepointFolders}
-        />
-      )}
-      {currentScreen === 'teams' && <TeamsScreen />}
-      {currentScreen === 'dailylog' && (
-        <DailyLogScreen
-          userName={userName}
-          onSubmit={handleSubmitLog}
-          onNavigate={setCurrentScreen}
-        />
-      )}
-
-      <ChatWidget
-        showChatWidget={showChatWidget}
-        onToggle={() => setShowChatWidget(prev => !prev)}
-        chatMessages={chatMessages}
-        chatInput={chatInput}
-        onInputChange={setChatInput}
-        onSend={handleChatSend}
-      />
-    </div>
-    </LanguageProvider>
+    <SignInScreen
+      online={online}
+      lastPerson={lastPerson}
+      onSignIn={auth.signIn}
+      onWorkOffline={() => setWorking(true)}
+    />
   );
 };
 
-export default PhoenixCommandApp;
+interface WorkdayProps {
+  person: Person;
+  auth: Auth;
+  online: boolean;
+  display: [Display, (display: Display) => void];
+}
 
+const Workday: React.FC<WorkdayProps> = ({ person, auth, online, display }) => {
+  const [screen, setScreen] = useState<Screen>(() => screenFrom(window.location.search));
+  const [settings, setSettings] = useState(false);
+  const field = useField(person, auth.getToken, online);
+  const conversation = useConversation();
+  const today = dayKey(useNow(60_000));
+
+  const [form, setForm] = useState<LogForm>(() => {
+    const job = clockState(field.punches, new Date()).job;
+    return readDraft(localStorage, person.id, emptyLog({ name: person.name, job, now: new Date() }));
+  });
+  const [draftKept, setDraftKept] = useState(true);
+  // Kept on every change, so a closed tab loses nothing.
+  useEffect(() => {
+    try {
+      keepDraft(localStorage, person.id, form);
+      setDraftKept(true);
+    } catch {
+      setDraftKept(false);
+    }
+  }, [person.id, form]);
+
+  const { getToken } = auth;
+  const [jobs, reloadJobs] = useReading(async () => gateway.jobs(today, await getToken()), [today, person.id, Boolean(auth.person)]);
+  const scheduled = useMemo<JobRef[]>(() => (
+    jobs.status === 'ready' ? jobs.data.items.map(({ id, title }) => ({ id, title })) : []
+  ), [jobs]);
+  const recent = useMemo(
+    () => recentJobs([...field.logs.map((log) => log.form.job), ...field.punches.map((punch) => punch.job)]),
+    [field.logs, field.punches],
+  );
+
+  useEffect(() => {
+    const onBack = () => setScreen(screenFrom(window.location.search));
+    window.addEventListener('popstate', onBack);
+    return () => window.removeEventListener('popstate', onBack);
+  }, []);
+  const go = (next: Screen) => {
+    if (next === screen) return;
+    window.history.pushState(null, '', addressOf(next));
+    field.clearNotice();
+    setScreen(next);
+  };
+
+  const signInToSend = async () => {
+    if (!auth.person) await auth.signIn();
+    else await field.send({ ask: true });
+  };
+
+  return (
+    <>
+      <Shell
+        screen={screen}
+        onGo={go}
+        onSettings={() => setSettings(true)}
+        bar={<SyncBar field={field} online={online} signedIn={Boolean(auth.person)} onSignIn={() => void signInToSend()} />}
+      >
+        {screen === 'home' && (
+          <HomeScreen name={person.name} field={field} draftStarted={isStarted(form)} jobs={jobs} onReloadJobs={reloadJobs} onGo={go} />
+        )}
+        {screen === 'clock' && <ClockScreen field={field} scheduled={scheduled} recent={recent} />}
+        {screen === 'log' && (
+          <LogScreen
+            person={person}
+            field={field}
+            form={form}
+            onForm={setForm}
+            draftKept={draftKept}
+            scheduled={scheduled}
+            recent={recent}
+          />
+        )}
+        {screen === 'files' && <FilesScreen getToken={getToken} />}
+        {screen === 'team' && <TeamScreen getToken={getToken} />}
+        {screen === 'chat' && <ChatScreen conversation={conversation} />}
+      </Shell>
+      {settings && (
+        <SettingsPanel
+          name={person.name}
+          signedIn={Boolean(auth.person)}
+          display={display[0]}
+          onDisplay={display[1]}
+          onSignOut={() => void auth.signOut()}
+          onClose={() => setSettings(false)}
+        />
+      )}
+    </>
+  );
+};
+
+const Crashed: React.FC = () => {
+  const { t } = useLanguage();
+  return (
+    <main className="opening" role="alert">
+      <p>{t('app.crashed')}</p>
+      <Button look="primary" big onClick={() => window.location.reload()}>{t('app.reload')}</Button>
+    </main>
+  );
+};
+
+class CrashGuard extends React.Component<{ children: React.ReactNode }, { crashed: boolean }> {
+  state = { crashed: false };
+
+  static getDerivedStateFromError() {
+    return { crashed: true };
+  }
+
+  render() {
+    return this.state.crashed ? <Crashed /> : this.props.children;
+  }
+}
+
+const App: React.FC = () => (
+  <LanguageProvider>
+    <CrashGuard>
+      <Entry />
+    </CrashGuard>
+  </LanguageProvider>
+);
+
+export default App;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { access, readFile, readdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
@@ -24,6 +24,13 @@ assert.equal(
   'generated CSP must allow the exact configured runtime origin'
 );
 
+const dist = resolve(root, 'dist');
+for (const name of [
+  'index.html', 'app-init.js', 'sw.js', 'manifest.json', 'phoenix-logo.png', 'icon-192.png', 'icon-512.png'
+]) {
+  await access(resolve(dist, name));
+}
+
 const assetDirectory = resolve(root, 'dist', 'assets');
 const javascriptAssets = (await readdir(assetDirectory))
   .filter((name) => name.endsWith('.js'));
@@ -47,6 +54,21 @@ assert.equal(
   false,
   'production bundle must not contain the development-only localhost runtime'
 );
+
+for (const marker of ['phoenix-test-identity', 'unverified-signature-segment']) {
+  assert.equal(bundle.includes(marker), false, `production bundle must not contain the test identity (${marker})`);
+}
+assert.equal(bundle.includes('x-functions-key'), false, 'production bundle must not send a function key');
+
+const worker = await readFile(resolve(dist, 'sw.js'), 'utf8');
+for (const name of await readdir(assetDirectory)) {
+  assert.ok(worker.includes(`"/assets/${name}"`), `the offline worker does not keep /assets/${name}`);
+}
+
+const styles = (await readdir(assetDirectory)).filter((name) => name.endsWith('.css'));
+for (const path of ['index.html', 'app-init.js', 'sw.js', 'manifest.json', ...styles.map((name) => `assets/${name}`)]) {
+  assert.doesNotMatch(await readFile(resolve(dist, path), 'utf8'), /https?:\/\//, `${path} names an outside address`);
+}
 
 console.log(JSON.stringify({
   apiBase: runtime.baseUrl,

@@ -6,6 +6,37 @@
 
 --
 
+## Running the app in this repository
+
+The Phoenix Command App is the phone and tablet app for the crew: time clock, daily log, files, team and chat, in English and Spanish. It talks to the Phoenix gateway.
+
+| Do this | Command |
+|---|---|
+| Install | `npm ci` |
+| Work on it, with a gateway on this machine at port 9120 | `npm run dev` |
+| Check the types | `npm run typecheck` |
+| Run the tests | `npm test` |
+| Build it | `VITE_API_BASE=https://your-gateway npm run build` |
+| Check the build | `VITE_API_BASE=https://your-gateway npm run verify:build` |
+
+How records are kept, and why:
+
+- A punch or a log is written to the phone first, with its own number and the time it was made. It is sent when there is a signal, oldest first.
+- The app says **Stored at the office** only when the gateway says it stored the record and gives it a number. Until then the record stays on the phone and the app says so.
+- A location is never made up. A punch without one is kept and waits for it.
+- What each request must look like is in `src/api/contracts.ts`, and nowhere else.
+
+Running the app against a real gateway on this machine, with a made-up worker:
+
+1. `python tests/live/serve_gateway.py <copy of python-runtime> .run/open 9351`, and again for `.run/secured 9353 --secured`.
+2. `LIVE_GATEWAY=http://127.0.0.1:9351 LIVE_GATEWAY_SECURED=http://127.0.0.1:9353 npm run test:live`
+3. `TEST_API_BASE=http://127.0.0.1:9351 npm run build:test`, then `node tests/browser/serve.js .run/test-app 9352 http://127.0.0.1:9351`
+4. `tests/browser/walk.js` walks every screen. Its first lines list what it needs.
+
+The made-up worker exists only under `tests/`. `npm run verify:build` fails if it ever reaches a production build.
+
+---
+
 ## The Mission
 
 Phoenix Electric is building an AI companion system for every team member. Not a surveillance tool. Not a task manager. A personal AI that knows you, adapts to you, coaches you, and makes your work life better.

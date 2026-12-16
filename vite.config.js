@@ -7,6 +7,7 @@ import {
   injectConnectSource,
   requireProductionRuntime
 } from './build/runtime-origin.js'
+import { offlineShellPlugin } from './build/offline-shell.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -32,7 +33,8 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins: [
       react(),
-      ...(runtime ? [azureRuntimeCspPlugin(runtime.origin)] : [])
+      ...(runtime ? [azureRuntimeCspPlugin(runtime.origin)] : []),
+      offlineShellPlugin()
     ],
     define: runtime
       ? { 'import.meta.env.VITE_API_BASE': JSON.stringify(runtime.baseUrl) }

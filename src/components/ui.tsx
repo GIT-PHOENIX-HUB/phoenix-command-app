@@ -1,0 +1,132 @@
+import React, { useId } from 'react';
+import { AlertTriangle, RotateCw } from 'lucide-react';
+import type { Problem, ProblemKind } from '../api/errors.ts';
+import { useLanguage } from '../i18n/LanguageContext';
+import type { TextKey } from '../i18n/translations.ts';
+import type { SendState } from '../field/types.ts';
+
+type Look = 'primary' | 'plain' | 'quiet' | 'dark';
+
+export const Button: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { look?: Look; big?: boolean }> = ({
+  look = 'plain', big = false, className = '', type = 'button', ...rest
+}) => (
+  <button type={type} className={`btn btn-${look}${big ? ' btn-big' : ''} ${className}`.trim()} {...rest} />
+);
+
+export const Card: React.FC<{ title?: string; aside?: React.ReactNode; className?: string; children: React.ReactNode }> = ({
+  title, aside, className = '', children,
+}) => (
+  <section className={`card ${className}`.trim()}>
+    {title && (
+      <div className="card-head">
+        <h2>{title}</h2>
+        {aside}
+      </div>
+    )}
+    {children}
+  </section>
+);
+
+export const Field: React.FC<{
+  label: string;
+  help?: string;
+  aside?: React.ReactNode;
+  children: (ids: { id: string; 'aria-describedby'?: string }) => React.ReactNode;
+}> = ({ label, help, aside, children }) => {
+  const id = useId();
+  const helpId = `${id}-help`;
+  return (
+    <div className="field">
+      <div className="field-head">
+        <label htmlFor={id}>{label}</label>
+        {aside}
+      </div>
+      {help && <p id={helpId} className="help">{help}</p>}
+      {children({ id, ...(help ? { 'aria-describedby': helpId } : {}) })}
+    </div>
+  );
+};
+
+export function Choice<T extends string>({ label, value, options, onChange }: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
+  const name = useId();
+  return (
+    <fieldset className="choice">
+      <legend>{label}</legend>
+      <div className="choice-row">
+        {options.map((option) => (
+          <label key={option.value} className={option.value === value ? 'on' : ''}>
+            <input
+              type="radio"
+              name={name}
+              value={option.value}
+              checked={option.value === value}
+              onChange={() => onChange(option.value)}
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export const Message: React.FC<{ tone: 'info' | 'warn' | 'good'; children: React.ReactNode }> = ({ tone, children }) => (
+  <div className={`message message-${tone}`} role={tone === 'warn' ? 'alert' : 'status'}>{children}</div>
+);
+
+const STATE_TEXT: Record<SendState, TextKey> = {
+  needs_place: 'state.needs_place',
+  waiting: 'state.waiting',
+  received: 'state.received',
+  stored: 'state.stored',
+  refused: 'state.refused',
+  local: 'state.local',
+};
+
+export const StateBadge: React.FC<{ state: SendState }> = ({ state }) => {
+  const { t } = useLanguage();
+  return <span className={`badge badge-${state}`}>{t(STATE_TEXT[state])}</span>;
+};
+
+const PROBLEM_TEXT: Record<ProblemKind, TextKey> = {
+  offline: 'problem.offline',
+  timeout: 'problem.timeout',
+  signin: 'problem.signin',
+  refused: 'problem.refused',
+  invalid: 'problem.invalid',
+  conflict: 'problem.conflict',
+  busy: 'problem.busy',
+  down: 'problem.down',
+  missing: 'problem.missing',
+  unreadable: 'problem.unreadable',
+};
+
+export const problemKey = (problem: Problem): TextKey => PROBLEM_TEXT[problem.kind];
+
+/**
+ * The read routes take the gateway's own token, which this app must never
+ * hold. Their 401 means "not open to phones", not "your sign-in ended".
+ */
+export const readProblemKey = (problem: Problem): TextKey => (
+  problem.kind === 'signin' && problem.status === 401 ? 'problem.closed' : PROBLEM_TEXT[problem.kind]
+);
+
+export const ProblemDetail: React.FC<{ problem: Problem }> = ({ problem }) => {
+  const line = [problem.detail, problem.code, problem.requestId].filter(Boolean).join(' · ');
+  return line ? <p className="detail" lang="en">{line}</p> : null;
+};
+
+export const ReadProblem: React.FC<{ problem: Problem; onRetry: () => void }> = ({ problem, onRetry }) => {
+  const { t } = useLanguage();
+  return (
+    <div className="read-problem">
+      <p><AlertTriangle size={20} aria-hidden="true" /> {t(readProblemKey(problem))}</p>
+      <Button look="quiet" onClick={onRetry}><RotateCw size={18} aria-hidden="true" /> {t('problem.retry')}</Button>
+    </div>
+  );
+};
