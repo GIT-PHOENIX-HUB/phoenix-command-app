@@ -47,7 +47,7 @@ assert.equal(
   'production bundle must contain the configured runtime base URL'
 );
 const gatewayCalls = [
-  '/v1/timeclock', '/v1/dailylog', '/v3/chat', '/v1/sf/jobs', '/v1/sf/crew/live', '/v1/files/tree', '/v1/files/file'
+  '/v1/timeclock', '/v1/timeclock/switch', '/v1/dailylog', '/v3/chat', '/v1/sf/jobs', '/v1/sf/crew/live', '/v1/files/tree', '/v1/files/file'
 ];
 for (const path of gatewayCalls) {
   assert.equal(bundle.includes(path), true, `production bundle is missing ${path}`);

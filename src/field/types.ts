@@ -40,15 +40,24 @@ export type PunchReason =
   | 'shift_end'
   | 'break_start'
   | 'break_end'
-  | 'switch_out'
-  | 'switch_in';
+  | 'switch';
+
+/**
+ * Why a person has to look at a punch before anyone is paid from it.
+ *  - `clock`: the phone's clock was set back, so the time may be wrong.
+ *  - `missed`: a punch is missing around here.
+ */
+export type Look = 'clock' | 'missed';
 
 export interface Punch extends Sendable {
-  action: 'in' | 'out';
+  /** `switch` leaves `fromJob` and starts `job` in one act. */
+  action: 'in' | 'out' | 'switch';
   reason: PunchReason;
   /** When the worker pressed the button. Never rewritten. */
   at: string;
   job: JobRef | null;
+  fromJob: JobRef | null;
+  look: Look | null;
   place: Place | null;
 }
 

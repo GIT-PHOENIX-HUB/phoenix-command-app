@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createGatewayClient } from '../../src/api/client.ts';
-import { dayKey } from '../../src/field/timeclock.ts';
+import { dayKey } from '../../src/field/worktime.ts';
 import { testToken } from '../browser/identity.js';
-import { logRecord, punch } from '../helpers.js';
+import { JOB_A, JOB_B, logRecord, punch } from '../helpers.js';
 
 const here = (name) => {
   const address = process.env[name];
@@ -25,6 +25,12 @@ test('clock in and clock out are accepted, and the gateway says it stores neithe
   for (const action of ['in', 'out']) {
     assert.equal((await gateway.sendPunch(punch({ action }), testToken())).stored, false);
   }
+});
+
+test('a job switch is accepted as one request', async () => {
+  const change = punch({ action: 'switch', reason: 'switch', fromJob: JOB_A, job: JOB_B });
+  assert.equal((await gateway.sendPunch(change, testToken())).stored, false);
+  await assert.rejects(gateway.sendPunch(change, 'not-a-token'), problem('signin', 401));
 });
 
 test('a daily log is accepted, and the gateway says it does not store it', async () => {

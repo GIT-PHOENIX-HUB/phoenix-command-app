@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Camera, Copy, Plus, Send, X } from 'lucide-react';
-import JobPicker, { cleanJob, jobName } from '../components/JobPicker';
+import { Camera, Plus, Send, X } from 'lucide-react';
+import JobPicker from '../components/JobPicker';
 import VoiceDictationButton from '../components/VoiceDictationButton';
-import { Button, Card, Choice, Field, Message, ProblemDetail, StateBadge } from '../components/ui';
+import { Button, Card, Choice, CopyButton, Field, HandIn, Message, ProblemDetail, StateBadge } from '../components/ui';
+import { cleanJob } from '../field/job.ts';
 import { emptyLog, isStarted, stillNeeded } from '../field/log.ts';
 import type { LogNeed } from '../field/log.ts';
 import { keepPhoto, readPhoto } from '../field/photos.ts';
 import { hoursBetween, stretches } from '../field/timeclock.ts';
 import type { JobRef, LogForm, LogRecord, PhotoRef, WorkItem } from '../field/types.ts';
+import { dayFromKey, dayStart } from '../field/worktime.ts';
 import { dictationBlocksSubmit, dictationButtonIsDisabled } from '../hooks/voiceDictationPolicy';
 import type { Person } from '../hooks/useAuth';
 import { useLanguage } from '../i18n/LanguageContext';
+import { logLines, logText, logTitle, PHASE_TEXT } from '../i18n/record.ts';
 import type { TextKey } from '../i18n/translations.ts';
-import { copyText, useNow } from '../state/browser.ts';
+import { useNow } from '../state/browser.ts';
+import type { DraftState } from '../state/useDraft.ts';
 import type { Field as FieldState } from '../state/useField.ts';
 
 const NEED_TEXT: Record<LogNeed, TextKey> = {
@@ -24,21 +28,18 @@ const NEED_TEXT: Record<LogNeed, TextKey> = {
   signs: 'log.needSigns',
 };
 
-const PHASE_TEXT: Record<LogForm['phase'], TextKey> = { rough: 'log.rough', trim: 'log.trim', service: 'log.service' };
-
 type SpokenField = 'work' | 'unfinished' | 'materials' | 'needed';
 
 interface LogScreenProps {
   person: Person;
   field: FieldState;
-  form: LogForm;
-  onForm: (change: (form: LogForm) => LogForm) => void;
-  draftKept: boolean;
+  draft: DraftState;
   scheduled: JobRef[];
   recent: JobRef[];
 }
 
-const LogScreen: React.FC<LogScreenProps> = ({ person, field, form, onForm, draftKept, scheduled, recent }) => {
+const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, recent }) => {
+  const { form, change: onForm } = draft;
   const { t, format } = useLanguage();
   const now = useNow(60_000);
   const [speaking, setSpeaking] = useState<SpokenField | null>(null);
@@ -53,14 +54,9 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, form, onForm, draf
     items: current.items.map((item, at) => (at === index ? { ...item, ...change } : item)),
   }));
 
-  const [year, month, day] = form.date.split('-').map(Number);
-  const clockHours = form.job && year
-    ? hoursBetween(
-      stretches(field.punches, now),
-      new Date(year, month - 1, day),
-      new Date(year, month - 1, day + 1),
-      form.job.id.trim(),
-    )
+  const day = dayFromKey(form.date);
+  const clockHours = form.job && day
+    ? hoursBetween(stretches(field.punches, now), day, dayStart(day, 1), form.job.id.trim())
     : 0;
   const clockQuarter = Math.round(clockHours * 4) / 4;
 
@@ -78,6 +74,8 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, form, onForm, draf
   };
 
   const send = async () => {
+    // Another window may have sent this log already.
+    if (draft.catchUp()) return;
     const ready = { ...form, job: cleanJob(form.job) };
     const missing = stillNeeded(ready);
     setNeeds(missing);
@@ -113,8 +111,21 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, form, onForm, draf
   return (
     <div className="screen log">
       <h1>{t('log.title')}</h1>
-      {isStarted(form) && draftKept && <p className="help">{t('log.saved')}</p>}
-      {!draftKept && <Message tone="warn">{t('sync.deviceFull')}</Message>}
+      <HandIn records={field.logs} kind="log" />
+      {isStarted(form) && draft.kept && <p className="help">{t('log.saved')}</p>}
+      {!draft.kept && (
+        <Message tone="warn">
+          <p>{t('log.notKept')}</p>
+          <CopyButton text={() => logText(form, t, format)}>{t('log.copy')}</CopyButton>
+        </Message>
+      )}
+      {draft.replaced && (
+        <Message tone="warn">
+          <p>{t('log.replaced')}</p>
+          <CopyButton text={() => logText(draft.replaced!, t, format)}>{t('log.replacedCopy')}</CopyButton>
+          <Button look="quiet" onClick={draft.clearReplaced}>{t('log.replacedDone')}</Button>
+        </Message>
+      )}
       {kept && past[0] && (
         <Message tone={past[0].state === 'stored' ? 'good' : 'info'}>
           <p><strong>{t('log.kept')}</strong> <StateBadge state={past[0].state} /></p>
@@ -313,23 +324,9 @@ const Photo: React.FC<{ id: string; number: number }> = ({ id, number }) => {
 
 const PastLog: React.FC<{ log: LogRecord; onSendAgain: () => void }> = ({ log, onSendAgain }) => {
   const { t, format } = useLanguage();
-  const [copied, setCopied] = useState<boolean | null>(null);
-  const lines: [string, string][] = [
-    [t('log.phase'), t(PHASE_TEXT[log.form.phase])],
-    [t('log.hours'), log.form.hours],
-    [t('log.crew'), log.form.crew],
-    [t('log.work'), log.form.work],
-    [t('log.items'), log.form.items.filter((item) => item.task.trim()).map((item) => (
-      [item.task, item.qty, item.time, item.finished ? '' : t('log.notFinished')].filter((part) => part.trim()).join(', ')
-    )).join('\n')],
-    [t('log.materials'), log.form.materials],
-    [t('log.unfinished'), log.form.unfinished],
-    [t('log.needed'), log.form.needed],
-  ];
-  const title = `${format.day(`${log.form.date}T12:00:00`)}: ${jobName(log.form.job)}`;
   return (
     <details className="past">
-      <summary><span>{title}</span> <StateBadge state={log.state} /></summary>
+      <summary><span>{logTitle(log.form, format)}</span> <StateBadge state={log.state} /></summary>
       {log.state === 'received' && <p className="help">{t('state.receivedHelp')}</p>}
       {log.state === 'refused' && log.problem && (
         <div className="refused">
@@ -339,7 +336,7 @@ const PastLog: React.FC<{ log: LogRecord; onSendAgain: () => void }> = ({ log, o
         </div>
       )}
       <dl>
-        {lines.filter(([, value]) => value.trim()).map(([label, value]) => (
+        {logLines(log.form, t).map(([label, value]) => (
           <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
         ))}
       </dl>
@@ -348,13 +345,7 @@ const PastLog: React.FC<{ log: LogRecord; onSendAgain: () => void }> = ({ log, o
           {log.form.photos.map((photo, index) => <li key={photo.id}><Photo id={photo.id} number={index + 1} /></li>)}
         </ul>
       )}
-      <Button onClick={async () => {
-        setCopied(await copyText([title, ...lines.filter(([, value]) => value.trim()).map(([label, value]) => `${label}: ${value}`)].join('\n')));
-      }}
-      >
-        <Copy size={20} aria-hidden="true" /> {t('log.copy')}
-      </Button>
-      {copied !== null && <Message tone={copied ? 'good' : 'warn'}>{copied ? t('clock.copied') : t('clock.copyFailed')}</Message>}
+      <CopyButton text={() => logText(log.form, t, format)}>{t('log.copy')}</CopyButton>
     </details>
   );
 };

@@ -1,6 +1,5 @@
-/** The daily log form: its empty state, its draft and what it still needs. */
-import { dayKey } from './timeclock.ts';
-import type { KeyValue } from './store.ts';
+/** The daily log form: its empty state and what it still needs. */
+import { dayKey } from './worktime.ts';
 import type { JobRef, LogForm, LogRecord } from './types.ts';
 
 export function emptyLog({ name, job, now }: { name: string; job: JobRef | null; now: Date }): LogForm {
@@ -45,29 +44,6 @@ export function stillNeeded(form: LogForm): LogNeed[] {
     ['signs', !form.techSigned || !form.leadSigned || !form.techName.trim() || !form.leadName.trim()],
   ];
   return needs.filter(([, missing]) => missing).map(([need]) => need);
-}
-
-const draftKey = (person: string) => `phoenix-log-draft:${person}`;
-
-export function readDraft(storage: KeyValue, person: string, empty: LogForm): LogForm {
-  try {
-    const saved = JSON.parse(storage.getItem(draftKey(person)) ?? 'null');
-    if (saved && typeof saved === 'object') {
-      return {
-        ...empty,
-        ...saved,
-        items: Array.isArray(saved.items) ? saved.items : [],
-        photos: Array.isArray(saved.photos) ? saved.photos : [],
-      };
-    }
-  } catch {
-    // An unreadable draft starts a new one.
-  }
-  return empty;
-}
-
-export function keepDraft(storage: KeyValue, person: string, form: LogForm): void {
-  storage.setItem(draftKey(person), JSON.stringify(form));
 }
 
 export function logRecordFrom(form: LogForm, id: string, now: Date): LogRecord {

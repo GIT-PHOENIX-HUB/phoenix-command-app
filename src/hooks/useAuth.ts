@@ -1,19 +1,20 @@
 import { useMsal, useIsAuthenticated } from '@azure/msal-react';
-import { InteractionRequiredAuthError, InteractionStatus } from '@azure/msal-browser';
+import { InteractionRequiredAuthError, InteractionStatus, PromptValue } from '@azure/msal-browser';
 import { GatewayProblem } from '../api/errors.ts';
 import { apiRequest, loginRequest } from '../auth/msalConfig';
+import { personOf } from '../auth/person.ts';
+import type { Owner } from '../field/owner.ts';
 
-export interface Person {
-  /** Separates one worker's records from another's on a shared device. */
-  id: string;
-  name: string;
-}
+export type Person = Owner;
 
 export interface Auth {
   ready: boolean;
   person: Person | null;
-  /** True when the sign-in window finished. */
-  signIn: () => Promise<boolean>;
+  /**
+   * True when the sign-in window finished. `prove` asks for the password even
+   * when Microsoft still remembers the last person on this device.
+   */
+  signIn: (options?: { prove?: boolean }) => Promise<boolean>;
   signOut: () => Promise<void>;
   /**
    * A token for the gateway. Background sending passes `ask: false`, because a
@@ -29,17 +30,16 @@ export function useAuth(): Auth {
 
   return {
     ready: inProgress !== InteractionStatus.Startup && inProgress !== InteractionStatus.HandleRedirect,
-    person: isAuthenticated && account
-      ? { id: account.username.toLowerCase(), name: account.name || account.username }
-      : null,
-    signIn: async () => {
+    person: isAuthenticated && account ? personOf(account) : null,
+    signIn: async ({ prove = false } = {}) => {
+      const request = prove ? { ...loginRequest, prompt: PromptValue.LOGIN } : loginRequest;
       try {
-        await instance.loginPopup(loginRequest);
+        await instance.loginPopup(request);
         return true;
       } catch (error: any) {
         console.error('Sign-in failed:', error);
         if (error?.errorCode === 'popup_window_error') {
-          await instance.loginRedirect(loginRequest);
+          await instance.loginRedirect(request);
         }
         return false;
       }

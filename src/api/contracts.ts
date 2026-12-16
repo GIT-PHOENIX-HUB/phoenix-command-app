@@ -19,24 +19,58 @@ export interface TimePunchBody {
   punched_at: string;
   located_at: string;
   reason: string;
+  needs_look?: string;
 }
 
-export function buildTimePunch(punch: Punch): TimePunchBody {
-  if (!punch.place) throw new Error('A punch cannot be sent without a location');
-  const { lat, lng, accuracy, at } = punch.place;
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+export interface JobSwitchBody {
+  client_id: string;
+  punched_at: string;
+  from_job_id: string;
+  to_job_id: string;
+  lat: number;
+  lng: number;
+  accuracy_m?: number;
+  located_at: string;
+  needs_look?: string;
+}
+
+function placeFields({ place }: Punch) {
+  if (!place || !Number.isFinite(place.lat) || !Number.isFinite(place.lng)) {
     throw new Error('A punch cannot be sent without a location');
   }
   return {
+    lat: place.lat,
+    lng: place.lng,
+    ...(place.accuracy !== null && Number.isFinite(place.accuracy) ? { accuracy_m: place.accuracy } : {}),
+    located_at: place.at,
+  };
+}
+
+const lookField = ({ look }: Punch) => (look ? { needs_look: look } : {});
+
+export function buildTimePunch(punch: Punch): TimePunchBody {
+  if (punch.action === 'switch') throw new Error('A switch is sent as a switch');
+  return {
     action: punch.action,
-    lat,
-    lng,
-    ...(accuracy !== null && Number.isFinite(accuracy) ? { accuracy_m: accuracy } : {}),
+    ...placeFields(punch),
     ...(punch.job ? { job_id: punch.job.id } : {}),
     client_id: punch.id,
     punched_at: punch.at,
-    located_at: at,
     reason: punch.reason,
+    ...lookField(punch),
+  };
+}
+
+/** Leaving one job and starting the next is one request, so the office has both or neither. */
+export function buildJobSwitch(punch: Punch): JobSwitchBody {
+  if (punch.action !== 'switch' || !punch.fromJob || !punch.job) throw new Error('A switch needs both jobs');
+  return {
+    client_id: punch.id,
+    punched_at: punch.at,
+    from_job_id: punch.fromJob.id,
+    to_job_id: punch.job.id,
+    ...placeFields(punch),
+    ...lookField(punch),
   };
 }
 
@@ -114,7 +148,7 @@ export function readPunchReceipt(payload: unknown): WriteReceipt {
   const officeId = typeof body.punch_id === 'string' ? body.punch_id : '';
   const keptAt = [body.punched_at, body.ts].find((value) => typeof value === 'string') as string | undefined;
   return {
-    stored: isLive(body) && body.stored !== false && officeId !== '',
+    stored: isLive(body) && body.stored === true && officeId !== '',
     officeId,
     keptAt: keptAt ?? null,
   };

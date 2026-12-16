@@ -34,6 +34,8 @@ export function punch(overrides = {}) {
     reason: 'shift_start',
     at: '2026-12-14T15:00:00.000Z',
     job: JOB_A,
+    fromJob: null,
+    look: null,
     place: PLACE,
     state: 'waiting',
     tries: 0,

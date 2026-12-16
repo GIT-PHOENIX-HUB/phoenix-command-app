@@ -1,6 +1,7 @@
 import {
   buildChat,
   buildDailyLog,
+  buildJobSwitch,
   buildTimePunch,
   readCrew,
   readJobs,
@@ -91,7 +92,10 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
 
   return {
     async sendPunch(punch, token) {
-      return readPunchReceipt(await request('/v1/timeclock', { method: 'POST', body: buildTimePunch(punch), token }));
+      const answer = punch.action === 'switch'
+        ? await request('/v1/timeclock/switch', { method: 'POST', body: buildJobSwitch(punch), token })
+        : await request('/v1/timeclock', { method: 'POST', body: buildTimePunch(punch), token });
+      return readPunchReceipt(answer);
     },
     async sendLog(log, token) {
       return readLogReceipt(await request('/v1/dailylog', { method: 'POST', body: buildDailyLog(log), token }));

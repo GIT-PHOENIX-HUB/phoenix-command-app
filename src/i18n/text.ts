@@ -1,3 +1,4 @@
+import { WORK_ZONE } from '../field/worktime.ts';
 import { en, es } from './translations.ts';
 import type { TextKey } from './translations.ts';
 
@@ -31,7 +32,7 @@ export interface Format {
 export function formatter(lang: Lang): Format {
   const locale = LOCALE[lang];
   const show = (options: Intl.DateTimeFormatOptions) => {
-    const format = new Intl.DateTimeFormat(locale, options);
+    const format = new Intl.DateTimeFormat(locale, { timeZone: WORK_ZONE, ...options });
     return (date: Date | string) => format.format(typeof date === 'string' ? new Date(date) : date);
   };
   return {

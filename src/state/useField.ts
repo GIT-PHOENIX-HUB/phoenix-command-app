@@ -1,21 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { gateway } from '../api/gateway.ts';
 import type { Problem } from '../api/errors.ts';
+import { clockWatch } from '../field/clockwatch.ts';
 import { logRecordFrom } from '../field/log.ts';
 import { sendWaiting } from '../field/outbox.ts';
 import { findPlace } from '../field/place.ts';
 import { DeviceFullError, deviceLock, recordList } from '../field/store.ts';
-import { ClockRuleError, punchesFor } from '../field/timeclock.ts';
+import { ClockRuleError, punchFor } from '../field/timeclock.ts';
 import type { ClockAction } from '../field/timeclock.ts';
 import type { JobRef, LogForm, LogRecord, Punch, Sendable } from '../field/types.ts';
 import type { Auth, Person } from '../hooks/useAuth';
 
 const RETRY_MS = 60_000;
+const CLOCK_CHECK_MS = 15_000;
 
 export type Notice = ClockRuleError['code'] | 'device_full' | 'place_denied' | 'place_failed';
 
 export interface Field {
+  /** Every punch, with the ones in `unkept` at the end. */
   punches: Punch[];
+  /** Punches this device had no room for. They are gone when the app closes. */
+  unkept: Punch[];
+  keepAgain: () => Promise<void>;
   logs: LogRecord[];
   waiting: number;
   needsPlace: boolean;
@@ -39,7 +45,14 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const punchList = useMemo(() => recordList<Punch>(localStorage, `phoenix-punches:${person.id}`), [person.id]);
   const logList = useMemo(() => recordList<LogRecord>(localStorage, `phoenix-logs:${person.id}`), [person.id]);
 
-  const [punches, setPunches] = useState<Punch[]>(() => punchList.read());
+  const [keptPunches, setPunches] = useState<Punch[]>(() => punchList.read());
+  const [unkept, setUnkept] = useState<Punch[]>([]);
+  const unkeptNow = useRef(unkept);
+  const holdUnkept = useCallback((list: Punch[]) => {
+    unkeptNow.current = list;
+    setUnkept(list);
+  }, []);
+  const watch = useMemo(() => clockWatch(localStorage), []);
   const [logs, setLogs] = useState<LogRecord[]>(() => logList.read());
   const [sending, setSending] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -99,22 +112,44 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     setNotice(null);
     // Read here, so waiting for a lock or the satellites never moves the time.
     const now = new Date();
+    const clockMoved = watch.check();
+    let made: Punch | null = null;
     try {
-      await punchList.update((all) => [
-        ...all,
-        ...punchesFor(all, { action, now, job, newId: () => crypto.randomUUID() }),
-      ]);
+      await punchList.update((all) => {
+        const before = [...all, ...unkeptNow.current];
+        made = punchFor(before, { action, now, job, clockMoved, newId: () => crypto.randomUUID() });
+        return [...before, made];
+      });
+      holdUnkept([]);
     } catch (error) {
-      if (error instanceof ClockRuleError) setNotice(error.code);
-      else if (error instanceof DeviceFullError) setNotice('device_full');
-      else throw error;
-      reload();
-      return false;
+      if (error instanceof ClockRuleError) {
+        setNotice(error.code);
+        reload();
+        return false;
+      }
+      if (!(error instanceof DeviceFullError) || !made) throw error;
+      // Still on the clock in this window, and the bar says what to do about it.
+      holdUnkept([...unkeptNow.current, made]);
     }
+    if (clockMoved) watch.settle();
     reload();
     if (punchList.read().some((punch) => punch.state === 'needs_place')) void locate();
     return true;
-  }, [punchList, reload, locate]);
+  }, [punchList, reload, locate, watch, holdUnkept]);
+
+  const keepAgain = useCallback(async () => {
+    try {
+      await punchList.update((all) => [...all, ...unkeptNow.current]);
+    } catch (error) {
+      if (!(error instanceof DeviceFullError)) throw error;
+      setNotice('device_full');
+      return;
+    }
+    holdUnkept([]);
+    setNotice(null);
+    reload();
+    await locate();
+  }, [punchList, reload, locate, holdUnkept]);
 
   const addLog = useCallback(async (form: LogForm) => {
     try {
@@ -163,14 +198,29 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     return () => window.removeEventListener('storage', onStorage);
   }, [punchList, logList, reload]);
 
+  useEffect(() => {
+    const look = () => { watch.check(); };
+    look();
+    const timer = setInterval(look, CLOCK_CHECK_MS);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [watch]);
+
   // Asks the browser not to clear this device's records when space runs low.
   useEffect(() => { void navigator.storage?.persist?.(); }, []);
 
+  const punches = useMemo(() => [...keptPunches, ...unkept], [keptPunches, unkept]);
+
   return {
     punches,
+    unkept,
+    keepAgain,
     logs,
-    waiting: [...punches, ...logs].filter(isWaiting).length,
-    needsPlace: punches.some((punch) => punch.state === 'needs_place'),
+    waiting: [...keptPunches, ...logs].filter(isWaiting).length,
+    needsPlace: keptPunches.some((punch) => punch.state === 'needs_place'),
     sending,
     locating,
     stoppedBy,

@@ -6,13 +6,15 @@ import { Button, Message } from '../components/ui';
 
 interface SignInScreenProps {
   online: boolean;
-  /** The last person who signed in here. */
+  /** A worker who was here and did not sign out. */
   lastPerson: Person | null;
+  /** The last worker here signed out, so nobody can go on without a signal. */
+  shut: boolean;
   onSignIn: () => Promise<boolean>;
-  onWorkOffline: () => void;
+  onWorkOffline: (person: Person) => void;
 }
 
-const SignInScreen: React.FC<SignInScreenProps> = ({ online, lastPerson, onSignIn, onWorkOffline }) => {
+const SignInScreen: React.FC<SignInScreenProps> = ({ online, lastPerson, shut, onSignIn, onWorkOffline }) => {
   const { t } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -41,10 +43,11 @@ const SignInScreen: React.FC<SignInScreenProps> = ({ online, lastPerson, onSignI
         <Button look="primary" big disabled={busy || !online} onClick={() => void signIn()}>
           {busy ? t('app.signingIn') : t('app.signIn')}
         </Button>
+        {!lastPerson && (shut || failed || !online) && <p className="sign-in-help">{t('app.cannotSignIn')}</p>}
         {/* Always offered: a phone often says it is online when nothing gets through. */}
         {lastPerson && (
           <>
-            <Button big onClick={onWorkOffline}>{t('app.workOffline', { name: lastPerson.name })}</Button>
+            <Button big onClick={() => onWorkOffline(lastPerson)}>{t('app.workOffline', { name: lastPerson.name })}</Button>
             <p className="sign-in-help">{t('app.workOfflineHelp')}</p>
           </>
         )}

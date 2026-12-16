@@ -1,9 +1,11 @@
-import React, { useId } from 'react';
-import { AlertTriangle, RotateCw } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { AlertTriangle, Copy, RotateCw } from 'lucide-react';
 import type { Problem, ProblemKind } from '../api/errors.ts';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
-import type { SendState } from '../field/types.ts';
+import { copyText } from '../state/browser.ts';
+import { officeKeeps } from '../field/leaving.ts';
+import type { Sendable, SendState } from '../field/types.ts';
 
 type Look = 'primary' | 'plain' | 'quiet' | 'dark';
 
@@ -78,6 +80,33 @@ export function Choice<T extends string>({ label, value, options, onChange }: {
 export const Message: React.FC<{ tone: 'info' | 'warn' | 'good'; children: React.ReactNode }> = ({ tone, children }) => (
   <div className={`message message-${tone}`} role={tone === 'warn' ? 'alert' : 'status'}>{children}</div>
 );
+
+export const CopyButton: React.FC<{ text: () => string; look?: Look; big?: boolean; children: React.ReactNode }> = ({
+  text, look, big, children,
+}) => {
+  const { t } = useLanguage();
+  const [copied, setCopied] = useState<boolean | null>(null);
+  return (
+    <>
+      <Button look={look} big={big} onClick={async () => setCopied(await copyText(text()))}>
+        <Copy size={20} aria-hidden="true" /> {children}
+      </Button>
+      {copied !== null && <Message tone={copied ? 'good' : 'warn'}>{copied ? t('clock.copied') : t('clock.copyFailed')}</Message>}
+    </>
+  );
+};
+
+/** Shown until the office has said it stores this kind of record. */
+export const HandIn: React.FC<{ records: Sendable[]; kind: 'clock' | 'log' }> = ({ records, kind }) => {
+  const { t } = useLanguage();
+  if (officeKeeps(records)) return null;
+  return <div className="hand-in"><Message tone="info">{t(kind === 'clock' ? 'clock.handIn' : 'log.handIn')}</Message></div>;
+};
+
+export const LookBadge: React.FC = () => {
+  const { t } = useLanguage();
+  return <span className="badge badge-look">{t('look.badge')}</span>;
+};
 
 const STATE_TEXT: Record<SendState, TextKey> = {
   needs_place: 'state.needs_place',

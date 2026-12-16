@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { GatewayProblem } from '../src/api/errors.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
-import { DeviceFullError, recordList } from '../src/field/store.ts';
+import { DeviceFullError, leaseLock, recordList } from '../src/field/store.ts';
 import { chainLock, listOf, memoryStorage, punch } from './helpers.js';
 
 const STORED = { stored: true, officeId: 'office-1', keptAt: null };
@@ -145,4 +145,75 @@ test('a full device is reported instead of swallowed', async () => {
   const storage = memoryStorage();
   storage.setItem = () => { throw new Error('QuotaExceededError'); };
   await assert.rejects(recordList(storage, 'list', chainLock()).update(() => [punch()]), DeviceFullError);
+});
+
+test('a gateway without the switch route holds the switch and the punches after it', async () => {
+  const { list, run } = outbox(
+    [punch({ id: 'a', action: 'switch' }), punch({ id: 'b', action: 'out' })],
+    async () => { throw fail('missing'); },
+  );
+  assert.equal((await run()).stoppedBy.kind, 'missing');
+  assert.deepEqual(list.read().map((p) => p.state), ['waiting', 'waiting']);
+});
+
+/** Stands in for IndexedDB, where one transaction at a time sees the lease. */
+function sharedLeases() {
+  const leases = new Map();
+  return {
+    leases,
+    take: async (name, holder, now, until) => {
+      const held = leases.get(name);
+      if (held && held.holder !== holder && held.until > now) return false;
+      leases.set(name, { holder, until });
+      return true;
+    },
+    release: async (name, holder) => {
+      if (leases.get(name)?.holder === holder) leases.set(name, { holder, until: 0 });
+    },
+  };
+}
+
+test('without Web Locks two windows still take turns', async () => {
+  const store = sharedLeases();
+  const windows = [leaseLock(store, { retryMs: 1 }), leaseLock(store, { retryMs: 1 })];
+  const steps = [];
+  await Promise.all([0, 1, 0, 1].map((one) => windows[one]('list', async () => {
+    steps.push('in');
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    steps.push('out');
+  })));
+  assert.deepEqual(steps, ['in', 'out', 'in', 'out', 'in', 'out', 'in', 'out']);
+});
+
+test('a lease is kept alive by a working window and runs out for a closed one', async () => {
+  const store = sharedLeases();
+  const lock = leaseLock(store, { leaseMs: 60, retryMs: 5 });
+  store.leases.set('list', { holder: 'a closed window', until: Date.now() + 30 });
+  const steps = [];
+  const slow = lock('list', async () => {
+    steps.push('slow in');
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    steps.push('slow out');
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 60); });
+  await Promise.all([slow, lock('list', () => { steps.push('next'); })]);
+  assert.deepEqual(steps, ['slow in', 'slow out', 'next']);
+});
+
+test('a browser with no lease store still takes the punch, and an error in the work is passed on', async () => {
+  const broken = { take: async () => { throw new Error('not allowed'); }, release: async () => {} };
+  assert.equal(await leaseLock(broken)('list', () => 'done'), 'done');
+  await assert.rejects(leaseLock(sharedLeases())('list', () => { throw new DeviceFullError(); }), DeviceFullError);
+});
+
+test('a record another window wrote over is put back in its place', async () => {
+  const storage = memoryStorage();
+  const here = recordList(storage, 'list', chainLock());
+  await here.update(() => [punch({ id: 'a' })]);
+  const stale = storage.getItem('list');
+  await here.update((all) => [...all, punch({ id: 'b', action: 'out' })]);
+  storage.setItem('list', JSON.stringify([...JSON.parse(stale), punch({ id: 'c' })]));
+  assert.deepEqual(here.read().map((p) => p.id), ['a', 'b', 'c']);
+  await here.update((all) => all);
+  assert.deepEqual(JSON.parse(storage.getItem('list')).map((p) => p.id), ['a', 'b', 'c']);
 });

@@ -1,25 +1,19 @@
 import React, { useState } from 'react';
-import { Coffee, Copy, LogIn, LogOut, Repeat } from 'lucide-react';
-import JobPicker, { cleanJob, jobName } from '../components/JobPicker';
-import { Button, Card, Message, ProblemDetail, StateBadge } from '../components/ui';
-import { clockState, looksForgotten, weekDays, weekStart } from '../field/timeclock.ts';
+import { Coffee, LogIn, LogOut, Repeat } from 'lucide-react';
+import JobPicker from '../components/JobPicker';
+import { Button, Card, CopyButton, HandIn, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
+import { cleanJob, jobName } from '../field/job.ts';
+import { breakNeedsAnswer, clockState, looksForgotten, weekDays } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
-import type { JobRef, PunchReason } from '../field/types.ts';
+import type { JobRef } from '../field/types.ts';
+import { weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
+import { punchText, REASON_TEXT } from '../i18n/record.ts';
 import type { TextKey } from '../i18n/translations.ts';
-import { copyText, useNow } from '../state/browser.ts';
+import { useNow } from '../state/browser.ts';
 import type { Field } from '../state/useField.ts';
 
 const STATUS_TEXT: Record<ClockState['status'], TextKey> = { out: 'clock.out', in: 'clock.in', break: 'clock.break' };
-
-const REASON_TEXT: Record<PunchReason, TextKey> = {
-  shift_start: 'reason.shift_start',
-  shift_end: 'reason.shift_end',
-  break_start: 'reason.break_start',
-  break_end: 'reason.break_end',
-  switch_out: 'reason.switch_out',
-  switch_in: 'reason.switch_in',
-};
 
 export const ClockFace: React.FC<{ state: ClockState }> = ({ state }) => {
   const { t, format } = useLanguage();
@@ -27,7 +21,7 @@ export const ClockFace: React.FC<{ state: ClockState }> = ({ state }) => {
     <div className={`face face-${state.status}`}>
       <p className="face-status">{t(STATUS_TEXT[state.status])}</p>
       {state.job && <p className="face-job">{jobName(state.job)}</p>}
-      {state.since && state.status !== 'out' && <p>{t('clock.since', { time: format.time(state.since) })}</p>}
+      {state.since && state.status !== 'out' && <p>{t('clock.since', { time: breakNeedsAnswer(state, new Date()) ? format.dayTime(state.since) : format.time(state.since) })}</p>}
     </div>
   );
 };
@@ -41,14 +35,18 @@ interface ClockScreenProps {
 const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) => {
   const { t, format } = useLanguage();
   const now = useNow(5_000);
-  const state = clockState(field.punches, now);
+  const state = clockState(field.punches);
   const [job, setJob] = useState<JobRef | null>(null);
   const [moving, setMoving] = useState(false);
-  const [copied, setCopied] = useState<boolean | null>(null);
 
   const days = weekDays(field.punches, now);
   const monday = weekStart(now);
-  const week = field.punches.filter((punch) => new Date(punch.at) >= monday).reverse();
+  // In the order they were pressed. A changed clock can give one an earlier time than the one before it.
+  const firstThisWeek = field.punches.findIndex((punch) => new Date(punch.at) >= monday);
+  const week = firstThisWeek < 0 ? [] : field.punches.slice(firstThisWeek).reverse();
+  const total = days.reduce((sum, day) => sum + day.hours, 0);
+  const looks = days.reduce((sum, day) => sum + day.looks, 0);
+  const oldBreak = breakNeedsAnswer(state, now);
 
   const press = async (action: ClockAction, onJob?: JobRef | null) => {
     if (await field.press(action, onJob)) {
@@ -58,13 +56,10 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
     }
   };
 
-  const copy = async () => {
-    const lines = [...week].reverse().map((punch) => (
-      [format.dayTime(punch.at), t(REASON_TEXT[punch.reason]), jobName(punch.job)].filter(Boolean).join(' - ')
-    ));
-    const total = days.reduce((sum, day) => sum + day.hours, 0);
-    setCopied(await copyText([...lines, `${t('clock.total')}: ${format.hours(total)}`].join('\n')));
-  };
+  const copy = () => [
+    ...[...week].reverse().map((punch) => punchText(punch, t, format)),
+    `${t('clock.total')}: ${format.hours(total)}${looks ? ` (${t('look.badge')})` : ''}`,
+  ].join('\n');
 
   const picker = <JobPicker value={job} onChange={setJob} scheduled={scheduled} recent={recent} />;
   const chosen = cleanJob(job);
@@ -72,6 +67,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
   return (
     <div className="screen">
       <h1>{t('clock.title')}</h1>
+      <HandIn records={field.punches} kind="clock" />
       <div className="columns">
         <Card className="clock-card">
           <ClockFace state={state} />
@@ -119,7 +115,22 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
             </>
           )}
 
-          {state.status === 'break' && !moving && (
+          {oldBreak && !moving && (
+            <>
+              <Message tone="warn">{t('clock.oldBreak', { time: format.dayTime(state.since!) })}</Message>
+              <Button big onClick={() => void press('stop')}>
+                <LogOut size={22} aria-hidden="true" /> {t('clock.oldBreakDone')}
+              </Button>
+              <Button big onClick={() => void press('missed')}>
+                <Repeat size={22} aria-hidden="true" /> {t('clock.oldBreakMissed')}
+              </Button>
+              <Button big onClick={() => void press('resume')}>
+                <LogIn size={22} aria-hidden="true" /> {t('clock.oldBreakNow')}
+              </Button>
+            </>
+          )}
+
+          {state.status === 'break' && !oldBreak && !moving && (
             <>
               <Button look="primary" big onClick={() => void press('resume')}>
                 <LogIn size={22} aria-hidden="true" /> {t('clock.resume')}
@@ -141,14 +152,17 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
               {days.map((day) => (
                 <li key={day.date.toISOString()} className={day.today ? 'today' : day.ahead ? 'ahead' : ''}>
                   <span>{format.weekday(day.date)}</span>
+                  {day.looks > 0 && <LookBadge />}
                   <strong>{day.ahead ? '' : format.hours(day.hours)}</strong>
                 </li>
               ))}
               <li className="week-total">
                 <span>{t('clock.total')}</span>
-                <strong>{format.hours(days.reduce((sum, day) => sum + day.hours, 0))}</strong>
+                {looks > 0 && <LookBadge />}
+                <strong>{format.hours(total)}</strong>
               </li>
             </ol>
+            {looks > 0 && <Message tone="warn">{t('look.help')}</Message>}
             <p className="help">{t('home.countedHere')}</p>
           </Card>
 
@@ -163,6 +177,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                         <strong>{format.dayTime(punch.at)}</strong>
                         <StateBadge state={punch.state} />
                       </div>
+                      {punch.look && <span className="look-line">{t(punch.look === 'clock' ? 'look.clock' : 'look.missed')}</span>}
                       <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
                       {punch.officeTime && (
                         <span className="help">{t('state.officeTime', { time: format.dayTime(punch.officeTime) })}</span>
@@ -177,10 +192,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                     </li>
                   ))}
                 </ul>
-                <Button big onClick={() => void copy()}><Copy size={20} aria-hidden="true" /> {t('clock.copy')}</Button>
-                {copied !== null && (
-                  <Message tone={copied ? 'good' : 'warn'}>{copied ? t('clock.copied') : t('clock.copyFailed')}</Message>
-                )}
+                <CopyButton big text={copy}>{t('clock.copy')}</CopyButton>
               </>
             )}
           </Card>

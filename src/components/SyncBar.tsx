@@ -2,8 +2,9 @@ import React from 'react';
 import { CloudOff, MapPin, Send } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
+import { punchText } from '../i18n/record.ts';
 import type { Field, Notice } from '../state/useField.ts';
-import { Button, ProblemDetail, problemKey } from './ui';
+import { Button, CopyButton, ProblemDetail, problemKey } from './ui';
 
 const NOTICE_TEXT: Record<Notice, TextKey> = {
   already_in: 'clock.rule.already_in',
@@ -20,8 +21,9 @@ const NOTICE_TEXT: Record<Notice, TextKey> = {
 const SyncBar: React.FC<{ field: Field; online: boolean; signedIn: boolean; onSignIn: () => void }> = ({
   field, online, signedIn, onSignIn,
 }) => {
-  const { t } = useLanguage();
-  const { waiting, needsPlace, sending, locating, stoppedBy, notice } = field;
+  const { t, format } = useLanguage();
+  const { waiting, needsPlace, sending, locating, stoppedBy, notice, unkept } = field;
+  const lost = unkept.map((punch) => punchText(punch, t, format)).join('\n');
   const mustSignIn = online && waiting > 0 && (!signedIn || stoppedBy?.kind === 'signin');
   const count = waiting === 1 ? t('sync.waitingOne') : t('sync.waitingMany', { count: waiting });
 
@@ -69,6 +71,16 @@ const SyncBar: React.FC<{ field: Field; online: boolean; signedIn: boolean; onSi
 
   return (
     <div className="sync" aria-live="polite">
+      {unkept.length > 0 && (
+        <div className="sync-row sync-alert sync-unkept">
+          <div>
+            <p>{t('sync.unkept')}</p>
+            <p className="unkept-list">{lost}</p>
+          </div>
+          <CopyButton look="dark" text={() => lost}>{t('sync.copy')}</CopyButton>
+          <Button look="dark" onClick={() => void field.keepAgain()}>{t('sync.keepAgain')}</Button>
+        </div>
+      )}
       {notice && <div className="sync-row sync-alert"><p>{t(NOTICE_TEXT[notice])}</p></div>}
       {body && <div className="sync-row">{body}</div>}
     </div>

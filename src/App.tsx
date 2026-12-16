@@ -1,11 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { gateway } from './api/gateway.ts';
-import { SettingsPanel, Shell } from './components/Shell';
+import { Shell } from './components/Shell';
+import SettingsPanel from './components/SettingsPanel';
 import SyncBar from './components/SyncBar';
 import { Button } from './components/ui';
-import { emptyLog, isStarted, keepDraft, readDraft, recentJobs } from './field/log.ts';
-import { clockState, dayKey } from './field/timeclock.ts';
-import type { JobRef, LogForm } from './field/types.ts';
+import { emptyLog, isStarted, recentJobs } from './field/log.ts';
+import { isOwnerKey, isShut, lastSignedOut, offlineOwner, openFor, shutFor } from './field/owner.ts';
+import { clockState } from './field/timeclock.ts';
+import type { JobRef } from './field/types.ts';
+import { dayKey } from './field/worktime.ts';
 import { useAuth } from './hooks/useAuth';
 import type { Auth, Person } from './hooks/useAuth';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
@@ -20,50 +23,74 @@ import SignInScreen from './screens/SignInScreen';
 import TeamScreen from './screens/TeamScreen';
 import { useDisplay, useNow, useOnline, useReading } from './state/browser.ts';
 import type { Display } from './state/browser.ts';
+import { useDraft } from './state/useDraft.ts';
 import { useField } from './state/useField.ts';
-
-const LAST_PERSON_KEY = 'phoenix-last-person';
-
-function readLastPerson(): Person | null {
-  try {
-    const saved = JSON.parse(localStorage.getItem(LAST_PERSON_KEY) ?? 'null');
-    return typeof saved?.id === 'string' && typeof saved?.name === 'string' ? saved : null;
-  } catch {
-    return null;
-  }
-}
 
 const Entry: React.FC = () => {
   const { t } = useLanguage();
   const auth = useAuth();
   const online = useOnline();
   const display = useDisplay();
-  const [lastPerson, setLastPerson] = useState(readLastPerson);
-  const [working, setWorking] = useState(false);
-  const signedInId = auth.person?.id;
-  const signedInName = auth.person?.name;
+  /** The worker who is going on without a sign-in. */
+  const [working, setWorking] = useState<Person | null>(null);
+  const [, lookAgain] = useReducer((count: number) => count + 1, 0);
 
+  // Read on every draw: a sign-out shuts this window even when another one did it.
+  const signedIn = auth.person && !isShut(localStorage, auth.person.id) ? auth.person : null;
+  const offline = working && !isShut(localStorage, working.id) ? working : null;
+  const person = signedIn ?? offline;
+
+  const signedInId = signedIn?.id;
+  const signedInName = signedIn?.name;
   useEffect(() => {
     if (!signedInId || !signedInName) return;
-    const person = { id: signedInId, name: signedInName };
-    localStorage.setItem(LAST_PERSON_KEY, JSON.stringify(person));
-    setLastPerson(person);
-    setWorking(false);
+    openFor(localStorage, { id: signedInId, name: signedInName });
+    setWorking(null);
   }, [signedInId, signedInName]);
 
-  // A phone that is reopened with no signal cannot sign in, but must still take a punch.
-  const person = auth.person ?? (working ? lastPerson : null);
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => { if (isOwnerKey(event.key)) lookAgain(); };
+    const onVisible = () => lookAgain();
+    window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  const signIn = async () => {
+    const done = await auth.signIn({ prove: lastSignedOut(localStorage) });
+    lookAgain();
+    return done;
+  };
+  const signOut = async () => {
+    if (!person) return;
+    shutFor(localStorage, person); // First, so nothing that goes wrong after it leaves the records open.
+    setWorking(null);
+    lookAgain();
+    if (auth.person) await auth.signOut().catch(() => undefined);
+  };
 
   if (person) {
-    return <Workday key={person.id} person={person} auth={auth} online={online} display={display} />;
+    return (
+      <Workday
+        key={person.id}
+        person={person}
+        auth={{ ...auth, person: signedIn, signIn, signOut }}
+        online={online}
+        display={display}
+      />
+    );
   }
   if (!auth.ready) return <p className="opening" role="status">{t('app.loading')}</p>;
   return (
     <SignInScreen
       online={online}
-      lastPerson={lastPerson}
-      onSignIn={auth.signIn}
-      onWorkOffline={() => setWorking(true)}
+      lastPerson={offlineOwner(localStorage)}
+      shut={lastSignedOut(localStorage)}
+      onSignIn={signIn}
+      onWorkOffline={setWorking}
     />
   );
 };
@@ -82,20 +109,9 @@ const Workday: React.FC<WorkdayProps> = ({ person, auth, online, display }) => {
   const conversation = useConversation();
   const today = dayKey(useNow(60_000));
 
-  const [form, setForm] = useState<LogForm>(() => {
-    const job = clockState(field.punches, new Date()).job;
-    return readDraft(localStorage, person.id, emptyLog({ name: person.name, job, now: new Date() }));
-  });
-  const [draftKept, setDraftKept] = useState(true);
-  // Kept on every change, so a closed tab loses nothing.
-  useEffect(() => {
-    try {
-      keepDraft(localStorage, person.id, form);
-      setDraftKept(true);
-    } catch {
-      setDraftKept(false);
-    }
-  }, [person.id, form]);
+  const draft = useDraft(person.id, () => (
+    emptyLog({ name: person.name, job: clockState(field.punches).job, now: new Date() })
+  ));
 
   const { getToken } = auth;
   const [jobs, reloadJobs] = useReading(async () => gateway.jobs(today, await getToken()), [today, person.id, Boolean(auth.person)]);
@@ -134,16 +150,14 @@ const Workday: React.FC<WorkdayProps> = ({ person, auth, online, display }) => {
         bar={<SyncBar field={field} online={online} signedIn={Boolean(auth.person)} onSignIn={() => void signInToSend()} />}
       >
         {screen === 'home' && (
-          <HomeScreen name={person.name} field={field} draftStarted={isStarted(form)} jobs={jobs} onReloadJobs={reloadJobs} onGo={go} />
+          <HomeScreen name={person.name} field={field} draftStarted={isStarted(draft.form)} jobs={jobs} onReloadJobs={reloadJobs} onGo={go} />
         )}
         {screen === 'clock' && <ClockScreen field={field} scheduled={scheduled} recent={recent} />}
         {screen === 'log' && (
           <LogScreen
             person={person}
             field={field}
-            form={form}
-            onForm={setForm}
-            draftKept={draftKept}
+            draft={draft}
             scheduled={scheduled}
             recent={recent}
           />
@@ -158,6 +172,9 @@ const Workday: React.FC<WorkdayProps> = ({ person, auth, online, display }) => {
           signedIn={Boolean(auth.person)}
           display={display[0]}
           onDisplay={display[1]}
+          punches={field.punches}
+          logs={field.logs}
+          form={draft.form}
           onSignOut={() => void auth.signOut()}
           onClose={() => setSettings(false)}
         />

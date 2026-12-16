@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createGatewayClient } from '../src/api/client.ts';
-import { buildChat, buildDailyLog, buildTimePunch, readCrew, readJobs, readLogReceipt, readPunchReceipt, readTree } from '../src/api/contracts.ts';
-import { logForm, logRecord, punch } from './helpers.js';
+import { buildChat, buildDailyLog, buildJobSwitch, buildTimePunch, readCrew, readJobs, readLogReceipt, readPunchReceipt, readTree } from '../src/api/contracts.ts';
+import { JOB_A, JOB_B, logForm, logRecord, punch } from './helpers.js';
 
 function client(answer, options = {}) {
   const calls = [];
@@ -39,6 +39,32 @@ test('a punch carries what the gateway requires at the top level', async () => {
   });
   assert.equal('location' in calls[0].body, false);
   assert.equal(receipt.stored, false);
+});
+
+test('a job switch is one request that names both jobs', async () => {
+  const { gateway, calls } = client(json({ stored: false }));
+  const change = punch({ action: 'switch', reason: 'switch', job: JOB_B, fromJob: JOB_A });
+  await gateway.sendPunch(change, 'test-token');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'http://127.0.0.1:1/v1/timeclock/switch');
+  assert.deepEqual(calls[0].body, {
+    client_id: 'p-1',
+    punched_at: '2026-12-14T15:00:00.000Z',
+    from_job_id: 'TEST-1001',
+    to_job_id: 'TEST-1002',
+    lat: 33.45,
+    lng: -112.07,
+    accuracy_m: 12,
+    located_at: '2026-12-14T15:00:00.000Z',
+  });
+  assert.throws(() => buildJobSwitch({ ...change, fromJob: null }), /both jobs/);
+  assert.throws(() => buildJobSwitch({ ...change, place: null }), /without a location/);
+  assert.throws(() => buildTimePunch(change), /sent as a switch/);
+});
+
+test('a punch made after the phone clock changed says so to the office', () => {
+  assert.equal(buildTimePunch(punch({ look: 'clock' })).needs_look, 'clock');
+  assert.equal('needs_look' in buildTimePunch(punch()), false);
 });
 
 test('a punch is never sent with a made-up location', () => {
@@ -78,11 +104,13 @@ test('no material used is said in words, because the gateway requires the field'
 test('stored means a live answer that names the record', () => {
   const live = { _readiness: 'live' };
   assert.equal(readPunchReceipt({ action: 'in', _readiness: 'scaffold', _scaffold: true }).stored, false);
-  assert.equal(readPunchReceipt({ ...live }).stored, false, 'no record id');
+  assert.equal(readPunchReceipt({ ...live, stored: true }).stored, false, 'no record id');
+  assert.equal(readPunchReceipt({ ...live, punch_id: 'punch_1' }).stored, false, 'stored was not said');
+  for (const stored of ['true', 1, null]) assert.equal(readPunchReceipt({ ...live, punch_id: 'punch_1', stored }).stored, false);
   assert.equal(readPunchReceipt({ ...live, punch_id: 'punch_1', stored: false }).stored, false);
-  assert.equal(readPunchReceipt({ punch_id: 'punch_1' }).stored, false, 'no readiness');
+  assert.equal(readPunchReceipt({ punch_id: 'punch_1', stored: true }).stored, false, 'no readiness');
   assert.equal(readPunchReceipt(null).stored, false);
-  assert.deepEqual(readPunchReceipt({ ...live, punch_id: 'punch_1', ts: '2026-12-14T15:00:00Z' }), {
+  assert.deepEqual(readPunchReceipt({ ...live, stored: true, punch_id: 'punch_1', ts: '2026-12-14T15:00:00Z' }), {
     stored: true, officeId: 'punch_1', keptAt: '2026-12-14T15:00:00Z',
   });
   assert.equal(readLogReceipt({ stored: false, job_id: 'x', _readiness: 'scaffold', _scaffold: true }).stored, false);

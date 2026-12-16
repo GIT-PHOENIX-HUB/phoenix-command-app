@@ -3,7 +3,9 @@
     python tests/live/serve_gateway.py <copy of python-runtime> <data folder> <port> [--secured]
 
 The gateway code is the real one. Only what it would reach outside is replaced,
-by the gateway's own test stand-ins for the model and for Service Fusion.
+by the gateway's own test stand-ins for the model and for Service Fusion. A
+gateway that has no ``/v1/timeclock/switch`` yet gets one that stores nothing
+and says so; a line on the screen tells when that happened.
 Every request body is written to ``<data folder>/requests.jsonl``.
 ``--secured`` also sets the gateway's own token, as a deployed gateway has.
 """
@@ -55,6 +57,17 @@ service_fusion.set_test_transport(fake_sf.transport(fake_sf.create_fake_service_
 ollama.set_test_app(create_browser_ollama())
 
 app = create_gateway()
+
+if not any(getattr(route, "path", "") == "/v1/timeclock/switch" for route in app.routes):
+    from fastapi import Depends
+    from phoenix.runtime.auth.msal import require_msal
+
+    print("this gateway has no /v1/timeclock/switch: using a stand-in that stores nothing", flush=True)
+
+    @app.post("/v1/timeclock/switch")
+    async def switch_stand_in(user=Depends(require_msal)):
+        return {"stored": False, "_readiness": "scaffold", "_scaffold": True}
+
 
 
 @app.middleware("http")

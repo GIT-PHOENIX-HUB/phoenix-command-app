@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { GatewayProblem } from '../../src/api/errors.ts';
+import { openFor } from '../../src/field/owner.ts';
 import type { Auth } from '../../src/hooks/useAuth';
 import { TEST_PERSON, testToken } from './identity.js';
 
@@ -19,7 +20,7 @@ export function useAuth(): Auth {
   return {
     ready: true,
     person: signedIn ? TEST_PERSON : null,
-    signIn: async () => { change('yes'); return true; },
+    signIn: async () => { openFor(localStorage, TEST_PERSON); change('yes'); return true; },
     signOut: async () => { change('no'); },
     getToken: async () => {
       if (!signedIn) throw new GatewayProblem({ kind: 'signin' });

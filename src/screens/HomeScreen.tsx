@@ -1,8 +1,9 @@
 import React from 'react';
 import type { Job, ReadResult } from '../api/contracts.ts';
-import { jobName } from '../components/JobPicker';
-import { Button, Card, ReadProblem, StateBadge } from '../components/ui';
-import { clockState, dayKey, dayStart, hoursBetween, stretches, weekStart } from '../field/timeclock.ts';
+import { Button, Card, HandIn, LookBadge, ReadProblem, StateBadge } from '../components/ui';
+import { jobName } from '../field/job.ts';
+import { clockState, hoursBetween, looksBetween, stretches } from '../field/timeclock.ts';
+import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { Screen } from '../navigation.ts';
 import { useNow } from '../state/browser.ts';
@@ -23,6 +24,9 @@ const HomeScreen: React.FC<HomeScreenProps> = ({ name, field, draftStarted, jobs
   const { t, format } = useLanguage();
   const now = useNow(15_000);
   const worked = stretches(field.punches, now);
+  const total = (from: Date) => (
+    <dd>{format.hours(hoursBetween(worked, from, now))} {looksBetween(worked, from, dayStart(now, 1)) > 0 && <LookBadge />}</dd>
+  );
   const today = field.logs.filter((log) => log.form.date === dayKey(now)).at(-1);
 
   return (
@@ -32,12 +36,13 @@ const HomeScreen: React.FC<HomeScreenProps> = ({ name, field, draftStarted, jobs
       <div className="columns">
         <div>
           <Card title={t('home.clock')}>
-            <ClockFace state={clockState(field.punches, now)} />
+            <ClockFace state={clockState(field.punches)} />
             <dl className="totals">
-              <div><dt>{t('home.today')}</dt><dd>{format.hours(hoursBetween(worked, dayStart(now), now))}</dd></div>
-              <div><dt>{t('home.week')}</dt><dd>{format.hours(hoursBetween(worked, weekStart(now), now))}</dd></div>
+              <div><dt>{t('home.today')}</dt>{total(dayStart(now))}</div>
+              <div><dt>{t('home.week')}</dt>{total(weekStart(now))}</div>
             </dl>
             <p className="help">{t('home.countedHere')}</p>
+            <HandIn records={field.punches} kind="clock" />
             <Button look="primary" big onClick={() => onGo('clock')}>{t('home.openClock')}</Button>
           </Card>
           <Card title={t('home.log')} aside={today && <StateBadge state={today.state} />}>
