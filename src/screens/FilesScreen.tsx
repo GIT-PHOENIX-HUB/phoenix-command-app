@@ -55,6 +55,12 @@ const FilesScreen: React.FC<{ getToken: Auth['getToken'] }> = ({ getToken }) => 
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
 const nameOf = (path: string) => path.split('/').at(-1) ?? '';
 
+const BackLabel: React.FC<{ from: string }> = ({ from }) => {
+  const { t } = useLanguage();
+  const folder = nameOf(parentOf(from));
+  return <>{folder ? t('files.up', { folder }) : t('files.toStart')}</>;
+};
+
 const FolderView: React.FC<{
   spot: Spot;
   getToken: Auth['getToken'];
@@ -75,7 +81,7 @@ const FolderView: React.FC<{
     <Card title={spot.path ? nameOf(spot.path) : undefined}>
       {spot.path && (
         <Button look="quiet" onClick={() => onFolder(parentOf(spot.path))}>
-          <ArrowLeft size={18} aria-hidden="true" /> {t('files.up', { folder: nameOf(parentOf(spot.path)) || t('files.top') })}
+          <ArrowLeft size={18} aria-hidden="true" /> <BackLabel from={spot.path} />
         </Button>
       )}
       {reading.status === 'loading' && <p className="help">{t('files.loading')}</p>}
@@ -113,7 +119,7 @@ const FileView: React.FC<{ root: FileRoot; path: string; getToken: Auth['getToke
   return (
     <Card title={nameOf(path)}>
       <Button look="quiet" onClick={onBack}>
-        <ArrowLeft size={18} aria-hidden="true" /> {t('files.up', { folder: nameOf(parentOf(path)) || t('files.top') })}
+        <ArrowLeft size={18} aria-hidden="true" /> <BackLabel from={path} />
       </Button>
       {reading.status === 'loading' && <p className="help">{t('files.opening')}</p>}
       {reading.status === 'problem' && <ReadProblem problem={reading.problem} onRetry={reload} />}

@@ -54,6 +54,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
     if (await field.press(action, onJob)) {
       setMoving(false);
       setJob(null);
+      window.scrollTo(0, 0); // The new status is the answer to the press.
     }
   };
 

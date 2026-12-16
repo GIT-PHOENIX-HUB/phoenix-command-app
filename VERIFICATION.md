@@ -1,4 +1,26 @@
 # VERIFICATION.md — phoenix-command-app
+
+## 2026-12-15: gateway schemas, clock, log, files, team and chat
+
+Checked against gateway code at `5c1a06e7`, running on one machine, with its own stand-ins for the model and Service Fusion and a made-up worker.
+
+| Check | Command | Result |
+|---|---|---|
+| Types | `npm run typecheck` | clean |
+| Tests | `npm test` | 72 passed |
+| Real requests, open and secured gateway | `npm run test:live` | 9 passed |
+| Production build and its checks | `npm run build`, `npm run verify:production` | passed |
+| Every screen, English and Spanish, phone, small phone, iPad and desktop | `tests/browser/walk.js` | 6 views, 23 screens each |
+
+The gateway accepts punches and logs but does not store them. After a restart it holds nothing, and it has no route to read them back. The app shows these records as "Sent, not stored".
+
+Not checked: a real Microsoft sign-in, a real phone, live dictation, and the Teams and OneNote links.
+
+The audit below is from March and describes files that have since moved to `archive/`.
+
+---
+
+## 2026-03-28: protected repo pass
 **Wave:** B Protected Repo Pass | **Date:** 2026-03-28 | **Auditor:** Phoenix Echo
 
 ---

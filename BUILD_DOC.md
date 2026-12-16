@@ -48,9 +48,9 @@ A production-ready PWA that:
 - Service Fusion integration surface in the app — job status, customer lookup from PCA directly.
 
 ## Success Criteria
-- [ ] `npm run typecheck` passes with zero errors (real `tsc --noEmit`, not a skip echo)
+- [x] `npm run typecheck` passes with zero errors (real `tsc --noEmit`, not a skip echo)
 - [ ] `npm run lint` passes with zero errors (real ESLint, not a skip echo)
-- [ ] `npm test` executes at least one smoke test and passes
+- [x] `npm test` executes at least one smoke test and passes
 - [ ] No hardcoded Azure Client ID or Tenant ID in any source file
 - [ ] `src/main.jsx` and `src/App.jsx` deleted (or archived) — `main.tsx` is the sole entry
 - [ ] Knowledge Builder screen exists and calls Phoenix Gateway SDK agent

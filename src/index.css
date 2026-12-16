@@ -165,7 +165,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .choice legend { margin-bottom: .35rem; }
 .choice-row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .choice-row label {
-  flex: 1 1 8rem; display: flex; align-items: center; justify-content: center; text-align: center;
+  flex: 1 1 6rem; display: flex; align-items: center; justify-content: center; text-align: center;
   min-height: 54px; padding: .4rem .7rem; border: 2px solid var(--line); border-radius: 10px; background: var(--card); font-weight: 600; line-height: 1.2; cursor: pointer; position: relative;
 }
 .choice-row input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
@@ -236,8 +236,15 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .file-text { margin: 0; max-height: 65vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sunk); border: 1px solid var(--line-soft); border-radius: 8px; padding: .85rem; font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
 /* Chat */
-.screen.chat { max-width: 800px; }
-.chat-log { display: grid; gap: .75rem; }
+.screen.chat {
+  --bar-h: calc(59px + env(safe-area-inset-top));
+  --below: calc(var(--tabs-h) + env(safe-area-inset-bottom));
+  max-width: 800px; min-height: calc(100vh - var(--bar-h) - var(--below)); min-height: calc(100dvh - var(--bar-h) - var(--below));
+  grid-template-rows: auto 1fr auto; padding-bottom: 0;
+}
+/* The question box covers the bottom of the page, so "scroll to the end" must clear it. */
+.chat-end { scroll-margin-bottom: calc(100px + var(--below)); }
+.chat-log { display: grid; gap: .75rem; align-content: start; }
 .turn { max-width: 92%; padding: .75rem .95rem; border-radius: 12px; background: var(--card); border: 1px solid var(--line-soft); white-space: pre-wrap; overflow-wrap: anywhere; justify-self: start; }
 .turn strong { display: block; font-size: 14px; color: var(--gold); margin-bottom: .15rem; }
 .turn-user { justify-self: end; background: var(--black); border-color: var(--black); color: #fff; }
@@ -278,6 +285,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
   }
   .tab { flex-direction: row; justify-content: flex-start; gap: .8rem; min-height: 56px; padding: 0 .9rem; font-size: 17px; border-top: 0; border-left: 4px solid transparent; border-radius: 8px; }
   .tab[aria-current="page"] { border-left-color: var(--gold-line); }
+  .screen.chat { --below: 0px; }
   .chat-form { bottom: 0; }
 }
 @media print {

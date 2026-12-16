@@ -86,7 +86,7 @@ const ChatScreen: React.FC<{ conversation: Conversation }> = ({ conversation }) 
             <Button onClick={conversation.askAgain}>{t('chat.askAgain')}</Button>
           </Message>
         )}
-        <div ref={end} />
+        <div ref={end} className="chat-end" />
       </div>
       <form className="chat-form" onSubmit={submit}>
         <label className="sr-only" htmlFor="chat-question">{t('chat.input')}</label>

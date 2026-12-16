@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Camera, Copy, Plus, Send, X } from 'lucide-react';
-import { buildDailyLog } from '../api/contracts.ts';
 import JobPicker, { cleanJob, jobName } from '../components/JobPicker';
 import VoiceDictationButton from '../components/VoiceDictationButton';
 import { Button, Card, Choice, Field, Message, ProblemDetail, StateBadge } from '../components/ui';
@@ -24,6 +23,8 @@ const NEED_TEXT: Record<LogNeed, TextKey> = {
   work: 'log.needWork',
   signs: 'log.needSigns',
 };
+
+const PHASE_TEXT: Record<LogForm['phase'], TextKey> = { rough: 'log.rough', trim: 'log.trim', service: 'log.service' };
 
 type SpokenField = 'work' | 'unfinished' | 'materials' | 'needed';
 
@@ -132,11 +133,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, form, onForm, draf
             label={t('log.phase')}
             value={form.phase}
             onChange={(phase) => set('phase', phase)}
-            options={[
-              { value: 'rough', label: t('log.rough') },
-              { value: 'trim', label: t('log.trim') },
-              { value: 'service', label: t('log.service') },
-            ]}
+            options={(['rough', 'trim', 'service'] as const).map((phase) => ({ value: phase, label: t(PHASE_TEXT[phase]) }))}
           />
           <Field label={t('log.crew')} help={t('log.crewHelp')}>
             {(ids) => <input {...ids} type="text" autoCapitalize="words" value={form.crew} onChange={(event) => set('crew', event.target.value)} />}
@@ -317,11 +314,14 @@ const Photo: React.FC<{ id: string; number: number }> = ({ id, number }) => {
 const PastLog: React.FC<{ log: LogRecord; onSendAgain: () => void }> = ({ log, onSendAgain }) => {
   const { t, format } = useLanguage();
   const [copied, setCopied] = useState<boolean | null>(null);
-  const body = buildDailyLog(log);
   const lines: [string, string][] = [
-    [t('log.hours'), String(body.hours)],
-    [t('log.crew'), body.crew],
-    [t('log.work'), body.work_performed],
+    [t('log.phase'), t(PHASE_TEXT[log.form.phase])],
+    [t('log.hours'), log.form.hours],
+    [t('log.crew'), log.form.crew],
+    [t('log.work'), log.form.work],
+    [t('log.items'), log.form.items.filter((item) => item.task.trim()).map((item) => (
+      [item.task, item.qty, item.time, item.finished ? '' : t('log.notFinished')].filter((part) => part.trim()).join(', ')
+    )).join('\n')],
     [t('log.materials'), log.form.materials],
     [t('log.unfinished'), log.form.unfinished],
     [t('log.needed'), log.form.needed],

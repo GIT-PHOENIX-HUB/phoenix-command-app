@@ -117,6 +117,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, auth, online, display }) => {
     window.history.pushState(null, '', addressOf(next));
     field.clearNotice();
     setScreen(next);
+    window.scrollTo(0, 0);
   };
 
   const signInToSend = async () => {

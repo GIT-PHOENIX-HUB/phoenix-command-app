@@ -132,6 +132,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await shoot('clock-switch');
   await button(w.switchTo).click();
   await page.locator('.face-job', { hasText: 'Test Customer Beta' }).waitFor();
+  assert.equal(await page.evaluate(() => window.scrollY), 0, `${view.name}: a punch shows the new status`);
   await page.waitForFunction((text) => document.querySelectorAll('.rows .badge-received').length === 5 && text, w.notStored);
   assert.equal((await writes('/v1/timeclock')).length, punchesBefore + 5);
 
@@ -227,6 +228,9 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await page.getByLabel(w.ask).fill('force upstream error');
   await button(w.askSend).click();
   await page.locator('.message-warn').waitFor();
+  await page.waitForTimeout(300);
+  const [failure, form] = await Promise.all([page.locator('.message-warn').boundingBox(), page.locator('.chat-form').boundingBox()]);
+  assert.ok(failure.y + failure.height <= form.y + 1, `${view.name}: the question box covers what went wrong`);
   await shoot('chat-failed');
 
   await tab('home');
