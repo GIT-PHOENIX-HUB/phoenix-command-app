@@ -27,7 +27,7 @@ const JobPicker: React.FC<JobPickerProps> = ({ value, onChange, scheduled, recen
           type="text"
           autoComplete="off"
           enterKeyHint="done"
-          maxLength={200}
+          maxLength={100}
           value={value?.id ?? ''}
           onChange={(event) => {
             const typed = event.target.value;
