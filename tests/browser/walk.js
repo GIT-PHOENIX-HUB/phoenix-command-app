@@ -343,15 +343,17 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
       await each.getByLabel(w.jobType).fill('FAKE-1001');
     }
     assert.equal(await pair[0].evaluate(() => navigator.locks), undefined);
-    await Promise.all(pair.map((each) => each.getByRole('button', { name: w.clockIn, exact: true }).click()));
+    // Found first and pressed together: a window that already shows the other's punch no longer has the button.
+    const pressTogether = async (...names) => {
+      const buttons = await Promise.all(pair.map((each, index) => each.getByRole('button', { name: names[index], exact: true }).elementHandle()));
+      await Promise.all(buttons.map((found) => found.evaluate((element) => element.click())));
+    };
+    await pressTogether(w.clockIn, w.clockIn);
     for (const each of pair) await each.getByRole('button', { name: w.clockOut, exact: true }).waitFor();
     assert.equal(await pair[0].locator('.rows .row-top').count(), 1);
     assert.equal(await pair[1].locator('.rows .row-top').count(), 1);
     await pair[0].waitForTimeout(3_200);
-    await Promise.all([
-      pair[0].getByRole('button', { name: w.breakStart, exact: true }).click(),
-      pair[1].getByRole('button', { name: w.clockOut, exact: true }).click(),
-    ]);
+    await pressTogether(w.breakStart, w.clockOut);
     await pair[0].waitForTimeout(1_500);
     const rows = await pair[0].locator('.rows .row-top').count();
     assert.ok(rows === 2 || rows === 3, `one of the two presses, or a break and then the end of the day: ${rows}`);
@@ -405,7 +407,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await odd.close();
 }
 } catch (error) {
-  await current?.();
+  await current?.().catch(() => {});
   throw error;
 } finally {
   await browser.close();
