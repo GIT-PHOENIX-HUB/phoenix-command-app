@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { gateway } from './api/gateway.ts';
 import { Shell } from './components/Shell';
+import OlderRecords from './components/OlderRecords';
 import SettingsPanel from './components/SettingsPanel';
+import SignInFirst from './components/SignInFirst';
 import SyncBar from './components/SyncBar';
 import { Button } from './components/ui';
 import { emptyLog, isStarted, recentJobs } from './field/log.ts';
 import { isOwnerKey, isShut, lastSignedOut, offlineOwner, openFor, shutFor } from './field/owner.ts';
-import { clockState } from './field/timeclock.ts';
 import type { JobRef } from './field/types.ts';
 import { dayKey } from './field/worktime.ts';
 import { useAuth } from './hooks/useAuth';
@@ -31,14 +32,14 @@ const Entry: React.FC = () => {
   const auth = useAuth();
   const online = useOnline();
   const display = useDisplay();
-  /** The worker who is going on without a sign-in. */
-  const [working, setWorking] = useState<Person | null>(null);
+  /** The worker somebody is going on as without a sign-in, and the number of that visit. Gone when the app is closed. */
+  const [working, setWorking] = useState<{ person: Person; visit: string } | null>(null);
   const [, lookAgain] = useReducer((count: number) => count + 1, 0);
 
   // Read on every draw: a sign-out shuts this window even when another one did it.
   const signedIn = auth.person && !isShut(localStorage, auth.person.id) ? auth.person : null;
-  const offline = working && !isShut(localStorage, working.id) ? working : null;
-  const person = signedIn ?? offline;
+  const offline = working && !isShut(localStorage, working.person.id) ? working : null;
+  const person = signedIn ?? offline?.person ?? null;
 
   const signedInId = signedIn?.id;
   const signedInName = signedIn?.name;
@@ -77,6 +78,7 @@ const Entry: React.FC = () => {
       <Workday
         key={person.id}
         person={person}
+        visit={signedIn ? null : offline!.visit}
         auth={{ ...auth, person: signedIn, signIn, signOut }}
         online={online}
         display={display}
@@ -90,31 +92,37 @@ const Entry: React.FC = () => {
       lastPerson={offlineOwner(localStorage)}
       shut={lastSignedOut(localStorage)}
       onSignIn={signIn}
-      onWorkOffline={setWorking}
+      onWorkOffline={(last) => setWorking({ person: last, visit: crypto.randomUUID() })}
     />
   );
 };
 
 interface WorkdayProps {
   person: Person;
+  /** Null for a signed-in worker. See field/unsigned.ts. */
+  visit: string | null;
   auth: Auth;
   online: boolean;
   display: [Display, (display: Display) => void];
 }
 
-const Workday: React.FC<WorkdayProps> = ({ person, auth, online, display }) => {
+const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display }) => {
+  const signedIn = visit === null;
+  const { t } = useLanguage();
   const [screen, setScreen] = useState<Screen>(() => screenFrom(window.location.search));
   const [settings, setSettings] = useState(false);
-  const field = useField(person, auth.getToken, online, Boolean(auth.person));
+  const field = useField(person, auth.getToken, online, visit);
   const conversation = useConversation();
   const today = dayKey(useNow(60_000));
 
-  const draft = useDraft(person.id, () => (
-    emptyLog({ name: person.name, job: clockState(field.punches).job, now: new Date() })
+  const draft = useDraft(person.id, visit, () => (
+    emptyLog({ name: person.name, job: field.state.job, now: new Date() })
   ));
+  const { lookForParked } = draft;
+  useEffect(() => lookForParked(), [field.older, lookForParked]);
 
   const { getToken } = auth;
-  const [jobs, reloadJobs] = useReading(async () => gateway.jobs(today, await getToken()), [today, person.id, Boolean(auth.person)]);
+  const [jobs, reloadJobs] = useReading(async () => gateway.jobs(today, await getToken()), [today, person.id, signedIn]);
   const scheduled = useMemo<JobRef[]>(() => (
     jobs.status === 'ready' ? jobs.data.items.map(({ id, title }) => ({ id, title })) : []
   ), [jobs]);
@@ -137,7 +145,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, auth, online, display }) => {
   };
 
   const signInToSend = async () => {
-    if (!auth.person) await auth.signIn();
+    if (!signedIn) await auth.signIn();
     else await field.send({ ask: true });
   };
 
@@ -147,10 +155,16 @@ const Workday: React.FC<WorkdayProps> = ({ person, auth, online, display }) => {
         screen={screen}
         onGo={go}
         onSettings={() => setSettings(true)}
-        bar={<SyncBar field={field} online={online} signedIn={Boolean(auth.person)} onSignIn={() => void signInToSend()} />}
+        unsigned={signedIn ? null : { name: person.name, online, onSignIn: () => void auth.signIn() }}
+        bar={(
+          <>
+            <SyncBar field={field} draft={draft.form} online={online} onSignIn={() => void signInToSend()} />
+            {signedIn && <OlderRecords field={field} username={person.username ?? ''} />}
+          </>
+        )}
       >
         {screen === 'home' && (
-          <HomeScreen name={person.name} field={field} draftStarted={isStarted(draft.form)} jobs={jobs} onReloadJobs={reloadJobs} onGo={go} />
+          <HomeScreen name={person.name} field={field} draftStarted={isStarted(draft.form) || draft.parked.length > 0} jobs={jobs} onReloadJobs={reloadJobs} onGo={go} />
         )}
         {screen === 'clock' && <ClockScreen field={field} scheduled={scheduled} recent={recent} />}
         {screen === 'log' && (
@@ -162,14 +176,14 @@ const Workday: React.FC<WorkdayProps> = ({ person, auth, online, display }) => {
             recent={recent}
           />
         )}
-        {screen === 'files' && <FilesScreen getToken={getToken} />}
-        {screen === 'team' && <TeamScreen getToken={getToken} />}
-        {screen === 'chat' && <ChatScreen conversation={conversation} />}
+        {screen === 'files' && (signedIn ? <FilesScreen getToken={getToken} /> : <SignInFirst title={t('files.title')} />)}
+        {screen === 'team' && (signedIn ? <TeamScreen getToken={getToken} /> : <SignInFirst title={t('team.title')} />)}
+        {screen === 'chat' && (signedIn ? <ChatScreen conversation={conversation} /> : <SignInFirst title={t('chat.title')} />)}
       </Shell>
       {settings && (
         <SettingsPanel
           name={person.name}
-          signedIn={Boolean(auth.person)}
+          signedIn={signedIn}
           display={display[0]}
           onDisplay={display[1]}
           punches={field.punches}

@@ -1,5 +1,6 @@
 /** What a sign-out leaves behind on this device. */
 import { isStarted } from './log.ts';
+import { photoCount } from './photosending.ts';
 import type { LogForm, LogRecord, Punch, Sendable } from './types.ts';
 
 export interface Leaving {
@@ -11,23 +12,27 @@ export interface Leaving {
   notKeptLogs: number;
   /** A log still being written. */
   draft: boolean;
-  /** Photos are never sent. */
+  /** Not at the office yet. */
   photos: number;
 }
 
-export function leaving(punches: Punch[], logs: LogRecord[], form: LogForm): Leaving {
+export function leaving(punches: Punch[], logs: LogRecord[], form: LogForm | null): Leaving {
   const unsent = (record: Sendable) => ['needs_place', 'waiting', 'refused'].includes(record.state);
   const notKept = (record: Sendable) => record.state === 'received';
-  const photos = new Set([form, ...logs.map((log) => log.form)].flatMap((each) => each.photos.map((photo) => photo.id)));
   return {
     unsentPunches: punches.filter(unsent).length,
     unsentLogs: logs.filter(unsent).length,
     notKeptPunches: punches.filter(notKept).length,
     notKeptLogs: logs.filter(notKept).length,
-    draft: isStarted(form),
-    photos: photos.size,
+    draft: form !== null && isStarted(form),
+    photos: logs.reduce((sum, log) => sum + log.form.photos.length - photoCount(log).atOffice, form?.photos.length ?? 0),
   };
 }
+
+/** How many records would be lost with this device. Notes that the office never gets are not counted. */
+export const onlyHere = (left: Leaving): number => (
+  left.unsentPunches + left.unsentLogs + left.notKeptPunches + left.notKeptLogs + Number(left.draft) + left.photos
+);
 
 /** True when the last answer about this kind of record was that the office stored it. */
 export function officeKeeps(records: Sendable[]): boolean {

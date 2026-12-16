@@ -6,7 +6,7 @@ import type { Lock, RecordList } from './store.ts';
 import type { Sendable } from './types.ts';
 
 /** These say nothing is wrong with the record itself, so it waits and the run ends. */
-const TRY_LATER: ReadonlySet<ProblemKind> = new Set([
+export const TRY_LATER: ReadonlySet<ProblemKind> = new Set([
   'offline', 'timeout', 'signin', 'refused', 'busy', 'down', 'missing', 'unreadable',
 ]);
 
@@ -20,6 +20,10 @@ export interface OutboxOptions<T extends Sendable> {
   now?: () => Date;
   /** The moment the record is about, when the gateway ought to keep it. */
   momentOf?: (record: T) => string;
+  /** Runs on every answer, before the next record is picked. `asked` and `answered` are this device's times around it. */
+  onAnswer?: (record: T, receipt: WriteReceipt, asked: number, answered: number) => Promise<void>;
+  /** Records that may not go yet, because of one before them. */
+  holds?: (records: T[]) => Set<string>;
 }
 
 export interface OutboxResult {
@@ -29,7 +33,7 @@ export interface OutboxResult {
 }
 
 export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Promise<OutboxResult> {
-  const { list, send, getToken, lock, now = () => new Date(), momentOf } = options;
+  const { list, send, getToken, lock, now = () => new Date(), momentOf, onAnswer, holds } = options;
 
   const patch = (id: string, change: Partial<Sendable>) => list.update((records) => (
     records.map((record) => (record.id === id ? { ...record, ...change } : record))
@@ -42,8 +46,10 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
 
     for (;;) {
       // Order matters: an "out" must not reach the office before its "in".
-      const next = list.read().find((record) => (
-        !settled.has(record.id) && (record.state === 'waiting' || record.state === 'needs_place')
+      const records = list.read();
+      const held = holds?.(records);
+      const next = records.find((record) => (
+        !settled.has(record.id) && !held?.has(record.id) && (record.state === 'waiting' || record.state === 'needs_place')
       ));
       if (!next || next.state === 'needs_place') return { sent, stoppedBy: null };
       settled.add(next.id);
@@ -51,7 +57,9 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
       try {
         if (token === null) token = await getToken();
         await patch(next.id, { tries: next.tries + 1, lastTryAt: now().toISOString() });
+        const asked = now().getTime();
         const receipt = await send(next, token);
+        const answered = now().getTime();
         const moment = momentOf?.(next);
         const moved = Boolean(moment && receipt.keptAt
           && Math.abs(Date.parse(receipt.keptAt) - Date.parse(moment)) > KEPT_TIME_TOLERANCE_MS);
@@ -61,8 +69,10 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
           officeId: receipt.officeId,
           officeTime: moved ? receipt.keptAt : null,
           problem: null,
+          ...(receipt.officeLook ? { officeLook: true } : {}),
         });
         sent += 1;
+        await onAnswer?.(next, receipt, asked, answered);
       } catch (error) {
         const problem = problemFrom(error);
         if (TRY_LATER.has(problem.kind)) {

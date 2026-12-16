@@ -13,7 +13,7 @@ export const en = {
   "app.signInNoSignal": "Signing in needs a signal.",
   "app.cannotSignIn": "If you cannot sign in, write your times down and hand them in the usual way.",
   "app.workOffline": "Keep working as {name}",
-  "app.workOfflineHelp": "Your punches and logs stay on this device until you sign in. Hand in your times and logs the usual way too.",
+  "app.workOfflineHelp": "You can add new punches and a new log. Earlier records stay hidden until you sign in. Hand in your times and logs the usual way too.",
   "app.skip": "Skip to content",
   "app.crashed": "Something broke on this screen. What you saved on this device is still here.",
   "app.reload": "Open again",
@@ -40,6 +40,16 @@ export const en = {
   "settings.signOut": "Sign out",
   "settings.signOutHelp": "On a shared phone, sign out when you are done.",
 
+  // Working without a sign-in
+  "unsigned.label": "Not signed in. Working as",
+  "unsigned.help": "Not you? Close the app. You can add new punches and a new log. Sign in to see earlier records and to send.",
+  "unsigned.signIn": "Sign in",
+  "unsigned.first": "Sign in to open this.",
+  "unsigned.log": "You can write a new log.",
+  "unsigned.punches": "Punches added now",
+  "unsigned.punchesNone": "None yet. Earlier punches show after you sign in.",
+  "unsigned.added": "Added without signing in",
+
   // Signing out
   "leave.title": "Before you sign out",
   "leave.onlyHere": "These are only on this device. Hand them in the usual way too.",
@@ -47,9 +57,10 @@ export const en = {
   "leave.notKept": "Sent, but the office does not store them:",
   "leave.counts": "punches {punches}, logs {logs}",
   "leave.draft": "A log you have not finished",
-  "leave.photos": "Photos:",
+  "leave.photos": "Photos not at the office:",
   "leave.copy": "Copy my times and logs",
   "leave.nothing": "The office has stored everything you recorded here.",
+  "leave.nothingAdded": "Nothing was added since the app was opened. Earlier records show after you sign in.",
   "leave.locked": "Your records stay on this device, locked. Only you can open them, and you will need a signal to sign in again.",
   "leave.signOut": "Sign out now",
   "leave.stay": "Stay signed in",
@@ -59,8 +70,11 @@ export const en = {
   // Sending
   "sync.noSignal": "No signal",
   "sync.sending": "Sending to the office...",
-  "sync.waitingOne": "1 record is waiting on this device.",
-  "sync.waitingMany": "{count} records are waiting on this device.",
+  "sync.waiting": "Waiting to be sent.",
+  "sync.onlyHereOne": "1 record exists only on this device.",
+  "sync.onlyHereMany": "{count} records exist only on this device.",
+  "sync.doNotClear": "Clearing the browser's data would erase them.",
+  "sync.mayClear": "Clearing the browser's data would erase them, and the browser may do it by itself when space runs low.",
   "sync.whenSignal": "The app tries again when the signal returns. Hand in your times and logs the usual way too.",
   "sync.sendNow": "Send now",
   "sync.signIn": "Sign in to send",
@@ -72,6 +86,13 @@ export const en = {
   "sync.copy": "Copy it",
   "sync.keepAgain": "Try to keep it again",
 
+  // Records from before workers had ids
+  "older.text": "This device has records kept under {username}, from {first} to {last}: punches {punches}, logs {logs}. Are they yours?",
+  "older.draftOnly": "This device has an unfinished log kept under {username}. Is it yours?",
+  "older.help": "Nothing is sent to the office until you answer. If you say no, it stays locked on this device.",
+  "older.mine": "Yes, mine",
+  "older.notMine": "No, not mine",
+
   // Record states
   "state.needs_place": "Needs location",
   "state.waiting": "Waiting to send",
@@ -81,13 +102,18 @@ export const en = {
   "state.local": "Only on this device",
   "state.receivedHelp": "The office system answered but said it is not keeping these yet. Your copy is on this device. Give the office your times and logs the usual way too.",
   "state.refusedHelp": "The office system did not accept this. It is still on this device.",
+  "state.sendAgain": "Send them again",
+  "state.held": "Held back",
   "state.officeTime": "The office wrote {time}",
+  "office.has": "The office has: {what}",
+  "office.none": "The office has no punch from you before this one.",
 
   // Times that need a person
   "look.badge": "Needs a look",
   "look.help": "These hours may be wrong. Tell the office the right times.",
-  "look.clock": "The phone's clock was changed before this punch. Its time may be wrong.",
+  "look.clock": "The phone's clock was changed or did not match the office. This time may be wrong.",
   "look.missed": "A punch is missing here.",
+  "look.office": "The office still has to settle this. Tell them the right times.",
 
   // Problems
   "problem.offline": "No connection to the office.",
@@ -149,6 +175,7 @@ export const en = {
   "clock.placeDenied": "Location is turned off for this app. Turn it on in your phone's settings, then tap Add location.",
   "clock.placeFailed": "Your location was not found. Move to open sky and tap Add location.",
   "clock.handIn": "Hand in your times the usual way too. The office has a punch from here only when it says \"Stored by the office.\"",
+  "clock.held": "The office did not take one of your punches, so the rest of that shift waits here. Tell the office the right times, then try again.",
   "clock.oldBreak": "Your break started {time} and never ended. What happened?",
   "clock.oldBreakDone": "I was done for the day",
   "clock.oldBreakMissed": "I went back to work and did not punch",
@@ -163,6 +190,8 @@ export const en = {
   "reason.break_start": "Break started",
   "reason.break_end": "Back to work",
   "reason.switch": "Switched job",
+  "reason.switch_out": "Left this job",
+  "reason.switch_in": "Started this job",
 
   // Job picker
   "job.choose": "Choose the job",
@@ -201,7 +230,9 @@ export const en = {
   "log.neededHelp": "Material, tools, answers or another trade",
   "log.photos": "Photos",
   "log.addPhoto": "Add photos",
-  "log.photosHelp": "Photos stay on this device. The office system cannot take them yet; the log tells the office how many there are.",
+  "log.photosHelp": "Photos go to the office one at a time, after the office stores the log. They stay on this device too.",
+  "log.photosAtOffice": "Photos at the office: {count} of {total}",
+  "log.photosStuck": "Photos that did not get there: {count}",
   "log.photoAlt": "Photo {number}",
   "log.photoRemove": "Take photo {number} off this log",
   "log.photoFailed": "This device could not keep that photo.",
@@ -217,6 +248,9 @@ export const en = {
   "log.replaced": "This log was changed in another window, so the newer one is shown. What you had here can still be copied.",
   "log.replacedCopy": "Copy what I had here",
   "log.replacedDone": "I do not need it",
+  "log.parked": "Another unfinished log is on this device: {title}.",
+  "log.parkedOpen": "Open it",
+  "log.parkedBusy": "Send the one below first, then you can open it.",
   "log.missing": "Still needed: {list}.",
   "log.needJob": "the job",
   "log.needHours": "the hours, from 0.25 to 24",
@@ -288,7 +322,7 @@ export const es: Record<TextKey, string> = {
   "app.signInNoSignal": "Para entrar necesitas señal.",
   "app.cannotSignIn": "Si no puedes entrar, apunta tus horas y entrégalas como siempre.",
   "app.workOffline": "Seguir trabajando como {name}",
-  "app.workOfflineHelp": "Tus marcas y reportes se quedan en este aparato hasta que entres con tu cuenta. Entrega también tus horas y reportes como siempre.",
+  "app.workOfflineHelp": "Puedes agregar marcas nuevas y un reporte nuevo. Los registros de antes no se ven hasta que entres con tu cuenta. Entrega también tus horas y reportes como siempre.",
   "app.skip": "Ir al contenido",
   "app.crashed": "Algo falló en esta pantalla. Lo que guardaste en este aparato sigue aquí.",
   "app.reload": "Abrir de nuevo",
@@ -315,6 +349,16 @@ export const es: Record<TextKey, string> = {
   "settings.signOut": "Salir",
   "settings.signOutHelp": "Si comparten el teléfono, sal de tu cuenta cuando termines.",
 
+  // Working without a sign-in
+  "unsigned.label": "Sin entrar. Trabajando como",
+  "unsigned.help": "¿No eres tú? Cierra la app. Puedes agregar marcas nuevas y un reporte nuevo. Entra con tu cuenta para ver lo de antes y para mandar.",
+  "unsigned.signIn": "Entrar",
+  "unsigned.first": "Entra con tu cuenta para abrir esto.",
+  "unsigned.log": "Puedes hacer un reporte nuevo.",
+  "unsigned.punches": "Marcas agregadas ahora",
+  "unsigned.punchesNone": "Todavía no hay. Las marcas de antes se ven cuando entres con tu cuenta.",
+  "unsigned.added": "Agregado sin entrar",
+
   // Signing out
   "leave.title": "Antes de salir",
   "leave.onlyHere": "Esto está solo en este aparato. Entrégalo también como siempre.",
@@ -322,9 +366,10 @@ export const es: Record<TextKey, string> = {
   "leave.notKept": "Mandado, pero la oficina no lo guarda:",
   "leave.counts": "marcas {punches}, reportes {logs}",
   "leave.draft": "Un reporte sin terminar",
-  "leave.photos": "Fotos:",
+  "leave.photos": "Fotos que no están en la oficina:",
   "leave.copy": "Copiar mis horas y reportes",
   "leave.nothing": "La oficina ya guardó todo lo que registraste aquí.",
+  "leave.nothingAdded": "No se agregó nada desde que se abrió la app. Los registros de antes se ven cuando entres con tu cuenta.",
   "leave.locked": "Tus registros se quedan en este aparato, cerrados. Solo tú puedes abrirlos, y vas a necesitar señal para entrar otra vez.",
   "leave.signOut": "Salir ahora",
   "leave.stay": "Quedarme",
@@ -334,8 +379,11 @@ export const es: Record<TextKey, string> = {
   // Sending
   "sync.noSignal": "Sin señal",
   "sync.sending": "Mandando a la oficina...",
-  "sync.waitingOne": "Hay 1 registro esperando en este aparato.",
-  "sync.waitingMany": "Hay {count} registros esperando en este aparato.",
+  "sync.waiting": "Por mandar a la oficina.",
+  "sync.onlyHereOne": "Hay 1 registro que está solo en este aparato.",
+  "sync.onlyHereMany": "Hay {count} registros que están solo en este aparato.",
+  "sync.doNotClear": "Si borras los datos del navegador, se pierden.",
+  "sync.mayClear": "Si borras los datos del navegador, se pierden. El navegador también puede borrarlos solo si falta espacio.",
   "sync.whenSignal": "La app vuelve a intentar cuando regrese la señal. Entrega también tus horas y reportes como siempre.",
   "sync.sendNow": "Mandar ahora",
   "sync.signIn": "Entrar para mandar",
@@ -347,6 +395,13 @@ export const es: Record<TextKey, string> = {
   "sync.copy": "Copiar",
   "sync.keepAgain": "Intentar guardarlo",
 
+  // Records from before workers had ids
+  "older.text": "Este aparato tiene registros a nombre de {username}, desde {first} hasta {last}: marcas {punches}, reportes {logs}. ¿Son tuyos?",
+  "older.draftOnly": "Este aparato tiene un reporte sin terminar a nombre de {username}. ¿Es tuyo?",
+  "older.help": "No se manda nada a la oficina hasta que contestes. Si dices que no, se queda cerrado en este aparato.",
+  "older.mine": "Sí, es mío",
+  "older.notMine": "No es mío",
+
   // Record states
   "state.needs_place": "Falta ubicación",
   "state.waiting": "Por mandar",
@@ -356,13 +411,18 @@ export const es: Record<TextKey, string> = {
   "state.local": "Solo en este aparato",
   "state.receivedHelp": "El sistema de la oficina contestó, pero dijo que todavía no guarda estos registros. Tu copia está en este aparato. Entrega también tus horas y reportes como siempre.",
   "state.refusedHelp": "El sistema de la oficina no lo aceptó. Sigue en este aparato.",
+  "state.sendAgain": "Mandarlos otra vez",
+  "state.held": "En espera",
   "state.officeTime": "La oficina anotó {time}",
+  "office.has": "La oficina tiene: {what}",
+  "office.none": "La oficina no tiene ninguna marca tuya antes de esta.",
 
   // Times that need a person
   "look.badge": "Hay que revisar",
   "look.help": "Estas horas pueden estar mal. Dile a la oficina las horas correctas.",
-  "look.clock": "Le cambiaron la hora al teléfono antes de esta marca. La hora puede estar mal.",
+  "look.clock": "La hora del teléfono cambió o no coincidió con la de la oficina. Esta hora puede estar mal.",
   "look.missed": "Aquí falta una marca.",
+  "look.office": "La oficina todavía tiene que resolver esto. Diles las horas correctas.",
 
   // Problems
   "problem.offline": "No hay conexión con la oficina.",
@@ -424,6 +484,7 @@ export const es: Record<TextKey, string> = {
   "clock.placeDenied": "La ubicación está apagada para esta app. Actívala en los ajustes del teléfono y toca Agregar ubicación.",
   "clock.placeFailed": "No se encontró tu ubicación. Sal a cielo abierto y toca Agregar ubicación.",
   "clock.handIn": "Entrega también tus horas como siempre. La oficina tiene una marca de aquí solo cuando dice \"Guardado en la oficina\".",
+  "clock.held": "La oficina no aceptó una de tus marcas, así que el resto de ese turno espera aquí. Dile a la oficina las horas correctas y luego intenta otra vez.",
   "clock.oldBreak": "Tu descanso empezó ({time}) y nunca terminó. ¿Qué pasó?",
   "clock.oldBreakDone": "Ya había terminado ese día",
   "clock.oldBreakMissed": "Regresé al trabajo y no marqué",
@@ -438,6 +499,8 @@ export const es: Record<TextKey, string> = {
   "reason.break_start": "Empezó descanso",
   "reason.break_end": "Regresó al trabajo",
   "reason.switch": "Cambió de trabajo",
+  "reason.switch_out": "Salió de este trabajo",
+  "reason.switch_in": "Empezó este trabajo",
 
   // Job picker
   "job.choose": "Escoge el trabajo",
@@ -476,7 +539,9 @@ export const es: Record<TextKey, string> = {
   "log.neededHelp": "Material, herramienta, respuestas u otro oficio",
   "log.photos": "Fotos",
   "log.addPhoto": "Agregar fotos",
-  "log.photosHelp": "Las fotos se quedan en este aparato. El sistema de la oficina todavía no las recibe; el reporte le dice cuántas hay.",
+  "log.photosHelp": "Las fotos se mandan a la oficina una por una, después de que la oficina guarde el reporte. También se quedan en este aparato.",
+  "log.photosAtOffice": "Fotos en la oficina: {count} de {total}",
+  "log.photosStuck": "Fotos que no llegaron: {count}",
   "log.photoAlt": "Foto {number}",
   "log.photoRemove": "Quitar la foto {number} de este reporte",
   "log.photoFailed": "Este aparato no pudo guardar esa foto.",
@@ -492,6 +557,9 @@ export const es: Record<TextKey, string> = {
   "log.replaced": "Este reporte se cambió en otra ventana y aquí ves el más nuevo. Todavía puedes copiar lo que tenías aquí.",
   "log.replacedCopy": "Copiar lo que tenía aquí",
   "log.replacedDone": "No lo necesito",
+  "log.parked": "Hay otro reporte sin terminar en este aparato: {title}.",
+  "log.parkedOpen": "Abrirlo",
+  "log.parkedBusy": "Primero manda el de abajo y luego puedes abrirlo.",
   "log.missing": "Todavía falta: {list}.",
   "log.needJob": "el trabajo",
   "log.needHours": "las horas, de 0.25 a 24",

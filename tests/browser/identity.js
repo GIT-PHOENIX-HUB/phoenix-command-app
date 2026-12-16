@@ -3,24 +3,8 @@
 export const TEST_IDENTITY_MARK = 'phoenix-test-identity';
 export const TEST_TENANT = '11111111-2222-3333-4444-555555555555';
 export const TEST_CLIENT = '66666666-7777-8888-9999-aaaaaaaaaaaa';
-export const TEST_PERSON = { id: 'sample.tech@example.test', name: 'Sample Tech' };
+export const TEST_WORKER = 'aaaaaaaa-0000-4000-8000-000000000001';
+export const TEST_PERSON = { id: `${TEST_TENANT}/${TEST_WORKER}`, name: 'Sample Tech', username: 'sample.tech@example.test' };
 
-const encode = (value) => btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-
-/** Shaped like a Microsoft token, signed by nobody. */
-export function testToken(now = Date.now()) {
-  const seconds = Math.floor(now / 1000);
-  return [
-    encode({ alg: 'RS256', typ: 'JWT', kid: TEST_IDENTITY_MARK }),
-    encode({
-      iss: `https://login.microsoftonline.com/${TEST_TENANT}/v2.0`,
-      aud: TEST_CLIENT,
-      tid: TEST_TENANT,
-      sub: TEST_IDENTITY_MARK,
-      preferred_username: TEST_PERSON.id,
-      nbf: seconds - 60,
-      exp: seconds + 3600,
-    }),
-    'unverified-signature-segment',
-  ].join('.');
-}
+/** The token the local test gateway signed. tests/browser/walk.js puts it in the page. */
+export const testToken = () => globalThis.phoenixTestToken ?? '';

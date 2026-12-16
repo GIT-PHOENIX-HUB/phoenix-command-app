@@ -3,6 +3,8 @@ import { CloudOff, MapPin, Send } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
 import { punchText } from '../i18n/record.ts';
+import type { LogForm } from '../field/types.ts';
+import { isStarted } from '../field/log.ts';
 import type { Field, Notice } from '../state/useField.ts';
 import { Button, CopyButton, ProblemDetail, problemKey } from './ui';
 
@@ -18,14 +20,15 @@ const NOTICE_TEXT: Record<Notice, TextKey> = {
 };
 
 /** What is still on this device, why, and the one thing to press about it. */
-const SyncBar: React.FC<{ field: Field; online: boolean; signedIn: boolean; onSignIn: () => void }> = ({
-  field, online, signedIn, onSignIn,
+const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignIn: () => void }> = ({
+  field, draft, online, onSignIn,
 }) => {
   const { t, format } = useLanguage();
   const { waiting, needsPlace, sending, locating, stoppedBy, notice, unkept } = field;
   const lost = unkept.map((punch) => punchText(punch, t, format)).join('\n');
-  const mustSignIn = online && waiting > 0 && (!signedIn || stoppedBy?.kind === 'signin');
-  const count = waiting === 1 ? t('sync.waitingOne') : t('sync.waitingMany', { count: waiting });
+  const signedIn = field.visit === null;
+  const mustSignIn = signedIn && online && waiting > 0 && stoppedBy?.kind === 'signin';
+  const here = field.onlyHere + Number(isStarted(draft)) + draft.photos.length;
 
   let body: React.ReactNode = null;
   if (locating) {
@@ -43,7 +46,7 @@ const SyncBar: React.FC<{ field: Field; online: boolean; signedIn: boolean; onSi
     body = (
       <p>
         <CloudOff size={18} aria-hidden="true" /> <strong>{t('sync.noSignal')}.</strong>
-        {waiting > 0 && ` ${count} ${t('sync.whenSignal')}`}
+        {waiting > 0 && ` ${t('sync.whenSignal')}`}
       </p>
     );
   } else if (sending) {
@@ -51,15 +54,15 @@ const SyncBar: React.FC<{ field: Field; online: boolean; signedIn: boolean; onSi
   } else if (mustSignIn) {
     body = (
       <>
-        <p>{count}</p>
+        <p>{t('problem.signin')}</p>
         <Button look="dark" onClick={onSignIn}>{t('sync.signIn')}</Button>
       </>
     );
-  } else if (waiting > 0) {
+  } else if (signedIn && waiting > 0) {
     body = (
       <>
         <div>
-          <p>{count} {stoppedBy && t(problemKey(stoppedBy))}</p>
+          <p>{stoppedBy ? t(problemKey(stoppedBy)) : t('sync.waiting')}</p>
           {stoppedBy && <ProblemDetail problem={stoppedBy} />}
         </div>
         <Button look="dark" onClick={() => void field.send({ ask: true })}>
@@ -83,6 +86,14 @@ const SyncBar: React.FC<{ field: Field; online: boolean; signedIn: boolean; onSi
       )}
       {notice && <div className="sync-row sync-alert"><p>{t(NOTICE_TEXT[notice])}</p></div>}
       {body && <div className="sync-row">{body}</div>}
+      {here > 0 && (
+        <div className="sync-row sync-here">
+          <p>
+            <strong>{here === 1 ? t('sync.onlyHereOne') : t('sync.onlyHereMany', { count: here })}</strong>
+            {' '}{t(field.lasting === false ? 'sync.mayClear' : 'sync.doNotClear')}
+          </p>
+        </div>
+      )}
     </div>
   );
 };

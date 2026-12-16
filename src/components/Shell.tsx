@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
 import type { Screen } from '../navigation.ts';
+import { Button } from './ui';
 
 const TABS: { screen: Screen; text: TextKey; icon: LucideIcon }[] = [
   { screen: 'home', text: 'nav.home', icon: Home },
@@ -28,11 +29,13 @@ interface ShellProps {
   screen: Screen;
   onGo: (screen: Screen) => void;
   onSettings: () => void;
+  /** Whose name the work goes under, when nobody has signed in. */
+  unsigned: { name: string; online: boolean; onSignIn: () => void } | null;
   bar: React.ReactNode;
   children: React.ReactNode;
 }
 
-export const Shell: React.FC<ShellProps> = ({ screen, onGo, onSettings, bar, children }) => {
+export const Shell: React.FC<ShellProps> = ({ screen, onGo, onSettings, unsigned, bar, children }) => {
   const { t } = useLanguage();
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
@@ -76,6 +79,14 @@ export const Shell: React.FC<ShellProps> = ({ screen, onGo, onSettings, bar, chi
         ))}
       </nav>
       <main id="main" ref={main} tabIndex={-1}>
+        {unsigned && (
+          <section className="unsigned" aria-label={t('unsigned.label')}>
+            <p>{t('unsigned.label')}</p>
+            <p className="unsigned-name">{unsigned.name}</p>
+            <p>{t('unsigned.help')}</p>
+            {unsigned.online && <Button look="dark" onClick={unsigned.onSignIn}>{t('unsigned.signIn')}</Button>}
+          </section>
+        )}
         {bar}
         {children}
       </main>

@@ -2,7 +2,7 @@ import { useMsal, useIsAuthenticated } from '@azure/msal-react';
 import { InteractionRequiredAuthError, InteractionStatus, PromptValue } from '@azure/msal-browser';
 import { GatewayProblem } from '../api/errors.ts';
 import { apiRequest, loginRequest } from '../auth/msalConfig';
-import { personOf } from '../auth/person.ts';
+import { personOf, tokenOf } from '../auth/person.ts';
 import type { Owner } from '../field/owner.ts';
 
 export type Person = Owner;
@@ -18,19 +18,22 @@ export interface Auth {
   signOut: () => Promise<void>;
   /**
    * A token for the gateway. Background sending passes `ask: false`, because a
-   * sign-in window may open only when the worker has pressed something.
+   * sign-in window may open only when the worker has pressed something. With
+   * `owner`, only a token of that worker, whoever is signed in by now.
    */
-  getToken: (options?: { ask?: boolean }) => Promise<string>;
+  getToken: (options?: { ask?: boolean; owner?: string }) => Promise<string>;
 }
 
 export function useAuth(): Auth {
   const { instance, accounts, inProgress } = useMsal();
   const isAuthenticated = useIsAuthenticated();
-  const account = accounts[0] ?? null;
+  // The last one to sign in, when this window has seen more than one worker.
+  const account = instance.getActiveAccount() ?? accounts[0] ?? null;
+  const person = isAuthenticated && account ? personOf(account) : null;
 
   return {
     ready: inProgress !== InteractionStatus.Startup && inProgress !== InteractionStatus.HandleRedirect,
-    person: isAuthenticated && account ? personOf(account) : null,
+    person,
     signIn: async ({ prove = false } = {}) => {
       const request = prove ? { ...loginRequest, prompt: PromptValue.LOGIN } : loginRequest;
       try {
@@ -47,17 +50,18 @@ export function useAuth(): Auth {
     signOut: async () => {
       await instance.logoutPopup();
     },
-    getToken: async ({ ask = false } = {}) => {
-      if (!account) throw new GatewayProblem({ kind: 'signin' });
+    getToken: async ({ ask = false, owner = person?.id } = {}) => {
+      if (!account || !owner || owner !== person?.id) throw new GatewayProblem({ kind: 'signin' });
       try {
-        return (await instance.acquireTokenSilent({ ...apiRequest, account })).accessToken;
+        return tokenOf(await instance.acquireTokenSilent({ ...apiRequest, account }), owner);
       } catch (error: any) {
+        if (error instanceof GatewayProblem) throw error;
         if (navigator.onLine === false) throw new GatewayProblem({ kind: 'offline' });
         const needsWindow = error instanceof InteractionRequiredAuthError
           || error?.errorCode === 'interaction_required'
           || error?.errorCode === 'consent_required';
         if (!needsWindow || !ask) throw new GatewayProblem({ kind: 'signin', detail: String(error?.errorCode ?? '') });
-        return (await instance.acquireTokenPopup({ ...apiRequest, account })).accessToken;
+        return tokenOf(await instance.acquireTokenPopup({ ...apiRequest, account }), owner);
       }
     },
   };

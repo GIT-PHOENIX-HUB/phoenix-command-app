@@ -1,15 +1,31 @@
 /**
- * Notices when the phone's clock is set back, so the next punch can be marked.
- * A clock set forward looks the same as a phone that slept, so it is not seen here.
+ * Notices when the phone's clock is changed, so punches can be marked.
+ *  - Set back: the clock shows a time from before one it has already shown, or falls behind the running timer.
+ *  - Set ahead: the clock gets ahead of the running timer while the app stays in view. Out of view that proves
+ *    nothing, because the timer stands still while a phone sleeps.
+ *  - Wrong either way: the office's answer carries a different time.
  */
 import type { KeyValue } from './store.ts';
 
 const KEY = 'phoenix-clock-seen';
 const ALLOWED_MS = 60_000;
 
+type Moved = '' | 'back' | 'ahead';
+
+interface Seen {
+  /** The last time the clock showed. */
+  seen: number;
+  /** A change that is not on a punch yet. */
+  moved: Moved;
+  /** By the last office answer the clock is wrong. */
+  wrong: boolean;
+}
+
 export interface ClockWatch {
-  /** Looks at the clock now. True while a change waits to be put on a punch. */
-  check(): boolean;
+  /** Looks at the clock now. True while the next punch has to be marked. `inView`: the app was on the screen since the last look. */
+  check(options?: { inView?: boolean }): boolean;
+  /** Compares with the time in an office answer that was asked for and came in at these times. True when the clock is wrong. */
+  office(receivedAt: string, asked: number, answered: number): boolean;
   /** The change is on a punch now. */
   settle(): void;
 }
@@ -19,39 +35,54 @@ export function clockWatch(
   { now = () => Date.now(), elapsed = () => performance.now() }: { now?: () => number; elapsed?: () => number } = {},
 ): ClockWatch {
   let last: { wall: number; elapsed: number } | null = null;
-  let movedHere = false;
+  let state: Seen = { seen: 0, moved: '', wrong: false };
+  // A device with no room to write it down goes by `state` while the app is open.
+  let written = true;
 
-  const read = (): { seen: number; moved: boolean } => {
+  const read = (): void => {
+    if (!written) return;
     try {
       const saved = JSON.parse(storage.getItem(KEY) ?? 'null');
-      if (Number.isFinite(saved?.seen)) return { seen: saved.seen, moved: saved.moved === true };
+      if (!Number.isFinite(saved?.seen)) return;
+      const moved: Moved = saved.moved === true ? 'back' : ['back', 'ahead'].includes(saved.moved) ? saved.moved : '';
+      state = { seen: saved.seen, moved, wrong: saved.wrong === true };
     } catch {
-      // Unreadable: start watching from now.
+      // Unreadable: go on with what this window knows.
     }
-    return { seen: 0, moved: false };
   };
-  const write = (seen: number, moved: boolean) => {
+  const write = (change: Partial<Seen>) => {
+    state = { ...state, ...change };
     try {
-      storage.setItem(KEY, JSON.stringify({ seen, moved }));
+      storage.setItem(KEY, JSON.stringify(state));
+      written = true;
     } catch {
-      // A full phone still has `movedHere` while the app is open.
+      written = false;
     }
   };
 
   return {
-    check() {
+    check({ inView = false } = {}) {
       const wall = now();
       const ticks = elapsed();
-      const saved = read();
-      const slipped = last !== null && (ticks - last.elapsed) - (wall - last.wall) > ALLOWED_MS;
-      movedHere = movedHere || saved.moved || slipped || wall < saved.seen - ALLOWED_MS;
+      read();
+      const gained = last === null ? 0 : (wall - last.wall) - (ticks - last.elapsed);
+      const back = gained < -ALLOWED_MS || wall < state.seen - ALLOWED_MS;
+      const ahead = inView && gained > ALLOWED_MS;
       last = { wall, elapsed: ticks };
-      write(wall, movedHere);
-      return movedHere;
+      write({ seen: wall, moved: back ? 'back' : state.moved || (ahead ? 'ahead' : '') });
+      return state.moved !== '' || state.wrong;
+    },
+    office(receivedAt, asked, answered) {
+      const office = Date.parse(receivedAt);
+      if (Number.isNaN(office)) return state.wrong;
+      read();
+      const wrong = office < asked - ALLOWED_MS || office > answered + ALLOWED_MS;
+      // A right clock clears a jump ahead. One that was set back stays: punches from before may be wrong.
+      write({ wrong, moved: !wrong && state.moved === 'ahead' ? '' : state.moved });
+      return wrong;
     },
     settle() {
-      movedHere = false;
-      write(now(), false);
+      write({ seen: now(), moved: '' });
     },
   };
 }

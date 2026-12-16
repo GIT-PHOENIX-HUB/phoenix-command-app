@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { leaving } from '../field/leaving.ts';
+import { leaving, onlyHere } from '../field/leaving.ts';
 import { isStarted } from '../field/log.ts';
 import type { LogForm, LogRecord, Punch } from '../field/types.ts';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -37,7 +37,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </Button>
       </div>
       {asking ? (
-        <Leaving punches={punches} logs={logs} form={form} onSignOut={onSignOut} onStay={() => setAsking(false)} />
+        <Leaving signedIn={signedIn} punches={punches} logs={logs} form={form} onSignOut={onSignOut} onStay={() => setAsking(false)} />
       ) : (
         <>
           <Choice
@@ -70,14 +70,14 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({
 };
 
 /** Says what the office does not have before the records are shut. */
-const Leaving: React.FC<Pick<SettingsPanelProps, 'punches' | 'logs' | 'form' | 'onSignOut'> & { onStay: () => void }> = ({
-  punches, logs, form, onSignOut, onStay,
+const Leaving: React.FC<Pick<SettingsPanelProps, 'signedIn' | 'punches' | 'logs' | 'form' | 'onSignOut'> & { onStay: () => void }> = ({
+  signedIn, punches, logs, form, onSignOut, onStay,
 }) => {
   const { t, format } = useLanguage();
   const left = leaving(punches, logs, form);
   const unsent = left.unsentPunches + left.unsentLogs;
   const notKept = left.notKeptPunches + left.notKeptLogs;
-  const onlyHere = unsent + notKept + Number(left.draft) + left.photos > 0;
+  const here = onlyHere(left) > 0;
 
   const copy = () => [
     ...punches.filter((punch) => punch.state !== 'stored').map((punch) => punchText(punch, t, format)),
@@ -87,7 +87,7 @@ const Leaving: React.FC<Pick<SettingsPanelProps, 'punches' | 'logs' | 'form' | '
 
   return (
     <div className="leaving">
-      {onlyHere ? (
+      {here ? (
         <>
           <p>{t('leave.onlyHere')}</p>
           <ul className="leaving-list">
@@ -98,7 +98,7 @@ const Leaving: React.FC<Pick<SettingsPanelProps, 'punches' | 'logs' | 'form' | '
           </ul>
           <CopyButton text={copy}>{t('leave.copy')}</CopyButton>
         </>
-      ) : <p>{t('leave.nothing')}</p>}
+      ) : <p>{t(signedIn ? 'leave.nothing' : 'leave.nothingAdded')}</p>}
       <p>{t('leave.locked')}</p>
       <Button look="primary" big onClick={onSignOut}>{t('leave.signOut')}</Button>
       <Button big onClick={onStay}>{t('leave.stay')}</Button>

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { buildTimePunch } from '../src/api/contracts.ts';
 import { clockWatch } from '../src/field/clockwatch.ts';
 import {
-  breakNeedsAnswer, clockState, hoursBetween, looksBetween, looksForgotten, punchFor, stretches, weekDays,
+  breakNeedsAnswer, clockState, hoursBetween, looksBetween, looksForgotten, markAhead, punchFor, stretches, weekDays,
 } from '../src/field/timeclock.ts';
 import { dayFromKey, dayKey, dayStart, weekStart } from '../src/field/worktime.ts';
+import { punchText } from '../src/i18n/record.ts';
+import { formatter, translate } from '../src/i18n/text.ts';
 import { JOB_A, JOB_B, PLACE, counter, memoryStorage, punch } from './helpers.js';
 
 /** A time on the wall in Denver in December, whatever this machine is set to. */
@@ -40,6 +43,25 @@ test('a full day: in, break, back, switch job, out', () => {
   assert.equal(hoursBetween(list, dayStart(at(1)), at(23), JOB_A.id), 6.5);
   assert.equal(hoursBetween(list, dayStart(at(1)), at(23), JOB_B.id), 2);
   assert.equal(clockState(punches).status, 'out');
+});
+
+test('a job switch kept as two punches by an older app still reads, counts and goes to the office', () => {
+  const older = ({ look, fromJob, ...rest }) => rest;
+  const punches = [
+    punch({ id: 'a', at: at(7).toISOString() }),
+    punch({ id: 'b', action: 'out', reason: 'switch_out', at: at(10).toISOString() }),
+    punch({ id: 'c', action: 'in', reason: 'switch_in', job: JOB_B, at: at(10).toISOString() }),
+  ].map(older);
+  assert.deepEqual([clockState(punches).status, clockState(punches).job.id], ['in', JOB_B.id]);
+  const list = stretches(punches, at(12));
+  assert.deepEqual(list.map((stretch) => [stretch.job.id, stretch.look]), [[JOB_A.id, false], [JOB_B.id, false]]);
+  assert.equal(hoursBetween(list, dayStart(at(1)), at(12)), 5);
+  assert.equal(punchFor(punches, { action: 'stop', now: at(12), newId: counter('x') }).job.id, JOB_B.id);
+  for (const lang of ['en', 'es']) {
+    for (const each of punches) assert.ok(punchText(each, (key, values) => translate(lang, key, values), formatter(lang)));
+  }
+  // The office takes a switch only as one request now, and a punch may leave its reason out.
+  assert.deepEqual(punches.map((each) => [buildTimePunch(each).action, buildTimePunch(each).reason]), [['in', 'shift_start'], ['out', undefined], ['in', undefined]]);
 });
 
 test('the same punch cannot be made twice', () => {
@@ -165,6 +187,70 @@ test('the clock watch sees a clock set back, open or closed, until it is on a pu
   wall -= 2 * hour;
   watch = open();
   assert.equal(watch.check(), true, 'set back while closed');
+});
+
+function watched() {
+  const storage = memoryStorage();
+  const time = { wall: at(7).getTime(), ticks: 0 };
+  const watch = clockWatch(storage, { now: () => time.wall, elapsed: () => time.ticks });
+  const pass = (ms, jump = 0) => { time.ticks += ms; time.wall += ms + jump; };
+  const answer = (officeAhead = 0) => watch.office(new Date(time.wall + officeAhead).toISOString(), time.wall - 400, time.wall + 400);
+  return { storage, time, watch, pass, answer };
+}
+const HOUR = 3_600_000;
+
+test('a clock that jumps ahead of the running timer while the app is in view is on the next punch', () => {
+  const { watch, pass } = watched();
+  watch.check({ inView: true });
+  pass(15_000);
+  assert.equal(watch.check({ inView: true }), false);
+  pass(15_000, 2 * HOUR);
+  assert.equal(watch.check({ inView: true }), true);
+  watch.settle();
+  pass(15_000);
+  assert.equal(watch.check({ inView: true }), false, 'one change is put on one punch');
+});
+
+test('a phone that slept is not taken for a changed clock', () => {
+  const { watch, pass } = watched();
+  watch.check({ inView: true });
+  pass(5_000, 3 * HOUR); // The timer stands still while the phone sleeps.
+  assert.equal(watch.check({ inView: false }), false);
+  pass(15_000);
+  assert.equal(watch.check({ inView: true }), false);
+});
+
+test('the time in an office answer shows a wrong clock, and every punch is marked until it is right', () => {
+  const { storage, time, watch, pass, answer } = watched();
+  watch.check({ inView: true });
+  pass(5_000, 2 * HOUR); // Changed in the phone's settings, so the app was out of view.
+  assert.equal(watch.check({ inView: false }), false, 'cannot be told from sleep yet');
+  assert.equal(answer(-2 * HOUR), true, 'the office is two hours behind this phone');
+  assert.equal(watch.check({ inView: true }), true);
+  watch.settle();
+  assert.equal(watch.check({ inView: true }), true, 'still wrong after one punch');
+  assert.equal(clockWatch(storage, { now: () => time.wall, elapsed: () => 0 }).check({ inView: true }), true, 'and in the next window');
+  assert.equal(answer(0), false);
+  assert.equal(watch.check({ inView: true }), false);
+  assert.equal(answer(-40_000), false, 'under a minute is a slow answer, not a changed clock');
+});
+
+test('an office answer does not take back a clock that was set back', () => {
+  const { watch, pass, answer } = watched();
+  watch.check({ inView: true });
+  pass(15_000, -HOUR);
+  assert.equal(watch.check({ inView: true }), true);
+  answer(0);
+  assert.equal(watch.check({ inView: true }), true, 'punches made before it was set back may be wrong');
+});
+
+test('punches with a time still to come are marked once the clock is back', () => {
+  const punches = [
+    punch({ id: 'a', at: at(7).toISOString(), state: 'stored' }),
+    punch({ id: 'b', action: 'out', at: at(15).toISOString() }),
+    punch({ id: 'c', action: 'out', at: at(16).toISOString(), look: 'missed' }),
+  ];
+  assert.deepEqual(markAhead(punches, at(12)).map((p) => p.look), [null, 'clock', 'missed']);
 });
 
 test('a punch without a location keeps its own time and is marked', () => {

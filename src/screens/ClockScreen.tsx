@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Coffee, LogIn, LogOut, Repeat } from 'lucide-react';
+import type { Problem } from '../api/errors.ts';
 import JobPicker from '../components/JobPicker';
 import { Button, Card, CopyButton, HandIn, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob, jobName } from '../field/job.ts';
-import { breakNeedsAnswer, clockState, looksForgotten, weekDays } from '../field/timeclock.ts';
+import { breakNeedsAnswer, looksForgotten, needsLook, weekDays } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
-import type { JobRef } from '../field/types.ts';
+import type { JobRef, Punch } from '../field/types.ts';
 import { weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
 import { punchText, REASON_TEXT } from '../i18n/record.ts';
@@ -26,6 +27,20 @@ export const ClockFace: React.FC<{ state: ClockState }> = ({ state }) => {
   );
 };
 
+const LOOK_TEXT = (punch: Punch): TextKey => (
+  punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : 'look.office'
+);
+
+/** What the office has instead of the punch it did not take. */
+const OfficeHas: React.FC<{ problem: Problem }> = ({ problem }) => {
+  const { t, format } = useLanguage();
+  if (problem.office === undefined) return null;
+  if (problem.office === null) return <p><strong>{t('office.none')}</strong></p>;
+  const { action, at, job } = problem.office;
+  const what = [t(action === 'in' ? 'reason.shift_start' : 'reason.shift_end'), format.dayTime(at), job].filter(Boolean).join(' - ');
+  return <p><strong>{t('office.has', { what })}</strong></p>;
+};
+
 interface ClockScreenProps {
   field: Field;
   scheduled: JobRef[];
@@ -35,7 +50,8 @@ interface ClockScreenProps {
 const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) => {
   const { t, format } = useLanguage();
   const now = useNow(5_000);
-  const state = clockState(field.punches);
+  const { state } = field;
+  const signedIn = field.visit === null;
   const [job, setJob] = useState<JobRef | null>(null);
   const [moving, setMoving] = useState(false);
 
@@ -58,7 +74,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
 
   const copy = () => [
     ...[...week].reverse().map((punch) => punchText(punch, t, format)),
-    `${t('clock.total')}: ${format.hours(total)}${looks ? ` (${t('look.badge')})` : ''}`,
+    ...(signedIn ? [`${t('clock.total')}: ${format.hours(total)}${looks ? ` (${t('look.badge')})` : ''}`] : []),
   ].join('\n');
 
   const picker = <JobPicker value={job} onChange={setJob} scheduled={scheduled} recent={recent} />;
@@ -147,7 +163,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
         </Card>
 
         <div>
-          <Card title={t('clock.week')}>
+          {signedIn && <Card title={t('clock.week')}>
             <ol className="week">
               {days.map((day) => (
                 <li key={day.date.toISOString()} className={day.today ? 'today' : day.ahead ? 'ahead' : ''}>
@@ -164,27 +180,35 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
             </ol>
             {looks > 0 && <Message tone="warn">{t('look.help')}</Message>}
             <p className="help">{t('home.countedHere')}</p>
-          </Card>
+          </Card>}
 
-          <Card title={t('clock.punches')}>
-            {week.some((punch) => punch.state === 'received') && <Message tone="info">{t('state.receivedHelp')}</Message>}
-            {week.length === 0 ? <p>{t('clock.punchesNone')}</p> : (
+          <Card title={t(signedIn ? 'clock.punches' : 'unsigned.punches')}>
+            {field.punches.some((punch) => punch.state === 'received') && (
+              <Message tone="info">
+                <p>{t('state.receivedHelp')}</p>
+                {signedIn && <Button look="quiet" onClick={() => void field.sendUnstored('punches')}>{t('state.sendAgain')}</Button>}
+              </Message>
+            )}
+            {field.held.size > 0 && <Message tone="warn">{t('clock.held')}</Message>}
+            {week.length === 0 ? <p>{t(signedIn ? 'clock.punchesNone' : 'unsigned.punchesNone')}</p> : (
               <>
                 <ul className="rows">
                   {week.map((punch) => (
                     <li key={punch.id}>
                       <div className="row-top">
                         <strong>{format.dayTime(punch.at)}</strong>
-                        <StateBadge state={punch.state} />
+                        <StateBadge state={punch.state} held={field.held.has(punch.id)} />
                       </div>
-                      {punch.look && <span className="look-line">{t(punch.look === 'clock' ? 'look.clock' : 'look.missed')}</span>}
+                      {needsLook(punch) && <span className="look-line">{t(LOOK_TEXT(punch))}</span>}
                       <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
                       {punch.officeTime && (
                         <span className="help">{t('state.officeTime', { time: format.dayTime(punch.officeTime) })}</span>
                       )}
+                      {signedIn && punch.unsigned && <span className="help">{t('unsigned.added')}</span>}
                       {punch.state === 'refused' && punch.problem && (
                         <div className="refused">
                           <p>{t('state.refusedHelp')}</p>
+                          <OfficeHas problem={punch.problem} />
                           <ProblemDetail problem={punch.problem} />
                           <Button look="quiet" onClick={() => void field.sendAgain(punch.id)}>{t('problem.retry')}</Button>
                         </div>

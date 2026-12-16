@@ -22,8 +22,8 @@ export function useAuth(): Auth {
     person: signedIn ? TEST_PERSON : null,
     signIn: async () => { openFor(localStorage, TEST_PERSON); change('yes'); return true; },
     signOut: async () => { change('no'); },
-    getToken: async () => {
-      if (!signedIn) throw new GatewayProblem({ kind: 'signin' });
+    getToken: async ({ owner = TEST_PERSON.id } = {}) => {
+      if (!signedIn || owner !== TEST_PERSON.id) throw new GatewayProblem({ kind: 'signin' });
       return testToken();
     },
   };

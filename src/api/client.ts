@@ -6,16 +6,20 @@ import {
   readCrew,
   readJobs,
   readLogReceipt,
+  readPhotoReceipt,
   readPunchReceipt,
   readTree,
 } from './contracts.ts';
 import type { ChatTurn, CrewMember, FileEntry, FileRoot, Job, ReadResult, WriteReceipt } from './contracts.ts';
 import { GatewayProblem, problemFromResponse } from './errors.ts';
+import { photoType } from '../field/photosending.ts';
 import type { LogRecord, Punch } from '../field/types.ts';
 
 const REQUEST_TIMEOUT_MS = 20_000;
 /** The gateway gives the model 60 seconds before it answers with an error itself. */
 const CHAT_TIMEOUT_MS = 75_000;
+/** Up to 20 MB over a weak signal. */
+const PHOTO_TIMEOUT_MS = 180_000;
 
 export interface ClientOptions {
   base: string;
@@ -26,6 +30,8 @@ export interface ClientOptions {
 export interface GatewayClient {
   sendPunch(punch: Punch, token: string): Promise<WriteReceipt>;
   sendLog(log: LogRecord, token: string): Promise<WriteReceipt>;
+  /** One photo of a log the office has stored under `logId`. */
+  sendPhoto(logId: string, photo: { id: string; name: string; blob: Blob }, token: string): Promise<WriteReceipt>;
   chat(turns: ChatTurn[]): Promise<string>;
   jobs(day: string, token: string): Promise<ReadResult<Job>>;
   crew(token: string): Promise<ReadResult<CrewMember>>;
@@ -39,9 +45,10 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
 
   async function request(
     path: string,
-    { method = 'GET', body, token, timeoutMs = REQUEST_TIMEOUT_MS }: {
+    { method = 'GET', body, picture, token, timeoutMs = REQUEST_TIMEOUT_MS }: {
       method?: 'GET' | 'POST';
       body?: unknown;
+      picture?: { blob: Blob; type: string };
       token?: string;
       timeoutMs?: number;
     } = {},
@@ -57,10 +64,10 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
           cache: 'no-store',
           headers: {
             Accept: 'application/json',
-            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+            ...(body === undefined && !picture ? {} : { 'Content-Type': picture?.type ?? 'application/json' }),
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
-          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          ...(body === undefined && !picture ? {} : { body: picture?.blob ?? JSON.stringify(body) }),
           signal: controller.signal,
         });
       } catch {
@@ -99,6 +106,11 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
     },
     async sendLog(log, token) {
       return readLogReceipt(await request('/v1/dailylog', { method: 'POST', body: buildDailyLog(log), token }));
+    },
+    async sendPhoto(logId, { id, name, blob }, token) {
+      return readPhotoReceipt(await request(`/v1/dailylog/${encodeURIComponent(logId)}/photos${query({ client_id: id })}`, {
+        method: 'POST', picture: { blob, type: photoType(name, blob.type) }, token, timeoutMs: PHOTO_TIMEOUT_MS,
+      }));
     },
     async chat(turns) {
       const answer = await request('/v3/chat', { method: 'POST', body: buildChat(turns), timeoutMs: CHAT_TIMEOUT_MS });

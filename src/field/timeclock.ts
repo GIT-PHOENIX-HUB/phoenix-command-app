@@ -35,6 +35,25 @@ export function breakNeedsAnswer(state: ClockState, now: Date): boolean {
   return state.status === 'break' && state.since !== null && dayKey(new Date(state.since)) !== dayKey(now);
 }
 
+/** A person has to look at this punch before anyone is paid from it. */
+export const needsLook = (punch: Punch): boolean => Boolean(punch.look) || punch.state === 'refused' || punch.officeLook === true;
+
+/**
+ * Punches that wait because the office did not take one before them in the same
+ * shift. Sent alone they could close or cut a shift the office has. The next
+ * shift starts clean, so it goes.
+ */
+export function heldPunches(punches: Punch[]): Set<string> {
+  const held = new Set<string>();
+  let blocked = false;
+  for (const punch of punches) {
+    if (punch.reason === 'shift_start') blocked = false;
+    if (punch.state === 'refused') blocked = true;
+    else if (blocked && (punch.state === 'waiting' || punch.state === 'needs_place')) held.add(punch.id);
+  }
+  return held;
+}
+
 const FORGOTTEN_AFTER_HOURS = 14;
 
 /** A stretch this long is more likely a missed punch than a working day. */
@@ -48,7 +67,7 @@ export interface ActionInput {
   now: Date;
   job?: JobRef | null;
   place?: Place | null;
-  /** The phone's clock was set back since the last punch. */
+  /** The phone's clock was changed since the last punch, or is wrong now. */
   clockMoved?: boolean;
   newId: () => string;
 }
@@ -118,6 +137,14 @@ export function punchFor(
   }
 }
 
+/** A screen draws with a time that may be some seconds old. */
+const SCREEN_LAG_MS = 60_000;
+
+/** Marks punches whose time is still to come, which only a clock that was wrong can have made. */
+export const markAhead = (punches: Punch[], now: Date): Punch[] => punches.map((punch) => (
+  !punch.look && Date.parse(punch.at) > now.getTime() + SCREEN_LAG_MS ? { ...punch, look: 'clock' } : punch
+));
+
 export interface Stretch {
   job: JobRef | null;
   from: Date;
@@ -129,9 +156,6 @@ export interface Stretch {
   /** Something is wrong with these times, and a person has to fix them. */
   look: boolean;
 }
-
-/** A screen draws with a time that may be some seconds old. */
-const SCREEN_LAG_MS = 60_000;
 
 /** Pairs each start with the next end. An open stretch runs to `now`. */
 export function stretches(punches: Punch[], now: Date): Stretch[] {
@@ -147,15 +171,15 @@ export function stretches(punches: Punch[], now: Date): Stretch[] {
       to: end > from ? end : from,
       punchedTo: end,
       open: isOpen,
-      look: look || Boolean(start.look) || end.getTime() < from.getTime() - (isOpen ? SCREEN_LAG_MS : 0),
+      look: look || needsLook(start) || end.getTime() < from.getTime() - (isOpen ? SCREEN_LAG_MS : 0),
     });
   };
 
   for (const punch of punches) {
     const at = new Date(punch.at);
     // An "in" on top of an "in", or an "out" with nothing open, has lost its other half.
-    if (open) close(open, at, false, Boolean(punch.look) || punch.action === 'in');
-    else if (punch.action === 'out' && (punch.look || punch.state !== 'local')) {
+    if (open) close(open, at, false, needsLook(punch) || punch.action === 'in');
+    else if (punch.action === 'out' && (needsLook(punch) || punch.state !== 'local')) {
       const from = new Date((punch.state === 'local' && lastOut?.at) || punch.at);
       result.push({ job: punch.job, from, to: from, punchedTo: from, open: false, look: true });
     }

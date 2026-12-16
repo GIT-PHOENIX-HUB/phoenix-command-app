@@ -13,6 +13,8 @@ export const REASON_TEXT: Record<PunchReason, TextKey> = {
   break_start: 'reason.break_start',
   break_end: 'reason.break_end',
   switch: 'reason.switch',
+  switch_out: 'reason.switch_out',
+  switch_in: 'reason.switch_in',
 };
 
 export const PHASE_TEXT: Record<LogForm['phase'], TextKey> = { rough: 'log.rough', trim: 'log.trim', service: 'log.service' };

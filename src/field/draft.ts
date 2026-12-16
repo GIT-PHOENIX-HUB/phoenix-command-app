@@ -13,22 +13,33 @@ export type DraftSave = { kept: true; draft: Draft } | { kept: false; newer: Dra
 
 export const draftKey = (person: string) => `phoenix-log-draft:${person}`;
 
+const isObject = (value: unknown): value is Record<string, unknown> => (
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+);
+
+/** Null when something is kept that this app cannot read. */
 function readKept(storage: KeyValue, person: string, empty: LogForm): Draft | null {
+  const raw = storage.getItem(draftKey(person));
+  if (!raw) return { version: 0, form: empty };
+  let saved: unknown;
   try {
-    const saved = JSON.parse(storage.getItem(draftKey(person)) || '{"version":0,"form":{}}');
-    if (!Number.isInteger(saved?.version) || !saved.form || typeof saved.form !== 'object') return null;
-    const form: LogForm = { ...empty, ...saved.form };
-    return {
-      version: saved.version,
-      form: {
-        ...form,
-        items: Array.isArray(form.items) ? form.items : [],
-        photos: Array.isArray(form.photos) ? form.photos : [],
-      },
-    };
+    saved = JSON.parse(raw);
   } catch {
     return null;
   }
+  if (!isObject(saved)) return null;
+  const versioned = Number.isInteger(saved.version) && isObject(saved.form);
+  // The first drafts were the form itself, with no version beside it.
+  if (!versioned && !(typeof saved.work === 'string' && typeof saved.date === 'string')) return null;
+  const form = { ...empty, ...(versioned ? saved.form as object : saved) } as LogForm;
+  return {
+    version: versioned ? saved.version as number : 0,
+    form: {
+      ...form,
+      items: Array.isArray(form.items) ? form.items : [],
+      photos: Array.isArray(form.photos) ? form.photos : [],
+    },
+  };
 }
 
 export function readDraft(storage: KeyValue, person: string, empty: LogForm): Draft {
