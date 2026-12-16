@@ -24,7 +24,7 @@ test('without a sign-in only whether the worker is clocked in is shown', () => {
 
 test('a punch pressed without a sign-in follows the earlier ones, and does not show the job they were on', () => {
   const punches = press(earlier, 'stop', '2026-12-15T23:00:00.000Z');
-  assert.deepEqual([punches.at(-1).action, punches.at(-1).job.id], ['out', JOB_A.id], 'kept whole for the office');
+  assert.deepEqual([punches.at(-1).action, punches.at(-1).job.id, punches.at(-1).inId], ['out', JOB_A.id, 'other-back'], 'kept whole for the office');
   const shown = shownPunches(punches, 'visit-2');
   assert.deepEqual(shown.map((p) => [p.action, p.at, p.job]), [['out', '2026-12-15T23:00:00.000Z', null]]);
   assert.equal(shownState(punches, 'visit-2').status, 'out');

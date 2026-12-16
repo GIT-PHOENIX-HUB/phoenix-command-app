@@ -29,8 +29,8 @@ const problem = (kind, status) => ({ problem: found }) => {
 // The office keeps these, so each run needs a new data folder.
 const day = [
   punch({ id: 'day-1' }),
-  punch({ id: 'day-2', action: 'switch', reason: 'switch', fromJob: JOB_A, job: JOB_B, at: '2026-12-14T18:00:00.000Z' }),
-  punch({ id: 'day-3', action: 'out', reason: 'shift_end', job: JOB_B, at: '2026-12-14T23:00:00.000Z' }),
+  punch({ id: 'day-2', inId: 'day-1', action: 'switch', reason: 'switch', fromJob: JOB_A, job: JOB_B, at: '2026-12-14T18:00:00.000Z' }),
+  punch({ id: 'day-3', inId: 'day-2', action: 'out', reason: 'shift_end', job: JOB_B, at: '2026-12-14T23:00:00.000Z' }),
 ];
 
 test('clock in, a job switch and clock out are stored, with the time they were pressed', async () => {
@@ -49,23 +49,28 @@ test('sent again after a lost answer, a record is the same record', async () => 
   }
 });
 
-test('a punch that does not fit, and another punch under a used number, are refused', async () => {
-  await assert.rejects(
-    gateway.sendPunch(punch({ id: 'day-4', action: 'out', reason: 'shift_end', at: '2026-12-14T23:30:00.000Z' }), worker),
-    ({ problem: found }) => {
-      assert.deepEqual([found.kind, found.office], ['conflict', { action: 'out', at: '2026-12-14T23:00:00.000Z', job: JOB_B.id, id: null }]);
-      return true;
-    },
-  );
-  await assert.rejects(gateway.sendPunch(punch({ id: 'day-1', at: '2026-12-14T15:01:00.000Z' }), worker), problem('conflict', 409));
+test('a second clock-in is refused with what the office has, and so is another punch under a used number', async () => {
+  const first = punch({ id: 'twice-1', at: '2026-12-13T15:00:00.000Z' });
+  await gateway.sendPunch(first, worker);
+  await assert.rejects(gateway.sendPunch(punch({ id: 'twice-2', job: JOB_B, at: '2026-12-13T16:00:00.000Z' }), worker), ({ problem: found }) => {
+    assert.deepEqual([found.kind, found.office], ['conflict', { action: 'in', at: first.at, job: JOB_A.id, id: first.id }]);
+    return true;
+  });
+  await gateway.sendPunch(punch({ id: 'twice-3', inId: 'twice-1', action: 'out', reason: 'shift_end', at: '2026-12-13T17:00:00.000Z' }), worker);
+  await assert.rejects(gateway.sendPunch({ ...first, at: '2026-12-13T15:01:00.000Z' }, worker), problem('conflict', 409));
+});
+
+test('a clock-out that names no open clock-in is kept for the office to settle', async () => {
+  const receipt = await gateway.sendPunch(punch({ id: 'day-4', action: 'out', reason: 'shift_end', at: '2026-12-14T23:30:00.000Z' }), worker);
+  assert.deepEqual([receipt.stored, receipt.officeLook], [true, true]);
 });
 
 test('a clock-out after the phone clock was set back is kept for the office to settle, never refused', async () => {
   const shift = [
     punch({ id: 'back-1', at: '2026-12-14T21:00:00.000Z' }),
-    punch({ id: 'back-2', action: 'out', reason: 'shift_end', at: '2026-12-14T20:30:00.000Z', look: 'clock' }),
+    punch({ id: 'back-2', inId: 'back-1', action: 'out', reason: 'shift_end', at: '2026-12-14T20:30:00.000Z', look: 'clock' }),
     punch({ id: 'back-3', at: '2026-12-14T20:40:00.000Z' }),
-    punch({ id: 'back-4', action: 'out', reason: 'shift_end', at: '2026-12-14T20:50:00.000Z' }),
+    punch({ id: 'back-4', inId: 'back-3', action: 'out', reason: 'shift_end', at: '2026-12-14T20:50:00.000Z' }),
   ];
   const receipts = [];
   for (const record of shift) receipts.push(await gateway.sendPunch(record, backwards));
