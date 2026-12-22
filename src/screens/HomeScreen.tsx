@@ -1,9 +1,8 @@
 import React from 'react';
 import type { Job, ReadResult } from '../api/contracts.ts';
-import OlderRecords from '../components/OlderRecords';
 import { Button, Card, HandIn, LookBadge, ReadProblem, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
-import { hoursBetween, looksBetween, stretches } from '../field/timeclock.ts';
+import { clockState, hoursBetween, looksBetween, stretches } from '../field/timeclock.ts';
 import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { Screen } from '../navigation.ts';
@@ -23,7 +22,6 @@ interface HomeScreenProps {
 
 const HomeScreen: React.FC<HomeScreenProps> = ({ name, field, draftStarted, jobs, onReloadJobs, onGo }) => {
   const { t, format } = useLanguage();
-  const signedIn = field.visit === null;
   const now = useNow(15_000);
   const worked = stretches(field.punches, now);
   const total = (from: Date) => (
@@ -38,14 +36,12 @@ const HomeScreen: React.FC<HomeScreenProps> = ({ name, field, draftStarted, jobs
       <div className="columns">
         <div>
           <Card title={t('home.clock')}>
-            <ClockFace state={field.state} />
-            {signedIn && (<>
+            <ClockFace state={clockState(field.punches)} />
             <dl className="totals">
               <div><dt>{t('home.today')}</dt>{total(dayStart(now))}</div>
               <div><dt>{t('home.week')}</dt>{total(weekStart(now))}</div>
             </dl>
             <p className="help">{t('home.countedHere')}</p>
-            </>)}
             <HandIn records={field.punches} kind="clock" />
             <Button look="primary" big onClick={() => onGo('clock')}>{t('home.openClock')}</Button>
           </Card>
@@ -53,12 +49,12 @@ const HomeScreen: React.FC<HomeScreenProps> = ({ name, field, draftStarted, jobs
             <p>
               {draftStarted ? t('home.logDraft')
                 : today ? t('home.logToday', { job: jobName(today.form.job) })
-                  : t(signedIn ? 'home.logNone' : 'unsigned.log')}
+                  : t('home.logNone')}
             </p>
             <Button big onClick={() => onGo('log')}>{draftStarted ? t('home.finishLog') : t('home.writeLog')}</Button>
           </Card>
         </div>
-        {signedIn && <Card title={t('home.jobs')}>
+        <Card title={t('home.jobs')}>
           {jobs.status === 'loading' && <p className="help">{t('home.jobsLoading')}</p>}
           {jobs.status === 'problem' && <ReadProblem problem={jobs.problem} onRetry={onReloadJobs} />}
           {jobs.status === 'ready' && !jobs.data.known && <p>{t('home.jobsUnknown')}</p>}
@@ -77,8 +73,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({ name, field, draftStarted, jobs
           {jobs.status === 'ready' && jobs.data.total > jobs.data.items.length && (
             <p className="help">{t('home.jobsMore', { shown: jobs.data.items.length, total: jobs.data.total })}</p>
           )}
-        </Card>}
-        <OlderRecords older={field.older} />
+        </Card>
       </div>
     </div>
   );

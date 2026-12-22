@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { problemFrom } from '../api/errors.ts';
 import type { Problem } from '../api/errors.ts';
 
@@ -47,28 +47,19 @@ export type Reading<T> =
   | { status: 'ready'; data: T; problem: null }
   | { status: 'problem'; data: null; problem: Problem };
 
-/**
- * Runs a read when the screen opens, again when the signal returns if it had failed, and when `reload` is called.
- * What was read stays on the screen when the signal goes.
- */
+/** Runs a read when the screen opens, and again when the signal returns or `reload` is called. */
 export function useReading<T>(read: () => Promise<T>, deps: React.DependencyList): [Reading<T>, () => void] {
   const online = useOnline();
   const [attempt, setAttempt] = useState(0);
   const [reading, setReading] = useState<Reading<T>>({ status: 'loading', data: null, problem: null });
   // The caller lists what `read` depends on.
   const run = useCallback(read, deps);
-  const have = useRef<{ run: typeof run; attempt: number } | null>(null);
 
   useEffect(() => {
-    if (have.current?.run === run && have.current.attempt === attempt) return undefined;
     let current = true;
     setReading({ status: 'loading', data: null, problem: null });
     run().then(
-      (data) => {
-        if (!current) return;
-        have.current = { run, attempt };
-        setReading({ status: 'ready', data, problem: null });
-      },
+      (data) => { if (current) setReading({ status: 'ready', data, problem: null }); },
       (error) => { if (current) setReading({ status: 'problem', data: null, problem: problemFrom(error) }); },
     );
     return () => { current = false; };

@@ -9,8 +9,6 @@ import type { Sendable } from './types.ts';
 const TRY_LATER: ReadonlySet<ProblemKind> = new Set([
   'offline', 'timeout', 'signin', 'refused', 'busy', 'down', 'missing', 'unreadable',
 ]);
-/** True also for anything the office itself says to try again later. */
-export const canTryLater = (problem: Problem): boolean => TRY_LATER.has(problem.kind) || problem.retryAfter !== null;
 
 const KEPT_TIME_TOLERANCE_MS = 2 * 60_000;
 
@@ -22,17 +20,6 @@ export interface OutboxOptions<T extends Sendable> {
   now?: () => Date;
   /** The moment the record is about, when the gateway ought to keep it. */
   momentOf?: (record: T) => string;
-  /** Runs on every answer, before the next record is picked. `asked` and `answered` are this device's times around it. */
-  onAnswer?: (record: T, receipt: WriteReceipt, asked: number, answered: number) => Promise<void>;
-  /**
-   * Fixes what may still change in a record at its first try. When an answer is
-   * lost the office may have the record, and it takes one id with one content.
-   * A refusal sets it free.
-   */
-  freeze?: (record: T) => Partial<T>;
-  thaw?: Partial<T>;
-  /** Records that may not go yet, because of one before them. */
-  holds?: (records: T[]) => Set<string>;
 }
 
 export interface OutboxResult {
@@ -42,9 +29,9 @@ export interface OutboxResult {
 }
 
 export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Promise<OutboxResult> {
-  const { list, send, getToken, lock, now = () => new Date(), momentOf, onAnswer, freeze, thaw, holds } = options;
+  const { list, send, getToken, lock, now = () => new Date(), momentOf } = options;
 
-  const patch = (id: string, change: Partial<T> | Partial<Sendable>) => list.update((records) => (
+  const patch = (id: string, change: Partial<Sendable>) => list.update((records) => (
     records.map((record) => (record.id === id ? { ...record, ...change } : record))
   ));
 
@@ -55,21 +42,16 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
 
     for (;;) {
       // Order matters: an "out" must not reach the office before its "in".
-      const records = list.read();
-      const held = holds?.(records);
-      const next = records.find((record) => (
-        !settled.has(record.id) && !held?.has(record.id) && (record.state === 'waiting' || record.state === 'needs_place')
+      const next = list.read().find((record) => (
+        !settled.has(record.id) && (record.state === 'waiting' || record.state === 'needs_place')
       ));
       if (!next || next.state === 'needs_place') return { sent, stoppedBy: null };
       settled.add(next.id);
 
       try {
         if (token === null) token = await getToken();
-        const frozen = freeze?.(next) ?? {};
-        await patch(next.id, { ...frozen, tries: next.tries + 1, lastTryAt: now().toISOString() });
-        const asked = now().getTime();
-        const receipt = await send({ ...next, ...frozen }, token);
-        const answered = now().getTime();
+        await patch(next.id, { tries: next.tries + 1, lastTryAt: now().toISOString() });
+        const receipt = await send(next, token);
         const moment = momentOf?.(next);
         const moved = Boolean(moment && receipt.keptAt
           && Math.abs(Date.parse(receipt.keptAt) - Date.parse(moment)) > KEPT_TIME_TOLERANCE_MS);
@@ -79,18 +61,15 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
           officeId: receipt.officeId,
           officeTime: moved ? receipt.keptAt : null,
           problem: null,
-          ...(receipt.stored ? {} : thaw),
-          ...(receipt.officeLook ? { officeLook: true } : {}),
         });
         sent += 1;
-        await onAnswer?.(next, receipt, asked, answered);
       } catch (error) {
         const problem = problemFrom(error);
-        if (canTryLater(problem)) {
+        if (TRY_LATER.has(problem.kind)) {
           await patch(next.id, { problem });
           return { sent, stoppedBy: problem };
         }
-        await patch(next.id, { ...thaw, state: 'refused', problem });
+        await patch(next.id, { state: 'refused', problem });
       }
     }
   });

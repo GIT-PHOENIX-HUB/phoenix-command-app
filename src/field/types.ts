@@ -21,10 +21,6 @@ export interface Sendable {
   /** The time the gateway kept, when it is not the original time. */
   officeTime: string | null;
   problem: Problem | null;
-  /** The office keeps it, but a person there still has to settle it. */
-  officeLook?: boolean;
-  /** Added without a sign-in, in this visit. See unsigned.ts. */
-  unsigned?: string;
 }
 
 export interface JobRef {
@@ -44,19 +40,17 @@ export type PunchReason =
   | 'shift_end'
   | 'break_start'
   | 'break_end'
-  | 'switch'
-  /** An older app kept a switch as an "out" and an "in" with the same time. */
-  | 'switch_out'
-  | 'switch_in';
+  | 'switch';
 
 /**
  * Why a person has to look at a punch before anyone is paid from it.
- *  - `clock`: the phone's clock was changed, so the time may be wrong.
+ *  - `clock`: the phone's clock was set back, so the time may be wrong.
  *  - `missed`: a punch is missing around here.
  */
 export type Look = 'clock' | 'missed';
 
 export interface Punch extends Sendable {
+  inId?: string;
   /** `switch` leaves `fromJob` and starts `job` in one act. */
   action: 'in' | 'out' | 'switch';
   reason: PunchReason;
@@ -64,13 +58,7 @@ export interface Punch extends Sendable {
   at: string;
   job: JobRef | null;
   fromJob: JobRef | null;
-  /** For an "out" or a switch: the id of the clock-in it ends. */
-  inId?: string;
-  /** Pressed after a refusal, going on from what the office said it has. */
-  fromOffice?: boolean;
   look: Look | null;
-  /** `look` as it was at the first try, until the office answers. */
-  lookSent?: Look | null;
   place: Place | null;
 }
 
@@ -106,15 +94,7 @@ export interface LogForm {
   leadSigned: boolean;
 }
 
-/** How far one photo of a stored log has come. A photo with none of this has not been tried. */
-export interface PhotoSend {
-  state: 'waiting' | 'received' | 'stored' | 'refused';
-  officeId: string;
-  problem: Problem | null;
-}
-
 export interface LogRecord extends Sendable {
   writtenAt: string;
   form: LogForm;
-  photoSends?: Record<string, PhotoSend>;
 }

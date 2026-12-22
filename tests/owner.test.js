@@ -4,8 +4,8 @@ import test from 'node:test';
 import { isShut, lastSignedOut, offlineOwner, openFor, shutFor } from '../src/field/owner.ts';
 import { memoryStorage } from './helpers.js';
 
-const ONE = { id: 'sample-tenant/one', name: 'Sample One' };
-const TWO = { id: 'sample-tenant/two', name: 'Sample Two' };
+const ONE = { id: 'one@example.test', name: 'Sample One' };
+const TWO = { id: 'two@example.test', name: 'Sample Two' };
 
 test('a worker who only closed the app may go on without a signal', () => {
   const storage = memoryStorage();
@@ -59,10 +59,4 @@ test('broken notes about the last worker open nothing', () => {
   for (const value of ['', '{"id":', '{"id":5,"name":"x"}', 'null']) {
     assert.equal(offlineOwner(memoryStorage({ 'phoenix-last-person': value })), null, value);
   }
-});
-
-test('a worker an older app remembered only by username cannot go on without signing in', () => {
-  const storage = memoryStorage({ 'phoenix-last-person': JSON.stringify({ id: 'sample.tech@example.test', name: 'Sample Tech' }) });
-  assert.equal(offlineOwner(storage), null, 'new punches would be kept where nobody owns them');
-  assert.equal(lastSignedOut(storage), true);
 });

@@ -12,17 +12,14 @@ export async function startAuth(app: React.ReactNode): Promise<React.ReactNode> 
   try {
     await instance.initialize();
     const [first] = instance.getAllAccounts();
-    if (first && !instance.getActiveAccount()) instance.setActiveAccount(first);
+    if (first) instance.setActiveAccount(first);
     instance.addEventCallback((event) => {
       const account = (event.payload as AuthenticationResult | null)?.account;
       if (!account) return;
+      if (event.eventType === EventType.LOGIN_SUCCESS) instance.setActiveAccount(account);
       // An account this window already knew comes back as ACQUIRE_TOKEN_SUCCESS. A silent one proves nothing.
       const signedIn = event.eventType === EventType.LOGIN_SUCCESS || event.eventType === EventType.ACQUIRE_TOKEN_SUCCESS;
-      if (signedIn && event.interactionType && event.interactionType !== InteractionType.Silent) {
-        instance.setActiveAccount(account);
-        const person = personOf(account);
-        if (person) openFor(localStorage, person);
-      }
+      if (signedIn && event.interactionType && event.interactionType !== InteractionType.Silent) openFor(localStorage, personOf(account));
     });
   } catch (error) {
     console.error('[MSAL] Initialization failed:', error);

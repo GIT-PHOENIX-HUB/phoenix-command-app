@@ -2,10 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { GatewayProblem } from '../src/api/errors.ts';
-import { problemFromResponse } from '../src/api/errors.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
-import { buildTimePunch } from '../src/api/contracts.ts';
-import { clockState, freezeLook, heldPunches, needsLook, weekDays } from '../src/field/timeclock.ts';
 import { DeviceFullError, leaseLock, recordList } from '../src/field/store.ts';
 import { chainLock, listOf, memoryStorage, punch } from './helpers.js';
 
@@ -95,98 +92,6 @@ test('a punch the gateway will not take is kept with its reason, and the rest go
   assert.equal(first.state, 'refused');
   assert.equal(first.problem.detail, 'lat is required');
   assert.equal(second.state, 'stored');
-});
-
-/** What the office answers when a punch does not fit the ones it has. */
-const doesNotFit = () => new GatewayProblem(problemFromResponse(409, {
-  error: {
-    code: 'STATE_MISMATCH',
-    message: 'Already clocked in at this time.',
-    request_id: 'req_1',
-    context: { rule: 'already_in', last: { action: 'in', punched_at: '2026-12-14T13:30:00.000Z', job_id: 'TEST-1009' } },
-  },
-}, null));
-
-const shift = (day, name) => [
-  punch({ id: `${name}-in`, at: `2026-12-${day}T15:00:00.000Z` }),
-  punch({ id: `${name}-break`, action: 'out', reason: 'break_start', at: `2026-12-${day}T19:00:00.000Z` }),
-  punch({ id: `${name}-back`, reason: 'break_end', at: `2026-12-${day}T20:00:00.000Z` }),
-  punch({ id: `${name}-out`, action: 'out', reason: 'shift_end', at: `2026-12-${day}T23:00:00.000Z` }),
-];
-
-test('after the office answers 409 the rest of that shift is not sent, and the next shift is', async () => {
-  let fits = false;
-  const { list, calls, run } = outbox([...shift(14, 'mon'), ...shift(15, 'tue')], async (record) => {
-    if (record.id === 'mon-break' && !fits) throw doesNotFit();
-    return STORED;
-  }, { holds: heldPunches });
-  await run();
-  await run();
-  assert.deepEqual(calls.map(([id]) => id), ['mon-in', 'mon-break', 'tue-in', 'tue-break', 'tue-back', 'tue-out']);
-  const punches = list.read();
-  assert.deepEqual(punches.slice(0, 4).map((p) => p.state), ['stored', 'refused', 'waiting', 'waiting']);
-  assert.deepEqual([...heldPunches(punches)], ['mon-back', 'mon-out']);
-
-  fits = true;
-  await list.update((all) => all.map((p) => (p.id === 'mon-break' ? { ...p, state: 'waiting', problem: null } : p)));
-  calls.length = 0;
-  await run();
-  assert.deepEqual(calls.map(([id]) => id), ['mon-break', 'mon-back', 'mon-out'], 'sent again in order');
-  assert.ok(list.read().every((p) => p.state === 'stored'));
-});
-
-test('a 409 keeps the worker\'s punch, marks it, and says what the office has', async () => {
-  const { list, run } = outbox([punch({ id: 'a' }), punch({ id: 'b', action: 'out', reason: 'shift_end', at: '2026-12-14T23:00:00.000Z' })], async (record) => {
-    if (record.id === 'b') throw doesNotFit();
-    return STORED;
-  }, { holds: heldPunches });
-  await run();
-  const [, kept] = list.read();
-  assert.deepEqual([kept.at, kept.state, needsLook(kept)], ['2026-12-14T23:00:00.000Z', 'refused', true]);
-  assert.deepEqual(kept.problem.office, { action: 'in', at: '2026-12-14T13:30:00.000Z', job: 'TEST-1009', id: null });
-  assert.deepEqual([clockState(list.read()).status, clockState(list.read()).since], ['in', '2026-12-14T13:30:00.000Z'], 'what the office has');
-  const [monday] = weekDays(list.read(), new Date('2026-12-15T16:00:00.000Z'));
-  assert.deepEqual([monday.hours, monday.looks], [8, 1]);
-});
-
-test('a 409 without the office\'s last punch is still shown as one', () => {
-  const answer = (last) => problemFromResponse(409, { error: { code: 'STATE_MISMATCH', message: 'm', context: { last } } }, null);
-  assert.equal(answer(null).office, null, 'the office has no punch before it');
-  assert.equal(answer(undefined).office, undefined, 'the office did not say');
-  assert.equal(answer({ action: 'in' }).office, undefined);
-});
-
-test('a clock-out after the clock was set back is kept through a 409 and goes when it is sent again', async () => {
-  let takes = false;
-  const { list, run } = outbox([
-    punch({ id: 'in', at: '2026-12-14T21:00:00.000Z' }),
-    punch({ id: 'out', action: 'out', reason: 'shift_end', at: '2026-12-14T20:30:00.000Z', look: 'clock' }),
-  ], async (record) => { if (record.id === 'out' && !takes) throw doesNotFit(); return STORED; }, { holds: heldPunches });
-  await run();
-  assert.deepEqual(list.read().map((p) => [p.id, p.state, p.at]), [['in', 'stored', '2026-12-14T21:00:00.000Z'], ['out', 'refused', '2026-12-14T20:30:00.000Z']]);
-  takes = true;
-  await list.update((all) => all.map((p) => (p.state === 'refused' ? { ...p, state: 'waiting' } : p)));
-  await run();
-  assert.equal(list.read()[1].state, 'stored');
-});
-
-test('a punch marked after a lost answer goes again with the same words, and after a refusal with the new ones', async () => {
-  const bodies = [];
-  const answers = [new GatewayProblem({ kind: 'offline' }), doesNotFit(), STORED];
-  const { list, run } = outbox([punch()], async (record) => {
-    bodies.push(buildTimePunch(record));
-    const answer = answers.shift();
-    if (answer instanceof Error) throw answer;
-    return answer;
-  }, { freeze: freezeLook, thaw: { lookSent: undefined } });
-  await run();
-  await list.update((all) => all.map((p) => ({ ...p, look: 'clock' })));
-  await run();
-  assert.deepEqual(bodies[1], bodies[0], 'the office may have the first one, and takes one number with one content');
-  await list.update((all) => all.map((p) => ({ ...p, state: 'waiting' })));
-  await run();
-  assert.equal(bodies[2].needs_look, 'clock');
-  assert.deepEqual(list.read().map((p) => [p.look, p.state]), [['clock', 'stored']]);
 });
 
 test('without a sign-in nothing is tried and nothing is lost', async () => {

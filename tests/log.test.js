@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { draftKey, readDraft, saveDraft } from '../src/field/draft.ts';
-import { leaving, officeKeeps, onlyHere } from '../src/field/leaving.ts';
+import { leaving, officeKeeps } from '../src/field/leaving.ts';
 import { emptyLog, isStarted, logRecordFrom, recentJobs, stillNeeded } from '../src/field/log.ts';
 import { DeviceFullError } from '../src/field/store.ts';
 import { logText, punchText } from '../src/i18n/record.ts';
@@ -43,15 +43,6 @@ test('a broken draft opens an empty log and is set aside, not written over', () 
   assert.equal(storage.values.get(aside), '{"work": "half');
 });
 
-test('a draft kept before drafts had versions is opened, not set aside', () => {
-  const storage = memoryStorage({ [draftKey('x')]: JSON.stringify(logForm({ work: 'half written' })) });
-  const old = readDraft(storage, 'x', empty);
-  assert.deepEqual([old.version, old.form.work, old.form.photos.length], [0, 'half written', 1]);
-  assert.equal(saveDraft(storage, 'x', { ...old.form, work: 'finished' }, old.version).kept, true);
-  assert.equal(readDraft(storage, 'x', empty).form.work, 'finished');
-  assert.equal([...storage.values.keys()].some((key) => key.includes('unreadable')), false);
-});
-
 test('a draft the device has no room for is reported, and the last kept one stays', () => {
   const storage = memoryStorage();
   saveDraft(storage, 'x', logForm({ work: 'kept' }), 0);
@@ -67,14 +58,6 @@ test('signing out counts what is unsent and what is only on this device', () => 
     unsentPunches: 3, unsentLogs: 1, notKeptPunches: 1, notKeptLogs: 1, draft: false, photos: 1,
   });
   assert.equal(leaving([], [], logForm()).draft, true);
-});
-
-test('everything that exists only on this device is counted, and a stored record is not', () => {
-  const mixed = ['needs_place', 'waiting', 'refused', 'received', 'stored', 'local'].map((state) => punch({ id: state, state }));
-  const sent = logRecord({ state: 'stored', officeId: 'log_1', form: logForm({ photos: [{ id: 'p1', name: 'a' }, { id: 'p2', name: 'b' }] }), photoSends: { p1: { state: 'stored' } } });
-  assert.equal(onlyHere(leaving(mixed, [sent], empty)), 5, 'four punches and one photo');
-  assert.equal(onlyHere(leaving([punch({ state: 'stored' })], [], empty)), 0);
-  assert.equal(onlyHere(leaving([], [], logForm())), 2, 'the log being written and its photo');
 });
 
 test('the crew is told to hand times in until the office says it stores them', () => {

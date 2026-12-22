@@ -11,15 +11,6 @@ export type ProblemKind =
   | 'missing'
   | 'unreadable';
 
-/** A punch as the office has it. */
-export interface OfficePunch {
-  action: 'in' | 'out';
-  at: string;
-  job: string;
-  /** The id the phone sent it with. Null when the office does not say. */
-  id: string | null;
-}
-
 export interface Problem {
   kind: ProblemKind;
   status: number;
@@ -28,8 +19,6 @@ export interface Problem {
   detail: string;
   retryAfter: number | null;
   requestId: string;
-  /** On a conflict, the punch the office has before this one. Null when it has none, left out when it did not say. */
-  office?: OfficePunch | null;
 }
 
 export class GatewayProblem extends Error {
@@ -65,28 +54,17 @@ function kindForStatus(status: number): ProblemKind {
   return 'invalid';
 }
 
-function officePunch(error: Record<string, unknown>): OfficePunch | null | undefined {
-  const last = (error.context as { last?: unknown } | undefined)?.last;
-  if (last === null) return null;
-  const { action, punched_at: at, job_id: job, client_id: id } = (last ?? {}) as Record<string, unknown>;
-  if ((action !== 'in' && action !== 'out') || typeof at !== 'string' || Number.isNaN(Date.parse(at))) return undefined;
-  return { action, at, job: typeof job === 'string' ? job : '', id: typeof id === 'string' ? id : null };
-}
-
 /** Reads the gateway's `{error: {code, message, request_id, retry_after, field}}` envelope. */
 export function problemFromResponse(status: number, body: unknown, retryAfterHeader: string | null): Problem {
   const envelope = (body as { error?: Record<string, unknown> } | null)?.error;
   const error = envelope && typeof envelope === 'object' ? envelope : {};
-  const kind = kindForStatus(status);
-  const office = kind === 'conflict' ? officePunch(error) : undefined;
   const retry = Number(error.retry_after ?? retryAfterHeader);
   return new GatewayProblem({
-    kind,
+    kind: kindForStatus(status),
     status,
     code: typeof error.code === 'string' ? error.code : `HTTP_${status}`,
     detail: typeof error.message === 'string' ? error.message : '',
     retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null,
     requestId: typeof error.request_id === 'string' ? error.request_id : '',
-    ...(office === undefined ? {} : { office }),
   }).problem;
 }

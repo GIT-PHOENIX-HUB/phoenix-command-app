@@ -14,27 +14,23 @@ export interface TimePunchBody {
   lng: number;
   accuracy_m?: number;
   job_id?: string;
-  /** The same on every try, so the office keeps one. */
+  /** Not in the gateway's schema yet. It ignores these until it can keep them. */
   client_id: string;
   punched_at: string;
   located_at: string;
-  /** On an "out": the `client_id` of the clock-in it ends, when this phone knows it. */
-  in_client_id?: string;
-  reason?: string;
+  reason: string;
   needs_look?: string;
 }
 
 export interface JobSwitchBody {
   client_id: string;
   punched_at: string;
-  /** Left out when only the office knows the open job. */
-  from_job_id?: string;
+  from_job_id: string;
   to_job_id: string;
   lat: number;
   lng: number;
   accuracy_m?: number;
   located_at: string;
-  in_client_id?: string;
   needs_look?: string;
 }
 
@@ -50,8 +46,7 @@ function placeFields({ place }: Punch) {
   };
 }
 
-const inField = ({ inId }: Punch) => (inId ? { in_client_id: inId } : {});
-const lookField = ({ look, lookSent = look }: Punch) => (lookSent ? { needs_look: lookSent } : {});
+const lookField = ({ look }: Punch) => (look ? { needs_look: look } : {});
 
 export function buildTimePunch(punch: Punch): TimePunchBody {
   if (punch.action === 'switch') throw new Error('A switch is sent as a switch');
@@ -61,23 +56,22 @@ export function buildTimePunch(punch: Punch): TimePunchBody {
     ...(punch.job ? { job_id: punch.job.id } : {}),
     client_id: punch.id,
     punched_at: punch.at,
-    ...inField(punch),
-    // Half of a switch from an older app. The office takes that reason only on a switch.
-    ...(punch.reason === 'switch_out' || punch.reason === 'switch_in' ? {} : { reason: punch.reason }),
+    ...(punch.inId ? { in_client_id: punch.inId } : {}),
+    reason: punch.reason,
     ...lookField(punch),
   };
 }
 
 /** Leaving one job and starting the next is one request, so the office has both or neither. */
 export function buildJobSwitch(punch: Punch): JobSwitchBody {
-  if (punch.action !== 'switch' || !punch.job) throw new Error('A switch needs a job to go to');
+  if (punch.action !== 'switch' || !punch.fromJob || !punch.job) throw new Error('A switch needs both jobs');
   return {
     client_id: punch.id,
     punched_at: punch.at,
-    ...(punch.fromJob ? { from_job_id: punch.fromJob.id } : {}),
+    ...(punch.inId ? { in_client_id: punch.inId } : {}),
+    from_job_id: punch.fromJob.id,
     to_job_id: punch.job.id,
     ...placeFields(punch),
-    ...inField(punch),
     ...lookField(punch),
   };
 }
@@ -89,9 +83,7 @@ export interface DailyLogBody {
   materials_used: string;
   work_performed: string;
   flags?: string;
-  /** The working day the log is about. */
-  log_date: string;
-  /** The same on every try, so the office keeps one. */
+  /** Not in the gateway's schema yet. It ignores this until it can keep it. */
   client_id: string;
 }
 
@@ -118,7 +110,7 @@ export function buildDailyLog(log: LogRecord): DailyLogBody {
     line('Date', form.date),
     line('Not finished', form.unfinished),
     line('Needed next', form.needed),
-    form.photos.length ? `Photos: ${form.photos.length}` : '',
+    form.photos.length ? `Photos on the phone: ${form.photos.length}` : '',
     line('Signed by technician', form.techSigned ? form.techName : ''),
     line('Signed by lead', form.leadSigned ? form.leadName : ''),
   ].filter(Boolean).join('\n');
@@ -130,7 +122,6 @@ export function buildDailyLog(log: LogRecord): DailyLogBody {
     materials_used: form.materials.trim() || 'None',
     work_performed: work,
     ...(flags ? { flags } : {}),
-    log_date: form.date,
     client_id: log.id,
   };
 }
@@ -141,10 +132,6 @@ export interface WriteReceipt {
   officeId: string;
   /** The time the gateway kept for the record, when it gives one. */
   keptAt: string | null;
-  /** The office's own time when this arrived. Null on a repeat, which gives the time of the first arrival. */
-  receivedAt: string | null;
-  /** Kept, and a person at the office still has to settle it. */
-  officeLook: boolean;
 }
 
 interface Stamped {
@@ -158,11 +145,6 @@ function isLive(body: Stamped): boolean {
   return body._readiness === 'live' && body._scaffold !== true && body._mock !== true;
 }
 
-const arrival = (body: Stamped) => ({
-  receivedAt: typeof body.received_at === 'string' && body.repeat !== true ? body.received_at : null,
-  officeLook: body.on_hold === true,
-});
-
 export function readPunchReceipt(payload: unknown): WriteReceipt {
   const body = (payload ?? {}) as Stamped;
   const officeId = typeof body.punch_id === 'string' ? body.punch_id : '';
@@ -171,20 +153,13 @@ export function readPunchReceipt(payload: unknown): WriteReceipt {
     stored: isLive(body) && body.stored === true && officeId !== '',
     officeId,
     keptAt: keptAt ?? null,
-    ...arrival(body),
   };
 }
 
 export function readLogReceipt(payload: unknown): WriteReceipt {
   const body = (payload ?? {}) as Stamped;
   const officeId = typeof body.log_id === 'string' ? body.log_id : '';
-  return { stored: isLive(body) && body.stored === true && officeId !== '', officeId, keptAt: null, ...arrival(body) };
-}
-
-export function readPhotoReceipt(payload: unknown): WriteReceipt {
-  const body = (payload ?? {}) as Stamped;
-  const officeId = typeof body.photo_id === 'string' ? body.photo_id : '';
-  return { stored: isLive(body) && body.stored === true && officeId !== '', officeId, keptAt: null, ...arrival(body) };
+  return { stored: isLive(body) && body.stored === true && officeId !== '', officeId, keptAt: null };
 }
 
 export interface ChatTurn {

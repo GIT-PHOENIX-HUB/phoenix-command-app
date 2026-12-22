@@ -57,8 +57,7 @@ test('a job switch is one request that names both jobs', async () => {
     accuracy_m: 12,
     located_at: '2026-12-14T15:00:00.000Z',
   });
-  assert.equal('from_job_id' in buildJobSwitch({ ...change, fromJob: null }), false);
-  assert.throws(() => buildJobSwitch({ ...change, job: null }), /a job to go to/);
+  assert.throws(() => buildJobSwitch({ ...change, fromJob: null }), /both jobs/);
   assert.throws(() => buildJobSwitch({ ...change, place: null }), /without a location/);
   assert.throws(() => buildTimePunch(change), /sent as a switch/);
 });
@@ -76,11 +75,10 @@ test('a punch is never sent with a made-up location', () => {
 test('a daily log fits the gateway fields and keeps everything the crew wrote', () => {
   const body = buildDailyLog(logRecord());
   assert.deepEqual(Object.keys(body).sort(), [
-    'client_id', 'crew', 'flags', 'hours', 'job_id', 'log_date', 'materials_used', 'work_performed',
+    'client_id', 'crew', 'flags', 'hours', 'job_id', 'materials_used', 'work_performed',
   ]);
   assert.equal(body.job_id, 'TEST-1001');
   assert.equal(body.hours, 7.5);
-  assert.equal(body.log_date, '2026-12-14', 'the day the log is about, not the day it arrives');
   assert.equal(body.crew, 'Sample Tech, Sample Helper');
   assert.equal(body.materials_used, '250 ft 12/2');
   assert.equal(body.work_performed, [
@@ -93,7 +91,7 @@ test('a daily log fits the gateway fields and keeps everything the crew wrote', 
     'Date: 2026-12-14',
     'Not finished: Panel waits on breakers',
     'Needed next: Two 20 A breakers',
-    'Photos: 1',
+    'Photos on the phone: 1',
     'Signed by technician: Sample Tech',
     'Signed by lead: Sample Lead',
   ].join('\n'));
@@ -113,19 +111,11 @@ test('stored means a live answer that names the record', () => {
   assert.equal(readPunchReceipt({ punch_id: 'punch_1', stored: true }).stored, false, 'no readiness');
   assert.equal(readPunchReceipt(null).stored, false);
   assert.deepEqual(readPunchReceipt({ ...live, stored: true, punch_id: 'punch_1', ts: '2026-12-14T15:00:00Z' }), {
-    stored: true, officeId: 'punch_1', keptAt: '2026-12-14T15:00:00Z', receivedAt: null, officeLook: false,
+    stored: true, officeId: 'punch_1', keptAt: '2026-12-14T15:00:00Z',
   });
   assert.equal(readLogReceipt({ stored: false, job_id: 'x', _readiness: 'scaffold', _scaffold: true }).stored, false);
   assert.equal(readLogReceipt({ ...live, log_id: 'log_1' }).stored, false, 'stored was not said');
   assert.equal(readLogReceipt({ ...live, log_id: 'log_1', stored: true }).stored, true);
-});
-
-test('an answer gives the office time once, and says when a person there has to settle the record', () => {
-  const body = { _readiness: 'live', stored: true, punch_id: 'punch_1', ts: '2026-12-14T15:00:00Z', received_at: '2026-12-14T15:00:02Z' };
-  assert.deepEqual([readPunchReceipt(body).receivedAt, readPunchReceipt(body).officeLook], ['2026-12-14T15:00:02Z', false]);
-  assert.equal(readPunchReceipt({ ...body, repeat: true }).receivedAt, null, 'a repeat gives the time of the first arrival');
-  assert.equal(readPunchReceipt({ ...body, on_hold: true }).officeLook, true);
-  assert.equal(readLogReceipt({ ...body, log_id: 'log_1', on_hold: true }).officeLook, true);
 });
 
 test('chat sends the whole conversation, starting and ending with the person', async () => {

@@ -6,13 +6,10 @@
 import type { KeyValue } from './store.ts';
 
 export interface Owner {
-  /** Tenant and object id. Separates one worker's records from another's on a shared device. */
+  /** Separates one worker's records from another's on a shared device. */
   id: string;
   name: string;
 }
-
-/** An id has a slash between the tenant and the person. Older apps used the username, which has none and proves nobody. */
-export const isProven = (id: string) => id.includes('/');
 
 const LAST_KEY = 'phoenix-last-person';
 const DOOR_KEY = 'phoenix-door:';
@@ -26,7 +23,7 @@ export const isShut = (storage: KeyValue, id: string) => storage.getItem(DOOR_KE
 export function offlineOwner(storage: KeyValue): Owner | null {
   try {
     const saved = JSON.parse(storage.getItem(LAST_KEY) || 'null');
-    if (typeof saved?.id !== 'string' || !isProven(saved.id) || typeof saved?.name !== 'string' || isShut(storage, saved.id)) return null;
+    if (typeof saved?.id !== 'string' || typeof saved?.name !== 'string' || isShut(storage, saved.id)) return null;
     return { id: saved.id, name: saved.name };
   } catch {
     return null;

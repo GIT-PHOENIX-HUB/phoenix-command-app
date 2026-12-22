@@ -7,7 +7,6 @@ import { cleanJob } from '../field/job.ts';
 import { emptyLog, isStarted, stillNeeded } from '../field/log.ts';
 import type { LogNeed } from '../field/log.ts';
 import { keepPhoto, readPhoto } from '../field/photos.ts';
-import { photoCount } from '../field/photosending.ts';
 import { hoursBetween, stretches } from '../field/timeclock.ts';
 import type { JobRef, LogForm, LogRecord, PhotoRef, WorkItem } from '../field/types.ts';
 import { dayFromKey, dayStart } from '../field/worktime.ts';
@@ -127,14 +126,6 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
           <Button look="quiet" onClick={draft.clearReplaced}>{t('log.replacedDone')}</Button>
         </Message>
       )}
-      {draft.parked.map(({ slot, form: waiting }) => (
-        <Message key={slot} tone="info">
-          <p>{t('log.parked', { title: logTitle(waiting, format) })}</p>
-          {isStarted(form)
-            ? <p>{t('log.parkedBusy')}</p>
-            : <Button onClick={() => draft.openParked(slot)}>{t('log.parkedOpen')}</Button>}
-        </Message>
-      ))}
       {kept && past[0] && (
         <Message tone={past[0].state === 'stored' ? 'good' : 'info'}>
           <p><strong>{t('log.kept')}</strong> <StateBadge state={past[0].state} /></p>
@@ -276,13 +267,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
 
       <Card title={t('log.past')}>
         {past.length === 0 && <p>{t('log.pastNone')}</p>}
-        {field.visit === null && past.some((log) => log.state === 'received') && (
-          <Message tone="info">
-            <p>{t('state.receivedHelp')}</p>
-            <Button look="quiet" onClick={() => void field.sendUnstored('logs')}>{t('state.sendAgain')}</Button>
-          </Message>
-        )}
-        {past.map((log) => <PastLog key={log.id} log={log} signedIn={field.visit === null} onSendAgain={() => void field.sendAgain(log.id)} />)}
+        {past.map((log) => <PastLog key={log.id} log={log} onSendAgain={() => void field.sendAgain(log.id)} />)}
       </Card>
     </div>
   );
@@ -337,19 +322,12 @@ const Photo: React.FC<{ id: string; number: number }> = ({ id, number }) => {
     : <span className="photo-blank">{t('log.photoAlt', { number })}</span>;
 };
 
-const PastLog: React.FC<{ log: LogRecord; signedIn: boolean; onSendAgain: () => void }> = ({ log, signedIn, onSendAgain }) => {
+const PastLog: React.FC<{ log: LogRecord; onSendAgain: () => void }> = ({ log, onSendAgain }) => {
   const { t, format } = useLanguage();
-  const photos = photoCount(log);
-  const problem = Object.values(log.photoSends ?? {}).find((sent) => sent.problem)?.problem;
   return (
     <details className="past">
-      <summary>
-        <span>{logTitle(log.form, format)}</span>
-        <StateBadge state={log.state} />
-        {photos.total > 0 && <span className="photo-count">{t('log.photosAtOffice', { count: photos.atOffice, total: photos.total })}</span>}
-      </summary>
-      {signedIn && log.unsigned && <p className="help">{t('unsigned.added')}</p>}
-      {log.officeLook && <p className="look-line">{t('look.office')}</p>}
+      <summary><span>{logTitle(log.form, format)}</span> <StateBadge state={log.state} /></summary>
+      {log.state === 'received' && <p className="help">{t('state.receivedHelp')}</p>}
       {log.state === 'refused' && log.problem && (
         <div className="refused">
           <p>{t('state.refusedHelp')}</p>
@@ -366,13 +344,6 @@ const PastLog: React.FC<{ log: LogRecord; signedIn: boolean; onSendAgain: () => 
         <ul className="photos">
           {log.form.photos.map((photo, index) => <li key={photo.id}><Photo id={photo.id} number={index + 1} /></li>)}
         </ul>
-      )}
-      {photos.stuck > 0 && (
-        <div className="refused">
-          <p>{t('log.photosStuck', { count: photos.stuck })}</p>
-          {problem && (problem.code === 'PHOTO_KIND' ? <p>{t('log.photosKind')}</p> : <ProblemDetail problem={problem} />)}
-          <Button look="quiet" onClick={onSendAgain}>{t('problem.retry')}</Button>
-        </div>
       )}
       <CopyButton text={() => logText(log.form, t, format)}>{t('log.copy')}</CopyButton>
     </details>

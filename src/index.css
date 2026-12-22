@@ -119,16 +119,6 @@ main { display: block; }
 .sync-row p svg { vertical-align: -3px; }
 .sync-alert { background: var(--red-bg); color: var(--red); font-weight: 600; }
 .sync-row .btn { flex: none; }
-.sync-here { font-size: 15px; }
-/* Stays in view, so nobody works under another name without seeing it. */
-.unsigned { position: sticky; top: calc(59px + env(safe-area-inset-top)); z-index: 15; background: var(--amber-bg); color: var(--amber); border-bottom: 2px solid var(--gold-line); padding: .5rem 1rem .6rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; font-size: 15px; }
-.unsigned > div { min-width: 0; }
-.unsigned-help { background: var(--amber-bg); color: var(--amber); padding: .5rem 1rem; font-size: 15px; }
-.unsigned ~ .sync { position: static; }
-.unsigned-name { font-size: 1.9rem; font-weight: 800; line-height: 1.1; overflow-wrap: anywhere; }
-.unsigned .btn { flex: none; }
-.older { display: grid; gap: .4rem; justify-items: start; border-top: 1px solid var(--line-soft); margin-top: .7rem; padding-top: .7rem; overflow-wrap: anywhere; }
-.photo-count { font-weight: 500; }
 .sync-unkept { flex-wrap: wrap; }
 .sync-unkept > div:first-child { flex: 1 1 100%; }
 .unkept-list { white-space: pre-line; overflow-wrap: anywhere; }
@@ -291,7 +281,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
   .screen { padding: 1.5rem 1.5rem 3rem; gap: 1.1rem; }
   .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem; align-items: start; }
   .columns > div { gap: 1.1rem; }
-  .sync-row, .unsigned, .unsigned-help { padding-left: 1.5rem; padding-right: 1.5rem; }
+  .sync-row { padding-left: 1.5rem; padding-right: 1.5rem; }
 }
 @media (min-width: 800px) {
   .app { padding-bottom: 0; padding-left: calc(var(--side-w) + env(safe-area-inset-left)); }

@@ -4,9 +4,8 @@
 
 The gateway code is the real one. Only what it would reach outside is replaced,
 by the gateway's own test stand-ins for the model and for Service Fusion.
-Sign-ins are real too, from a made-up tenant with its own key. The ids and
-tokens of made-up workers and an expired token are written to
-``<data folder>/tokens.json``.
+Sign-ins are real too, from a made-up tenant with its own key: the worker's
+token and an expired one are written to ``<data folder>/tokens.json``.
 Every request body is written to ``<data folder>/requests.jsonl``.
 ``--secured`` also sets the gateway's own token, as a deployed gateway has.
 """
@@ -22,8 +21,6 @@ from pathlib import Path
 runtime, data, port = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), int(sys.argv[3])
 secured = "--secured" in sys.argv
 
-WORKERS = [f"aaaaaaaa-0000-4000-8000-{number:012d}" for number in range(1, 41)]
-
 home = data / "home"
 (home / "memory").mkdir(parents=True, exist_ok=True)
 (home / "shop").mkdir(exist_ok=True)
@@ -38,7 +35,7 @@ os.environ.update(
     PHOENIX_PROVIDER="ollama",
     PHOENIX_MSAL_TENANT_ID="11111111-2222-3333-4444-555555555555",
     PHOENIX_MSAL_CLIENT_ID="66666666-7777-8888-9999-aaaaaaaaaaaa",
-    PHOENIX_FIELD_WORKERS=",".join(WORKERS),
+    PHOENIX_FIELD_WORKERS="aaaaaaaa-0000-4000-8000-000000000001",
     SF_CLIENT_ID="made-up-id",
     SF_CLIENT_SECRET="made-up-secret",
 )
@@ -65,7 +62,7 @@ ollama.set_test_app(create_browser_ollama())
 
 msal.set_test_transport(httpx.MockTransport(identity.KeyServer()))
 (data / "tokens.json").write_text(json.dumps({
-    "workers": [{"id": worker, "token": identity.token(worker)} for worker in WORKERS],
+    "worker": identity.token(),
     "expired": identity.token(exp=1_700_000_000, nbf=1_699_990_000),
 }), encoding="utf-8")
 
