@@ -83,7 +83,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
     await context.close();
   }
 
-  // 2. "No, not me" is held on the phone, shown, and not sent. It goes, marked, once the office says it holds such a punch.
+  // 2. "No, not me" is held on the phone, shown, and not sent. It goes, marked, once the office has shown that it keeps the mark.
   {
     fresh(false);
     const context = await phone();
@@ -119,9 +119,10 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
     await other.goto(app);
     await other.getByRole('heading', { name: t('held.title') }).waitFor();
     await other.locator('.timecard-in').waitFor();
-    // The office now keeps punches, and says it holds one a worker says is not theirs.
+    // The office now keeps punches. Its record of the worker's own clock-in shows that it keeps the mark, and the held punch goes.
     standIn.state.connected = true;
     await other.goto(`${app}/?screen=clock`);
+    await other.getByRole('button', { name: t('state.sendAgain'), exact: true }).tap();
     await other.getByText(`${t('mark.unsignedNotMine')} ${t('mark.kept')}`).waitFor();
     await other.getByRole('heading', { name: t('held.title') }).waitFor({ state: 'detached' });
     const sent = punchesSent().filter((write) => write.sent.action === 'out');

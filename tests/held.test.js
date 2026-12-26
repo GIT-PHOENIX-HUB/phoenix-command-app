@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildTimePunch, readClockStatus } from '../src/api/contracts.ts';
+import { buildTimePunch, readKeepsMark } from '../src/api/contracts.ts';
 import { leaving, onlyHere } from '../src/field/leaving.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
 import { clockState, freezePunch, hoursBetween, punchFor, stretches } from '../src/field/timeclock.ts';
-import { answerPunches, heldPunches, releaseHeld, toConfirm } from '../src/field/unsigned.ts';
+import { answerPunches, heldPunches, officeKeepsMark, releaseHeld, toConfirm } from '../src/field/unsigned.ts';
 import { JOB_A, chainLock, counter, listOf, punch } from './helpers.js';
 
 const STORED = { stored: true, officeId: 'office-1', keptAt: null, receivedAt: null, officeLook: false, flags: [] };
@@ -35,7 +35,7 @@ test('a held punch is never sent, and the punches behind it still go', async () 
   assert.deepEqual(list.read().map(({ state }) => state), ['stored', 'held', 'stored'], 'kept, not lost');
 });
 
-test('a held punch counts for nothing on the phone, as it does at the office', () => {
+test('a held punch counts for nothing on the phone, and neither does one the office holds for its owner', () => {
   const punches = answerPunches([morning, notByMe], 'not_mine', false);
   assert.equal(clockState(punches).status, 'in', 'the office still has the worker clocked in');
   const now = new Date('2026-12-14T20:00:00.000Z');
@@ -50,12 +50,25 @@ test('a clock-in somebody else made does not put the worker on the clock', () =>
   assert.deepEqual(stretches(punches, new Date('2026-12-14T20:00:00.000Z')), []);
 });
 
-test('the office says when it can keep the mark, and only a live answer counts', () => {
-  const answer = { _readiness: 'live', status: 'out', keeps_without_sign_in: true };
-  assert.equal(readClockStatus(answer).holdsNotMine, true);
-  assert.equal(readClockStatus({ ...answer, keeps_without_sign_in: 'yes' }).holdsNotMine, false);
-  assert.equal(readClockStatus({ ...answer, _readiness: 'scaffold' }).holdsNotMine, false);
-  assert.equal(readClockStatus({ _readiness: 'live', status: 'out' }).holdsNotMine, false);
+test('the office shows that it keeps the mark in its own record of a punch, and only a live answer counts', () => {
+  const row = (sent) => ({ punch_id: 'punch_1', action: 'in', flags: [], sent });
+  const answer = (punches, more = {}) => ({ _readiness: 'live', punches, ...more });
+  assert.equal(readKeepsMark(answer([row({ client_id: 'a', without_sign_in: null })])), true, 'its record has a place for the mark');
+  assert.equal(readKeepsMark(answer([row({ client_id: 'a', without_sign_in: 'mine' })])), true);
+  assert.equal(readKeepsMark(answer([row({ client_id: 'a' })])), false, 'an office that does not read the mark');
+  assert.equal(readKeepsMark(answer([])), null, 'no punch to tell from');
+  assert.equal(readKeepsMark(answer([row({ client_id: 'a', without_sign_in: null })], { _readiness: 'scaffold' })), null);
+  assert.equal(readKeepsMark(null), null);
+});
+
+test('the phone takes the office\'s word that it keeps the mark from its record, or from an answer that named the mark', () => {
+  const named = punch({ id: 'named', state: 'stored', unsigned: 'visit-0', claim: 'mine', officeFlags: ['without_sign_in'] });
+  assert.equal(officeKeepsMark([morning], null), false, 'nothing known: a "not mine" punch is held');
+  assert.equal(officeKeepsMark([morning], false), false);
+  assert.equal(officeKeepsMark([morning], true), true);
+  assert.equal(officeKeepsMark([morning, named], null), true);
+  assert.equal(officeKeepsMark([{ ...named, state: 'received' }], null), false, 'an answer that stored nothing proves nothing');
+  assert.equal(officeKeepsMark([{ ...named, officeFlags: ['no_place'] }], null), false);
 });
 
 test('once the office can keep the mark, the held punch goes with it, unchanged', () => {

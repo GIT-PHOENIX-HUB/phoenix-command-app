@@ -179,20 +179,32 @@ test('a punch and a job switch without a location are kept and marked, never ref
   assert.equal((await gateway.sendPunch(punch({ id: 'blind-1', place: null, noPlace: 'denied' }), blind)).officeId, started.officeId, 'one punch, however often it is sent');
 });
 
-// What the gateway does not do yet. Each of these is expected to fail the day it does, and the app's screens then fill in by themselves.
-test('NOT YET: the mark on a punch added without a sign-in is taken and not named back, and the office does not say it holds a "not mine" punch', async () => {
+test('the office shows that it keeps the mark of a punch added without a sign-in, before any such punch is sent', async () => {
+  const [, , , , , , , , , marks] = workers.map(({ token }) => token);
+  assert.equal(await gateway.keepsSignInMark(marks), null, 'no punch yet to tell from, so a "not mine" punch stays on the phone');
+  const started = punch({ id: 'keeps-0', at: new Date(Date.now() - 3_600_000).toISOString() });
+  assert.equal((await gateway.sendPunch(started, marks)).stored, true);
+  assert.equal(await gateway.keepsSignInMark(marks), true);
+});
+
+test('the mark on a punch added without a sign-in is kept and named back, and one that is "not mine" is held and ends no shift', async () => {
   const [, , , , , , , other] = workers.map(({ token }) => token);
-  const receipt = await gateway.sendPunch(punch({ id: 'mark-1', unsigned: 'visit-1', claim: 'mine' }), other);
-  assert.equal(receipt.stored, true);
-  assert.equal(receipt.flags.includes(OFFICE_FLAGS.withoutSignIn), false, 'so the app does not say the office kept the mark');
+  const started = punch({ id: 'mark-0', at: new Date(Date.now() - 3_600_000).toISOString() });
+  assert.equal((await gateway.sendPunch(started, other)).stored, true);
+  const out = punch({ id: 'mark-1', action: 'out', reason: 'shift_end', at: new Date(Date.now() - 60_000).toISOString(), inId: 'mark-0', unsigned: 'visit-1', claim: 'not_mine' });
+  const receipt = await gateway.sendPunch(out, other);
+  assert.deepEqual([receipt.stored, receipt.officeLook, receipt.flags.includes(OFFICE_FLAGS.withoutSignIn), receipt.flags.includes('not_mine')], [true, true, true, true]);
   const status = await gateway.clockStatus(other);
-  assert.deepEqual([status.known, status.holdsNotMine], [true, false], 'so the app holds a "not mine" punch on the phone');
+  assert.deepEqual([status.status, status.inId], ['in', 'mark-0'], 'the worker is still clocked in');
+  const mine = await gateway.sendPunch(punch({ id: 'mark-2', action: 'out', reason: 'shift_end', at: new Date(Date.now() - 30_000).toISOString(), inId: 'mark-0', unsigned: 'visit-2', claim: 'mine' }), other);
+  assert.deepEqual([mine.stored, mine.officeLook, mine.flags.includes(OFFICE_FLAGS.withoutSignIn)], [true, false, true], 'one the worker owns counts');
 });
 
 test('a worker who is not a reviewer cannot sign a log', async () => {
   await assert.rejects(gateway.signLog('log_any', worker), problem('refused', 403));
 });
 
+// What the gateway does not do yet. Each of these is expected to fail the day it does, and the app's screens then fill in by themselves.
 test('NOT YET: a reviewer\'s signature changes nothing at the gateway, and the app does not call the log signed', async () => {
   assert.equal(await gateway.signLog('log_any', reviewer.token), false);
 });

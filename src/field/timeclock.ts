@@ -31,8 +31,12 @@ export class ClockRuleError extends Error {
   }
 }
 
-/** A punch held on the phone is not at the office and counts for nothing there, so it counts for nothing here. */
-const counted = (punches: Punch[]): Punch[] => (punches.some((punch) => punch.state === 'held') ? punches.filter((punch) => punch.state !== 'held') : punches);
+/**
+ * Without the punches the office starts and ends no shift with: see
+ * `heldForOwner`. One of them that is still held on the phone is not at the
+ * office at all.
+ */
+const counted = (punches: Punch[]): Punch[] => (punches.some(heldForOwner) ? punches.filter((punch) => !heldForOwner(punch)) : punches);
 
 /** A punch that does not build on the ones before it here: a new shift, or one pressed after the office said what it has. */
 const startsClean = (punch: Punch) => punch.reason === 'shift_start' || punch.fromOffice === true;
@@ -78,6 +82,13 @@ function stateElsewhere(punches: Punch[], office?: ClockStatus | null): ClockSta
   };
 }
 
+/**
+ * A punch the office holds at zero hours until a person settles it: one the
+ * worker said was not theirs, or one that went before the worker was asked.
+ * The office starts and ends no shift with it, so neither does the phone.
+ */
+export const heldForOwner = (punch: Punch): boolean => punch.claim === 'not_mine' || punch.claimSent === 'not_asked';
+
 function stateHere(punches: Punch[]): ClockState {
   const shift = punches.slice(Math.max(0, lastIndex(punches, (punch) => punch.reason === 'shift_start')));
   const check = shift.some((punch) => punch.state === 'refused');
@@ -101,7 +112,7 @@ export function breakNeedsAnswer(state: ClockState, now: Date): boolean {
 
 /** A person has to look at this punch before anyone is paid from it. */
 export const needsLook = (punch: Punch): boolean => (
-  Boolean(punch.look) || punch.state === 'refused' || punch.officeLook === true || punch.claim === 'not_mine'
+  Boolean(punch.look) || punch.state === 'refused' || punch.officeLook === true || heldForOwner(punch)
 );
 
 /** A punch the office does not have and will not get soon: refused, or sent to a route it lacks. */

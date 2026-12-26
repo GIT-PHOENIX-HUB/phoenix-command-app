@@ -3,6 +3,7 @@
  * could have opened the app, so only what was added since then is shown. A
  * visit is one press of "Keep working as", and it ends when the app is closed.
  */
+import { OFFICE_FLAGS } from '../api/contracts.ts';
 import { clockState } from './timeclock.ts';
 import type { ClockStatus } from '../api/contracts.ts';
 import type { ClockState } from './timeclock.ts';
@@ -44,10 +45,20 @@ export const claimHolds = (punches: Punch[], signedInAt: number, now: number): b
 );
 
 /**
+ * True when the office has shown this phone that it keeps the mark of a punch
+ * added without a sign-in: its own record of the worker's punches has a place
+ * for the mark (`readBack`, see `readKeepsMark`), or an answer that stored a
+ * punch from this phone named the mark.
+ */
+export const officeKeepsMark = (punches: Punch[], readBack: boolean | null): boolean => (
+  readBack === true || punches.some((punch) => punch.state === 'stored' && punch.officeFlags?.includes(OFFICE_FLAGS.withoutSignIn) === true)
+);
+
+/**
  * The worker's answer about the punches. One the worker says is not theirs is
- * sent only to an office that keeps that mark and holds the punch. Until the
- * office says it does, the punch is held on the phone: kept, shown, and never
- * sent as plain hours.
+ * sent only to an office that keeps that mark, which then holds the punch at
+ * zero hours. Until the office has shown that it does, the punch is held on
+ * the phone: kept, shown, and never sent as plain hours.
  */
 export const answerPunches = (punches: Punch[], claim: Claim, officeHolds: boolean): Punch[] => (
   answerClaim(punches, claim).map((punch, index) => (
@@ -57,7 +68,7 @@ export const answerPunches = (punches: Punch[], claim: Claim, officeHolds: boole
 
 export const heldPunches = (punches: Punch[]): Punch[] => punches.filter((punch) => punch.state === 'held');
 
-/** For the day the office says it keeps the mark: the held punches go, as they were pressed, with the worker's answer. */
+/** For the moment the office has shown that it keeps the mark: the held punches go, as they were pressed, with the worker's answer. */
 export const releaseHeld = (punches: Punch[]): Punch[] => punches.map((punch) => (
   punch.state === 'held' ? { ...punch, state: 'waiting' as const, problem: null } : punch
 ));

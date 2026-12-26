@@ -8,6 +8,7 @@ import {
   readLogReceipt,
   readPhotoReceipt,
   readClockStatus,
+  readKeepsMark,
   readPunchReceipt,
   readTree,
 } from './contracts.ts';
@@ -74,6 +75,8 @@ export interface GatewayClient {
 
   /** Whether the office has this worker clocked in. Only the gateway's field-records work answers it. */
   clockStatus(token: string): Promise<ClockStatus>;
+  /** Whether the office keeps the mark of a punch added without a sign-in. Null when its answer cannot tell. See `readKeepsMark`. */
+  keepsSignInMark(token: string): Promise<boolean | null>;
 
   // The rest ask for routes the gateway does not have yet. See proposed.ts and proposed-requests.ts.
   me(token: string): Promise<ReadResult<{ name: string; role: Role }>>;
@@ -199,6 +202,9 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
     },
     async clockStatus(token) {
       return readClockStatus(await request('/v1/timeclock/status', { token }));
+    },
+    async keepsSignInMark(token) {
+      return readKeepsMark(await request('/v1/timeclock/punches', { token }));
     },
     async me(token) {
       return readMe(await request(REQUEST_ROUTES.me, { token }));

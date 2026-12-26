@@ -30,7 +30,7 @@ export const ClockFace: React.FC<{ state: ClockState }> = ({ state }) => {
 };
 
 const LOOK_TEXT = (punch: Punch): TextKey => (
-  punch.state === 'held' ? 'look.held' : punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : punch.claim === 'not_mine' ? 'look.notMine' : 'look.office'
+  punch.state === 'held' ? 'look.held' : punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : punch.claim === 'not_mine' ? 'look.notMine' : punch.claimSent === 'not_asked' ? 'look.notAsked' : 'look.office'
 );
 
 /** What a punch carries besides its time, and whether the office said it kept that. */

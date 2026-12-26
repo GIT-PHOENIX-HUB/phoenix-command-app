@@ -8,8 +8,8 @@ Branch `claude/command-app-one`. Eight findings of the independent review of thi
 
 | Check | Command | Result |
 |---|---|---|
-| Types, lint, tests | `npm run check` | clean, 260 tests passed |
-| Real requests, against the gateway's field-records pull request (#163) at `5587d1e`, on this machine | `npm run test:live` | 22 passed, 3 of them named "NOT YET" for what the gateway does not do |
+| Types, lint, tests | `npm run check` | clean, 262 tests passed |
+| Real requests, against the gateway's field-records pull request (#163) at `6854fe5`, on this machine | `npm run test:live` | 23 passed, 2 of them named "NOT YET" for what the gateway does not do |
 | Every screen in a browser | `npm run test:screens` | 20 walks of 17 screens, then the eight fixes at 390 px with touch, in English and in Spanish |
 | The full browser walk, against the same gateway code | `tests/browser/walk.js` | 6 views, 32 screens each |
 | Production build and its checks | `npm run build`, `npm run verify:production`, with made-up settings | passed |
@@ -22,10 +22,10 @@ The gateway code ran with its own stand-ins for the model and Service Fusion, a 
 | Finding | Fixed how | Proved by |
 |---|---|---|
 | 1. Sign-in | Sign-in always asks for the password. A signed-in worker's token is renewed without a window. | `tests/signin.test.js` (6 tests); `tests/browser/review.js` part 1 |
-| 2. "No, not me" was sent as plain hours | The punch is held on the phone, shown with the words to tell the office, and counts for nothing, until the office says it keeps the mark and holds the punch. `docs/CONNECTED.md` gives the gateway the field, the values and the hold. | `tests/held.test.js` (9 tests); `review.js` part 2; `gateway.live.js` "NOT YET: the mark" |
+| 2. "No, not me" was sent as plain hours | The punch is sent only to an office that has shown it keeps the mark, which then holds it at zero hours. Until then it is held on the phone, shown with the words to tell the office, and counts for nothing. `docs/CONNECTED.md` has the field, the values and the hold, in the gateway's own names. | `tests/held.test.js` (10 tests); `review.js` part 2; `gateway.live.js`, the two tests of the mark |
 | 3. A double tap clocked out | Two taps with a pause of 0.6 seconds, on Today and on Clock. A tap inside the pause does nothing, the armed button goes back after 4 seconds, a held key does not count, and a screen reader hears the armed words. | `tests/confirm.test.js` (5 tests); `review.js` part 3; `walk.js` |
 | 4. A punch on a full phone was never sent | It goes straight to the office under its own id with the time it was pressed. Each line says how far it got. The phone keeps it after all once there is room. | `tests/unkept.test.js` (6 tests); `review.js` part 4; `walk.js`, the full phone |
-| 5. Lines that were no longer true | The phone reads the office's `no_place`. The live tests, `docs/CONNECTED.md`, the readme and the stand-in follow the gateway's pull request as it is now. | `tests/review-fixes.test.js` "review 1"; `gateway.live.js`, 22 passed; `review.js` part 5 |
+| 5. Lines that were no longer true | The phone reads the office's `no_place`. The live tests, `docs/CONNECTED.md`, the readme and the stand-in follow the gateway's pull request as it is now. | `tests/review-fixes.test.js` "review 1"; `gateway.live.js`, 23 passed; `review.js` part 5 |
 | 6. A punch waited up to 20 seconds for a location | One read of at most 2 seconds, taken at once from a recent reading, and ended when the app leaves the screen. The punch request goes on when the app is closed while it is in the air. | `tests/place.test.js` (7 tests); `review.js` part 6 |
 | 7. A request could be filled in before the app said it cannot go | The app asks the office when it opens. Today's tiles and the top of the form say "Not connected yet" first. | `tests/requests.test.js`, the route; `review.js` part 7 |
 | 8. Photos at full size, never removed | A photo is made 2000 pixels on its long side when added. Its copy on the phone is removed only after the office said it stored it. | `tests/photo-space.test.js` (7 tests); `review.js` part 8 |
@@ -44,16 +44,16 @@ Branch `claude/command-app-one`, started from the head of `claude/command-app-bu
 
 | Check | Command | Result |
 |---|---|---|
-| Types, lint, tests | `npm run check` | clean, 220 tests passed |
+| Types, lint, tests | `npm run check` | clean, 221 tests passed |
 | Production build and its checks | `npm run build`, `npm run verify:production`, with made-up settings | passed |
 | The build refuses to run without the Azure settings | `npm run build` with one unset | refused, as it should |
 | Every screen in a browser | `npm run test:screens` | 20 walks of 17 screens |
-| Real requests, against the gateway's field-records code on this machine | `npm run test:live` | 21 passed, 4 of them named "NOT YET" for what the gateway does not do |
+| Real requests, against the gateway's field-records code on this machine | `npm run test:live` | 21 passed, 2 of them named "NOT YET" for what the gateway does not do |
 | The full browser walk, against the same gateway code | `tests/browser/walk.js` | 6 views, 32 screens each |
 
 The screen walks run at 390, 360 and 320 px wide and at desktop size, in English and Spanish, light and dark, twice each: with the stand-in answering the way the gateway's main code does today (nothing stored, a job switch and every new route missing), and with everything connected. They fail on a page wider than the screen, a touch target under 44 px, an error in the page, a request that leaves the machine, or data shown where the screen should say "not connected".
 
-The gateway code was a copy of `night/field-records` at `0603252`, run with its own stand-ins for the model and Service Fusion, a made-up tenant and made-up workers. It is not the office's running system.
+The gateway code was a copy of its field-records work at `6854fe5` (branch `claude/field-records-ready`, a draft pull request), run with its own stand-ins for the model and Service Fusion, a made-up tenant and made-up workers. It is not the office's running system.
 
 **Not checked at all:** a real Microsoft sign-in, a real phone, a real microphone or camera, gloves, sunlight, a weak signal in a real building, live dictation, reading aloud on a real phone, the Teams and OneNote links. The voice note was recorded in the test browser with a made-up microphone.
 
@@ -61,8 +61,8 @@ The gateway code was a copy of `night/field-records` at `0603252`, run with its 
 
 | Finding | Fixed how | Proved by |
 |---|---|---|
-| 1. No location, no hours | A punch waits at most 20 seconds for a location, then goes marked "no location". It never holds another punch. | `tests/review-fixes.test.js` "review 1" (4 tests); `screens.js`, the phone with location refused; `gateway.live.js` "NOT YET: a punch without a location" |
-| 2. More said to be connected than is | `docs/CONNECTED.md`, the corrected table below, the heading of `src/api/contracts.ts`, and "What is connected" in the app, which reads only the office's own answers | `tests/connected.test.js` "review 2" (3 tests); `screens.js`, the walk against the gateway as it is today; `gateway.live.js` "NOT YET" (4 tests) |
+| 1. No location, no hours | A punch waits at most 20 seconds for a location, then goes marked "no location". It never holds another punch. | `tests/review-fixes.test.js` "review 1" (4 tests); `screens.js`, the phone with location refused; `gateway.live.js`, the punch without a location, kept and named `no_place` |
+| 2. More said to be connected than is | `docs/CONNECTED.md`, the corrected table below, the heading of `src/api/contracts.ts`, and "What is connected" in the app, which reads only the office's own answers | `tests/connected.test.js` "review 2" (3 tests); `screens.js`, the walk against the gateway as it is today; `gateway.live.js` "NOT YET" (2 tests) |
 | 3. One job switch stops the day | A refused record or a missing route is passed over. Hours go first; photos and voice notes run beside them. A clock-out after a switch the office did not take ends the clock-in the office has. | `tests/review-fixes.test.js` "review 3" (6 tests); `screens.js` "today-switch-has-no-route"; `walk.js`, the refused clock-in with the break behind it |
 | 4. Somebody else punched as the worker | The mark goes with the punch, and the worker is asked "Was this you?" at the next sign-in | `tests/review-fixes.test.js` "review 4" (4 tests); `screens.js` "was-this-you"; `walk.js`, the punch added without a signal |
 | 5. Anyone can sign as the lead | The log has one signature, the worker's. The lead signs from their own phone with their own sign-in. | `tests/review-fixes.test.js` "review 5" (2 tests); `screens.js` "log-alone" and "sign-logs"; `tests/requests.test.js`, the signature |

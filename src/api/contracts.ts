@@ -16,9 +16,10 @@ export const MAX_CHAT_MESSAGES = 200;
 
 /**
  * On a punch added without a sign-in: what the worker said about it after
- * signing in. The gateway does not keep this yet; docs/CONNECTED.md says what
- * it needs to do. Until it says it holds a `not_mine` punch, the phone does
- * not send one. See field/unsigned.ts.
+ * signing in. The gateway's field-records work keeps it, names
+ * `without_sign_in` in the answer's `flags`, and holds `not_mine` and
+ * `not_asked` at zero hours. The phone sends a `not_mine` punch only to an
+ * office that has shown it keeps the mark. See field/unsigned.ts.
  */
 export type WithoutSignIn = 'mine' | 'not_mine' | 'not_asked';
 
@@ -191,8 +192,6 @@ export interface ClockStatus {
   todayHours: number | null;
   weekHours: number | null;
   onHold: number;
-  /** The office says it keeps the mark on a punch the worker says is not theirs, and holds that punch. */
-  holdsNotMine: boolean;
 }
 
 export function readClockStatus(payload: unknown): ClockStatus {
@@ -208,8 +207,20 @@ export function readClockStatus(payload: unknown): ClockStatus {
     todayHours: hours(body.today_hours),
     weekHours: hours(body.week_hours),
     onHold: typeof body.on_hold === 'number' ? body.on_hold : 0,
-    holdsNotMine: isLive(body) && body.keeps_without_sign_in === true,
   };
+}
+
+/**
+ * Whether the office keeps the mark of a punch added without a sign-in, read
+ * from its own record of the worker's punches (`GET /v1/timeclock/punches`):
+ * an office that keeps the mark has a place for it, `sent.without_sign_in`, on
+ * every punch. Null when the answer is not live or holds no punch to tell from.
+ */
+export function readKeepsMark(payload: unknown): boolean | null {
+  const body = (payload ?? {}) as Stamped;
+  const rows = Array.isArray(body.punches) ? (body.punches as { sent?: unknown }[]) : [];
+  if (!isLive(body) || rows.length === 0) return null;
+  return rows.every((row) => typeof row?.sent === 'object' && row.sent !== null && OFFICE_FLAGS.withoutSignIn in row.sent);
 }
 
 interface Stamped {

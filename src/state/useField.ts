@@ -21,7 +21,7 @@ import { sendUnkept } from '../field/unkept.ts';
 import { ClockRuleError, THAWED, freezePunch, markAhead, punchFor } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { Claim, JobRef, LogForm, LogRecord, PhotoSend, Punch, Sendable } from '../field/types.ts';
-import { CLAIM_WAIT_MS, answerClaim, answerPunches, heldPunches, releaseHeld, shownLogs, shownPunches, shownState, toConfirm } from '../field/unsigned.ts';
+import { CLAIM_WAIT_MS, answerClaim, answerPunches, heldPunches, officeKeepsMark, releaseHeld, shownLogs, shownPunches, shownState, toConfirm } from '../field/unsigned.ts';
 import type { ClockStatus, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
 import { leftScreen } from './browser.ts';
@@ -174,6 +174,23 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
 
   const sendRef = useRef<() => Promise<void>>(async () => undefined);
 
+  /**
+   * Whether the office has shown that it keeps the mark of a punch added without a sign-in. Asked only while it
+   * matters: a punch is held, or one waits for the worker's answer.
+   */
+  const marksKept = useRef<boolean | null>(null);
+  const learnMark = useCallback(async (): Promise<boolean> => {
+    const punches = [...punchList.read(), ...unkeptNow.current];
+    if (officeKeepsMark(punches, marksKept.current)) return true;
+    if (!signedIn || !punches.some((punch) => punch.state === 'held' || (punch.unsigned && !punch.claim))) return false;
+    try {
+      marksKept.current = await gateway.keepsSignInMark(await tokenRef.current({ ask: false, owner: id }));
+    } catch {
+      // No such route, or no signal: nothing is known, and a "not mine" punch stays on the phone.
+    }
+    return officeKeepsMark(punches, marksKept.current);
+  }, [punchList, signedIn, id]);
+
   /** What the office says about this worker: the clock, and its answers to requests. Each is kept only from a live answer. */
   const readOffice = useCallback(async () => {
     if (!signedIn) return;
@@ -181,12 +198,12 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     try {
       const status = await gateway.clockStatus(await getToken());
       if (status.known) setOffice(status);
-      if (status.known && status.holdsNotMine && heldPunches(punchList.read()).length > 0) {
-        await punchList.update(releaseHeld);
-        void sendRef.current();
-      }
     } catch {
       // No such route yet, or no signal: the phone goes by its own punches, as the screen says.
+    }
+    if (await learnMark() && heldPunches(punchList.read()).length > 0) {
+      await punchList.update(releaseHeld).catch(() => undefined); // A full phone says so at the next punch.
+      void sendRef.current();
     }
     if (!requestList.read().some((request) => request.state === 'stored' && request.answer?.progress !== 'done')) return;
     try {
@@ -197,7 +214,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     } catch {
       // The same.
     }
-  }, [signedIn, id, requestList, punchList]);
+  }, [signedIn, id, requestList, punchList, learnMark]);
 
   /** Punches the phone had no room for: kept after all if there is room by now, otherwise sent straight to the office. */
   const unkeptBusy = useRef(false);
@@ -361,7 +378,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
 
   const claim = useCallback(async (answer: Claim) => {
     try {
-      const officeHolds = officeNow.current?.holdsNotMine === true;
+      const officeHolds = answer === 'not_mine' && await learnMark();
       holdUnkept(answerPunches(unkeptNow.current, answer, officeHolds));
       await punchList.update((all) => answerPunches(all, answer, officeHolds));
       await logList.update((all) => answerClaim(all, answer));
@@ -372,7 +389,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     }
     reload();
     await send();
-  }, [punchList, logList, reload, send, holdUnkept]);
+  }, [punchList, logList, reload, send, holdUnkept, learnMark]);
 
   const sendAgain = useCallback(async (id: string) => {
     const reset = <T extends Sendable>(all: T[]) => all.map((record) => (
