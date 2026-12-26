@@ -265,8 +265,15 @@ export class Runtime {
           return;
         }
         this.set({ sync: 'sending' });
+        const owner = this.state.me?.id;
         const r = await this.outbox.flush();
         if (r.sent > 0) this.refreshRemote();
+        if (this.state.me?.id !== owner) {
+          // Someone else signed in while this run was going. Its result says nothing about
+          // their sign-in: leave it alone and start a run for them.
+          if (!this.state.me) return;
+          continue;
+        }
         if (r.stopped === 'auth') {
           this.authExpired();
           this.set({ sync: 'idle' });

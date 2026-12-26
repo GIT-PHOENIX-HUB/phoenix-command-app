@@ -115,21 +115,29 @@ export function useDraft<D>(name: string, initial: () => D): [D, (patch: Partial
   const { me } = useApp();
   const key = `${me?.id ?? 'anon'}:${name}`;
   const [draft, setDraft] = useState<D>(initial);
-  const [loaded, setLoaded] = useState(false);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const latest = useRef(draft);
+  // A draft belongs to one person. Until this person's own draft has been read, nothing is
+  // "loaded", and a draft read for someone else is never shown.
+  const loaded = loadedKey === key;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const blank = useMemo(() => initial(), [key]);
 
   useEffect(() => {
     let on = true;
+    if (loadedKey !== null && loadedKey !== key) {
+      latest.current = blank; // edits made before the read finishes start from an empty draft
+      setDraft(blank);
+    }
     runtime.store
       .get<D>('drafts', key)
       .then((saved) => {
-        if (on && saved) {
-          latest.current = { ...initial(), ...saved };
-          setDraft(latest.current);
-        }
+        if (!on) return;
+        latest.current = saved ? { ...initial(), ...saved } : initial();
+        setDraft(latest.current);
       })
       .catch(() => undefined)
-      .finally(() => on && setLoaded(true));
+      .finally(() => on && setLoadedKey(key));
     return () => {
       on = false;
     };
@@ -153,7 +161,7 @@ export function useDraft<D>(name: string, initial: () => D): [D, (patch: Partial
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  return [draft, update, clear, loaded];
+  return [loaded || loadedKey === null ? draft : blank, update, clear, loaded];
 }
 
 // ---- read aloud ---------------------------------------------------------------
