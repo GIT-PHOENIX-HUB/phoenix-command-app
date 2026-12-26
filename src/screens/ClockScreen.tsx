@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Coffee, LogIn, LogOut, MapPinOff, Repeat } from 'lucide-react';
 import type { Problem } from '../api/errors.ts';
+import ConfirmButton from '../components/ConfirmButton';
 import JobPicker from '../components/JobPicker';
 import { Button, Card, CopyButton, HandIn, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob, jobName } from '../field/job.ts';
@@ -149,9 +150,9 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
               <Button big onClick={() => setMoving(true)}>
                 <Repeat size={22} aria-hidden="true" /> {t('clock.switch')}
               </Button>
-              <Button look="primary" big onClick={() => void press('stop')}>
+              <ConfirmButton look="primary" again={t('home.tapAgainOut')} onConfirm={() => void press('stop')}>
                 <LogOut size={22} aria-hidden="true" /> {t('clock.stop')}
-              </Button>
+              </ConfirmButton>
             </>
           )}
 
@@ -178,9 +179,9 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
               <Button big onClick={() => setMoving(true)}>
                 <Repeat size={22} aria-hidden="true" /> {t('clock.resumeOther')}
               </Button>
-              <Button big onClick={() => void press('stop')}>
+              <ConfirmButton again={t('home.tapAgainOut')} onConfirm={() => void press('stop')}>
                 <LogOut size={22} aria-hidden="true" /> {t('clock.doneForDay')}
-              </Button>
+              </ConfirmButton>
             </>
           )}
           <p className="help">{t('clock.privacy')}</p>
