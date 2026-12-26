@@ -5,6 +5,7 @@ import { clockWatch } from '../field/clockwatch.ts';
 import { clockwork } from '../field/clockwork.ts';
 import type { Notice } from '../field/clockwork.ts';
 import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
+import { keptList } from '../field/late.ts';
 import type { LatePunch } from '../field/late.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
 import { logRecordFrom } from '../field/log.ts';
@@ -124,6 +125,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const asking = useRef(false);
   const clock = useMemo(() => clockwork({
     list: punchList,
+    officeList: keptList(localStorage, `phoenix-office-punches:${id}`),
     gateway,
     getToken: ({ ask }) => tokenRef.current({ ask, owner: id }),
     lock: deviceLock,

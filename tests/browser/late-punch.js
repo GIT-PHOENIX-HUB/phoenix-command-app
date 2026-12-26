@@ -2,15 +2,17 @@
 // phone size with touch, in English and Spanish, against a real local gateway.
 // Needs: npm run build:test, tests/browser/serve.js and tests/live/serve_gateway.py running.
 // PLAYWRIGHT=<folder of an installed playwright package> APP=http://127.0.0.1:9352
-// GATEWAY=http://127.0.0.1:9351 DATA=<the gateway's data folder> SHOTS=<folder> node tests/browser/late-punch.js
+// GATEWAY=http://127.0.0.1:9351 DATA=<a new gateway data folder> SHOTS=<folder> node tests/browser/late-punch.js
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { createGatewayClient } from '../../src/api/client.ts';
+import { dayStart } from '../../src/field/worktime.ts';
 import { translate } from '../../src/i18n/text.ts';
 import { JOB_A, punch } from '../helpers.js';
+import { tapTwice } from './review.js';
 
 const { PLAYWRIGHT, APP, GATEWAY, DATA, SHOTS } = process.env;
 const { chromium } = (await import(pathToFileURL(join(PLAYWRIGHT, 'index.js')).href)).default;
@@ -89,14 +91,33 @@ async function walk(browser, lang, workersFrom) {
     assert.ok(others.filter(({ primary }) => primary).every(({ y }) => y < missed.y), 'below the main button');
   };
 
-  /** "Where I stand" must not call every punch clean. */
-  const notClean = async ({ page, go }) => {
+  /** Opens "Where I stand": does it call every punch clean? */
+  const callsClean = async ({ page, go }) => {
     await go('nav.more');
     await go('me.title');
     await page.getByRole('heading', { name: t('me.title'), exact: true }).waitFor();
     await page.locator('.message-good .said').first().waitFor();
-    assert.equal(await page.getByText(t('me.goodCleanClock'), { exact: true }).count(), 0);
+    return (await page.getByText(t('me.goodCleanClock'), { exact: true }).count()) > 0;
   };
+  const clockIn = async ({ page, go }) => {
+    await page.getByLabel(t('job.type')).fill(JOB_A.id);
+    await go('clock.start');
+    await page.locator('.face-in').waitFor();
+  };
+  /** The two lines on the first punch of a list: why it is doubted, and that it was late. */
+  const doubted = async (page, list, look = 'look.clock') => {
+    await onPunch(page).first().waitFor();
+    const said = await page.locator(`${list} > li`, { has: page.locator('.late-line') }).first().locator('.look-line, .late-line').allInnerTexts();
+    assert.deepEqual(said.map((line) => line.trim()), [t(look), t('late.badge')]);
+    assert.equal(await page.locator('.late-note').count(), 0, 'no calm words about it');
+  };
+  const notCalmToday = async ({ page, go }) => {
+    await go('nav.home');
+    await page.locator('.timecard').waitFor();
+    assert.equal(await page.locator('.late-note').count(), 0, 'no calm words on Today');
+  };
+  /** No second press within three seconds of the last. */
+  const pause = (page) => page.waitForTimeout(3_200);
 
   // The phone's clock is slow and there is no signal. The app is closed, the clock is set right, and the app is opened.
   const first = await phone(workers[workersFrom], LATE_MS);
@@ -118,7 +139,7 @@ async function walk(browser, lang, workersFrom) {
   await first.page.locator('.timecard .late-note').waitFor();
   await plain(first.page, '.timecard');
   await shot(first.page, 'this-phone-today');
-  await notClean(first);
+  assert.equal(await callsClean(first), false, 'a late punch is not clean');
   await shot(first.page, 'where-i-stand');
 
   // Closed and opened with no signal: the phone still knows.
@@ -180,13 +201,128 @@ async function walk(browser, lang, workersFrom) {
   await fifth.page.locator('.timecard').waitFor();
   assert.equal(await fifth.page.locator('.late-note').count(), 0);
   await fifth.close();
+
+  // "Where I stand" with a punch on its way: all is well only while the office has every one.
+  const sixth = await phone(workers[workersFrom + 3]);
+  await sixth.open();
+  await clockIn(sixth);
+  await sixth.page.locator('.rows .badge-stored').waitFor();
+  assert.equal(await callsClean(sixth), true, 'the words are there when they are true');
+  await shot(sixth.page, 'where-i-stand-clean');
+
+  await sixth.context.route(`${GATEWAY}/**`, (route) => route.abort());
+  await sixth.go('nav.clock');
+  await pause(sixth.page);
+  await sixth.go('clock.takeBreak');
+  await sixth.page.locator('.face-break').waitFor();
+  assert.equal(await callsClean(sixth), false, 'not sent');
+  await shot(sixth.page, 'where-i-stand-not-sent');
+
+  // Four punches, of which the office takes some and fails on the rest.
+  for (const press of ['clock.resume', 'clock.takeBreak', 'clock.resume']) {
+    await sixth.go('nav.clock');
+    await pause(sixth.page);
+    await sixth.go(press);
+  }
+  await sixth.page.locator('.face-in').waitFor();
+  let taken = 0;
+  await sixth.context.unroute(`${GATEWAY}/**`);
+  await sixth.context.route(`${GATEWAY}/v1/timeclock`, (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    taken += 1;
+    return taken === 1 ? route.continue() : route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': APP }, body: '{}' });
+  });
+  await sixth.open();
+  await sixth.page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 2);
+  assert.equal(await callsClean(sixth), false, 'only partly taken');
+  await shot(sixth.page, 'where-i-stand-partly-taken');
+  await sixth.context.unroute(`${GATEWAY}/v1/timeclock`);
+  await sixth.open();
+  await sixth.page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 5);
+  assert.equal(await callsClean(sixth), true, 'true again');
+
+  // The office stores the punch, and its answer is lost.
+  let lost = 0;
+  await sixth.context.route(`${GATEWAY}/v1/timeclock`, async (route) => {
+    if (route.request().method() === 'POST') { await route.fetch(); lost += 1; }
+    await route.abort();
+  });
+  await sixth.go('nav.clock');
+  await pause(sixth.page);
+  await sixth.go('clock.takeBreak');
+  await sixth.page.locator('.face-break').waitFor();
+  while (lost === 0) await sixth.page.waitForTimeout(100);
+  assert.equal(await callsClean(sixth), false, 'the answer was lost');
+  await shot(sixth.page, 'where-i-stand-answer-lost');
+  await sixth.close();
+
+  // A shift of last night, pressed at 23:40 with no signal and sent today: Today shows it, here and on another phone.
+  const night = await phone(workers[workersFrom + 4], Date.now() - (dayStart(new Date()).getTime() - 20 * 60_000));
+  await night.context.route(`${GATEWAY}/**`, (route) => route.abort());
+  await night.open();
+  await clockIn(night);
+  await pause(night.page);
+  await tapTwice(night.page, t('clock.stop'), t('home.tapAgainOut'));
+  await night.page.locator('.face-out').waitFor();
+  await night.page.evaluate(() => localStorage.setItem('test-clock-right', 'yes'));
+  await night.context.unroute(`${GATEWAY}/**`);
+  await night.open();
+  await night.go('nav.home');
+  const lastNight = async (page) => {
+    await page.locator('.timecard .late-note').getByText(t('late.help'), { exact: true }).waitFor();
+    assert.match(await page.locator('.timecard .late-note').innerText(), /11:4\d|23:4\d/);
+  };
+  await lastNight(night.page);
+  await shot(night.page, 'last-night-today');
+  const nightOther = await phone(workers[workersFrom + 4]);
+  await nightOther.open();
+  await nightOther.go('nav.home');
+  await lastNight(nightOther.page);
+  await nightOther.close();
+
+  await night.close();
+
+  // Only the office's list says that the clock was wrong. The phone shows why, and still does when it is opened with no signal.
+  const told = await phone(workers[workersFrom + 6], LATE_MS);
+  await told.context.route(`${GATEWAY}/**`, (route) => route.abort());
+  await told.open();
+  await clockIn(told);
+  await told.page.evaluate(() => localStorage.setItem('test-clock-right', 'yes'));
+  await told.context.unroute(`${GATEWAY}/**`);
+  await told.open();
+  await seen(told.page);
+  const { id, at, job } = await told.page.evaluate(() => (
+    JSON.parse(localStorage.getItem(Object.keys(localStorage).find((key) => key.startsWith('phoenix-punches:'))))[0]
+  ));
+  await office.sendPunch(punch({ id: `${id}-clock`, action: 'out', reason: 'note_clock', look: 'clock', at, job, place: null }), workers[workersFrom + 6].token);
+  await told.open();
+  await told.page.locator('.rows .look-line').first().waitFor();
+  await doubted(told.page, '.rows');
+  await told.context.route(`${GATEWAY}/**`, (route) => route.abort());
+  await told.open();
+  await doubted(told.page, '.rows');
+  await shot(told.page, 'told-by-office-no-signal');
+  await notCalmToday(told);
+  await told.close();
+
+  // A clock that is ahead: the same red words on both phones.
+  const ahead = await phone(workers[workersFrom + 5], -LATE_MS);
+  await ahead.open();
+  await clockIn(ahead);
+  await doubted(ahead.page, '.rows');
+  await ahead.close();
+  const aheadOther = await phone(workers[workersFrom + 5]);
+  await aheadOther.open();
+  await doubted(aheadOther.page, '.late-elsewhere');
+  await shot(aheadOther.page, 'clock-ahead-other-phone');
+  await notCalmToday(aheadOther);
+  await aheadOther.close();
   console.log(`ok: a punch that was sent late, and the button for a missing one, ${lang}`);
 }
 
 const browser = await chromium.launch();
 try {
-  await walk(browser, 'en', 24);
-  await walk(browser, 'es', 27);
+  await Promise.all([walk(browser, 'en', 24), walk(browser, 'es', 31)]);
 } finally {
   await browser.close();
 }

@@ -10,7 +10,7 @@ import MissedPunch from '../components/MissedPunch';
 import OlderRecords from '../components/OlderRecords';
 import { Button, Card, HandInPunches, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
-import { lateOnDay } from '../field/late.ts';
+import { lateForToday } from '../field/late.ts';
 import { unreadAnswers } from '../field/requests.ts';
 import type { RequestRoute } from '../field/requests.ts';
 import { beganEarlier, breakNeedsAnswer, hoursBetween, looksBetween, looksForgotten, stretches } from '../field/timeclock.ts';
@@ -124,7 +124,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
           )}
         </div>
         <ClockNotes field={field} now={now} plain />
-        {signedIn && <LateNote late={lateOnDay(field.late, now)} />}
+        {signedIn && <LateNote late={lateForToday(field.late, now)} />}
 
         {state.status === 'out' && (likelyJob ? (
           <>

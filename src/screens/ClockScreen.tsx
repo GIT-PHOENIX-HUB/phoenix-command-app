@@ -49,6 +49,8 @@ const LOOK_TEXT = (punch: Punch): TextKey => (
   punch.state === 'held' ? 'look.held' : punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : punch.claim === 'not_mine' ? 'look.notMine' : punch.claimSent === 'not_asked' ? 'look.notAsked' : 'look.office'
 );
 
+const LATE_LOOK_TEXT = (look: Punch['look']): TextKey => (look === 'clock' ? 'look.clock' : look === 'missed' ? 'look.missed' : 'look.office');
+
 /** What a punch carries besides its time, and whether the office said it kept that. */
 const Marks: React.FC<{ punch: Punch; signedIn: boolean }> = ({ punch, signedIn }) => {
   const { t } = useLanguage();
@@ -273,7 +275,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                       <strong>{format.dayTime(punch.at)}</strong>
                       <StateBadge state="stored" />
                     </div>
-                    {punch.strong && <span className="look-line">{t(punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : 'look.office')}</span>}
+                    {punch.strong && <span className="look-line">{t(LATE_LOOK_TEXT(punch.look))}</span>}
                     <LateLine />
                     <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
                     <span className="help">{t('late.elsewhere')}</span>
@@ -290,7 +292,9 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                         <strong>{format.dayTime(punch.at)}</strong>
                         <StateBadge state={punch.state} />
                       </div>
-                      {needsLook(punch) && <span className="look-line">{t(LOOK_TEXT(punch))}</span>}
+                      {needsLook(punch)
+                        ? <span className="look-line">{t(LOOK_TEXT(punch))}</span>
+                        : late.filter(({ id, strong }) => id === punch.id && strong).map(({ id, look }) => <span key={id} className="look-line">{t(LATE_LOOK_TEXT(look))}</span>)}
                       {lateIds.has(punch.id) && <LateLine />}
                       <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
                       {punch.officeTime && (

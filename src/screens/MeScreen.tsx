@@ -97,8 +97,8 @@ const MeScreen: React.FC<MeScreenProps> = ({ person, field, goals, getToken }) =
   const today = dayKey(now);
   const [review, reloadReview] = useReading(async () => gateway.review(await getToken()), [person.id]);
   const found = useMemo(() => progress({
-    punches: field.punches, late: field.late, logs: field.logs, goals: goals.rows, answers: readAnswers(localStorage, person.id), now,
-  }), [field.punches, field.late, field.logs, goals.rows, person.id, now]);
+    punches: field.punches, late: field.late, onHold: field.office?.onHold, logs: field.logs, goals: goals.rows, answers: readAnswers(localStorage, person.id), now,
+  }), [field.punches, field.late, field.office, field.logs, goals.rows, person.id, now]);
   const said = feedback(found);
 
   return (

@@ -24,21 +24,22 @@ export interface Progress {
   logsStored: number;
   /** Stretches of time a person still has to look at. */
   looks: number;
-  /** Punches the office says were sent late, and punches it does not have yet. */
+  /** Punches the office says were sent late, punches it does not have yet, and punches it holds, from whichever phone. */
   unsure: number;
   goals: GoalCount;
   quiz: QuizScore;
 }
 
 export function progress(
-  { punches, late, logs, goals, answers, now, weeks = 4 }: {
-    punches: Punch[]; late: LatePunch[]; logs: LogRecord[]; goals: Goal[]; answers: QuizAnswer[]; now: Date; weeks?: number;
+  { punches, late, onHold = 0, logs, goals, answers, now, weeks = 4 }: {
+    punches: Punch[]; late: LatePunch[]; onHold?: number; logs: LogRecord[]; goals: Goal[]; answers: QuizAnswer[]; now: Date; weeks?: number;
   },
 ): Progress {
   const from = dayStart(weekStart(now), -7 * (weeks - 1));
   const end = dayStart(now, 1);
   const worked = stretches(punches, now);
-  const inside = ({ at }: { at: string }) => new Date(at) >= from && new Date(at) < end;
+  // One dated after today came from a wrong clock.
+  const inside = ({ at }: { at: string }) => new Date(at) >= from;
   const notThere = punches.filter((punch) => punch.state !== 'stored' && punch.state !== 'local');
   const fromKey = dayKey(from);
   const toKey = dayKey(now);
@@ -62,7 +63,7 @@ export function progress(
     logs: counted.length,
     logsStored: counted.filter((log) => log.state === 'stored').length,
     looks: looksBetween(worked, from, end),
-    unsure: late.filter(inside).length + notThere.filter(inside).length,
+    unsure: late.filter(inside).length + notThere.filter(inside).length + onHold,
     goals: goalCount(goals, fromKey, toKey),
     quiz: quizScore(answers, from),
   };

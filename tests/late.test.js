@@ -7,7 +7,7 @@ import { readPunchesAtOffice } from '../src/api/contracts.ts';
 import { GatewayProblem } from '../src/api/errors.ts';
 import { clockWatch } from '../src/field/clockwatch.ts';
 import { clockwork } from '../src/field/clockwork.ts';
-import { calmLate, lateOnDay } from '../src/field/late.ts';
+import { calmLate, keptList, lateForToday, lateOnDay } from '../src/field/late.ts';
 import { recordList } from '../src/field/store.ts';
 import { needsLook, weekDays } from '../src/field/timeclock.ts';
 import { feedback, progress } from '../src/me/progress.ts';
@@ -33,6 +33,7 @@ function app({ storage = memoryStorage(), office = { rows: [], status: 'out' }, 
   const work = clockwork({
     list: recordList(storage, 'phoenix-punches:worker', chainLock()),
     lock: chainLock(),
+    officeList: keptList(storage, 'phoenix-office-punches:worker'),
     gateway: {
       sendPunch: async (record) => {
         reach();
@@ -213,9 +214,6 @@ test('another phone gives no calm words about a punch from a wrong clock, and sa
 });
 
 test('an answer that leaves something out is not read as good news', () => {
-  const { flags, ...noFlags } = row();
-  assert.deepEqual(flags, ['sent_late']);
-  assert.deepEqual(readPunchesAtOffice(live({ punches: [noFlags] })), [], 'the phone keeps its own mark');
   const { counts, ...noCounts } = row();
   assert.equal(counts, true);
   assert.equal(readPunchesAtOffice(live({ punches: [noCounts] }))[0].strong, true);
@@ -234,4 +232,102 @@ test('"Every punch is clean" is not said while a punch was sent late or is not a
   assert.equal(clean(day(), late(START - 60 * 24 * HOUR)), true, 'one from before the weeks shown says nothing about them');
   for (const state of ['waiting', 'needs_place', 'received']) assert.equal(clean(day({ state })), false, state);
   assert.equal(clean([...day(), punch({ id: 'c', state: 'local', action: 'out', reason: 'shift_end', at: new Date(START + 8 * HOUR).toISOString() })]), true, 'a local note is never sent');
+});
+
+test('a punch dated after today came from a wrong clock, so it is not clean either', () => {
+  const now = new Date(START + 9 * HOUR);
+  const punches = [punch({ id: 'a', state: 'stored' }), punch({ id: 'b', action: 'out', reason: 'shift_end', at: new Date(START + 8 * HOUR).toISOString(), state: 'stored' })];
+  const ahead = punch({ id: 'c', at: new Date(START + 72 * HOUR).toISOString() });
+  assert.equal(progress({ punches: [...punches, ahead], late: [], logs: [], goals: [], answers: [], now }).unsure, 1);
+});
+
+test('"Every punch is clean" is not said while the office holds a punch, also one from another phone', () => {
+  const now = new Date(START + 9 * HOUR);
+  const punches = [punch({ id: 'a', state: 'stored' }), punch({ id: 'b', action: 'out', reason: 'shift_end', at: new Date(START + 8 * HOUR).toISOString(), state: 'stored' })];
+  const clean = (onHold) => feedback(progress({ punches, late: [], onHold, logs: [], goals: [], answers: [], now })).good.includes('cleanClock');
+  assert.deepEqual([clean(0), clean(1)], [true, false]);
+});
+
+const ownLate = (change = {}) => punch({ state: 'stored', officeFlags: ['sent_late'], officeLook: false, sentAt: new Date(START + HOUR).toISOString(), ...change });
+const phoneWith = (own, rows) => app({ office: { status: 'in', rows }, storage: memoryStorage({ 'phoenix-punches:worker': JSON.stringify(own) }) });
+
+test('a row with no flags leaves the phone its own mark, and gives no calm words', async () => {
+  const { flags, ...noFlags } = row();
+  assert.deepEqual(flags, ['sent_late']);
+  const settled = phoneWith([ownLate()], [noFlags]);
+  await settled.work.readOffice();
+  assert.deepEqual(settled.work.view().late.map(({ id, strong }) => [id, strong]), [['p-1', false]], 'counted and not on hold');
+  const held = phoneWith([ownLate()], [{ ...noFlags, on_hold: true, counts: false }]);
+  await held.work.readOffice();
+  assert.deepEqual(held.work.view().late.map(({ id, strong }) => [id, strong]), [['p-1', true]]);
+});
+
+test('calm words need "counts" true and "on hold" false, both said', () => {
+  const strong = (change) => readPunchesAtOffice(live({ punches: [{ ...row(), ...change }] }))[0].strong;
+  assert.equal(strong({}), false);
+  for (const change of [{ counts: undefined }, { counts: 'yes' }, { on_hold: undefined }, { on_hold: 'no' }]) assert.equal(strong(change), true, JSON.stringify(change));
+  assert.equal(strong({ sent: { ...row().sent, needs_look: 'something new' } }), true, 'a doubt this app has no word for');
+});
+
+test('one half of a job switch with no flags leaves it open whether the switch was late', () => {
+  const half = (reason, flags) => ({ ...row({ id: 's', reason, action: reason === 'switch_out' ? 'out' : 'in' }), flags });
+  const late = (one, other) => readPunchesAtOffice(live({ punches: [half('switch_out', one), half('switch_in', other)] }))[0].late;
+  assert.deepEqual([late([], []), late([], ['sent_late']), late(undefined, []), late([], undefined), late(undefined, ['sent_late'])], [false, true, null, null, true]);
+});
+
+test('a note with no flags still says that the clock was wrong', () => {
+  const { flags, ...note } = row({ id: 'p-1-clock', action: 'out', reason: null, on_hold: true, counts: false, sent: { needs_look: 'clock' } });
+  assert.ok(flags);
+  const found = readPunchesAtOffice(live({ punches: [row(), note] })).find(({ id }) => id === 'p-1');
+  assert.deepEqual([found.strong, found.look], [true, 'clock']);
+});
+
+test('the answer that stored a punch can say its time was ahead: no calm words, before any list was read', () => {
+  const { work } = phoneWith([ownLate({ officeFlags: ['time_ahead', 'sent_late'] })], []);
+  assert.deepEqual(work.view().late.map(({ strong, look }) => [strong, look]), [[true, 'clock']]);
+});
+
+test('opened again with no signal, a phone keeps the stronger mark only the office\'s list gave it', async () => {
+  const note = row({ id: 'p-1-clock', action: 'out', reason: null, on_hold: true, counts: false, sent: { needs_look: 'clock' } });
+  const { work, storage, office, world } = phoneWith([ownLate()], [row(), note, row({ id: 'p-2' })]);
+  await work.readOffice();
+  const seen = work.view().late;
+  assert.deepEqual(seen.map(({ id, strong, look }) => [id, strong, look]), [['p-1', true, 'clock'], ['p-2', false, null]]);
+  const again = app({ storage, office, world });
+  again.phone.online = false;
+  await again.work.readOffice();
+  assert.deepEqual(again.work.view().late, seen);
+  assert.deepEqual(app({ storage, office, world, visit: () => 'visit-1' }).work.view().late, [], 'somebody who is not signed in sees nothing of it');
+  // With a signal the office's newest word counts at once.
+  office.rows = [row({ flags: ['corrected'] })];
+  again.phone.online = true;
+  await again.work.readOffice();
+  assert.deepEqual(again.work.view().late, []);
+});
+
+test('a kept list that cannot be read or written stops nothing', async () => {
+  const broken = memoryStorage({ list: '{"not":' });
+  assert.equal(keptList(broken, 'list').read(), null);
+  assert.equal(keptList(memoryStorage({ list: '[{"id":1}]' }), 'list').read(), null);
+  const full = { getItem: () => null, setItem: () => { throw new Error('full'); } };
+  assert.doesNotThrow(() => keptList(full, 'list').write([]));
+});
+
+test('Today also shows a clock-out from just before midnight that was sent after it', async () => {
+  const at = Date.parse('2026-12-15T06:50:00.000Z'); // 23:50 in Denver
+  const sent = at + 30 * MINUTE;
+  const out = { id: 'out', action: 'out', reason: 'shift_end', punched_at: new Date(at).toISOString() };
+  const ids = (list, when) => lateForToday(list, new Date(when)).map(({ id }) => id);
+  const here = phoneWith([ownLate({ ...out, at: out.punched_at, sentAt: new Date(sent).toISOString() })], []).work.view().late;
+  const other = phoneWith([], [row({ ...out, sent: { received_at: new Date(sent).toISOString() } })]);
+  await other.work.readOffice();
+  for (const list of [here, other.work.view().late]) {
+    assert.deepEqual(ids(list, sent + MINUTE), ['out']);
+    assert.deepEqual(ids(list, sent + 20 * HOUR), ['out'], 'the whole day');
+    assert.deepEqual(ids(list, sent + 26 * HOUR), [], 'and no longer');
+  }
+  const before = [{ ...here[0], arrived: new Date(at + 5 * MINUTE).toISOString() }];
+  assert.deepEqual(ids(before, sent), [], 'one that Today showed yesterday is not shown again');
+  assert.deepEqual(ids([{ ...here[0], arrived: null }], sent), ['out'], 'nobody said when it came');
+  assert.deepEqual(ids([{ ...here[0], at: new Date(at - 72 * HOUR).toISOString() }], sent), [], 'older ones are for the clock');
 });

@@ -8,7 +8,7 @@ import type { ClockStatus, OfficeRecord, PunchAtOffice, WriteReceipt } from '../
 import type { Problem } from '../api/errors.ts';
 import type { ClockWatch } from './clockwatch.ts';
 import { latePunches } from './late.ts';
-import type { LatePunch } from './late.ts';
+import type { KeptList, LatePunch } from './late.ts';
 import { sendWaiting } from './outbox.ts';
 import type { OutboxResult } from './outbox.ts';
 import { givenUpOnPlace } from './place.ts';
@@ -33,6 +33,8 @@ export interface ClockGateway {
 export interface ClockworkOptions {
   list: RecordList<Punch>;
   gateway: ClockGateway;
+  /** Where the office's list of punches is kept for the next time the app is opened. */
+  officeList?: KeptList;
   getToken: (options: { ask: boolean }) => Promise<string>;
   lock: Lock;
   watch: ClockWatch;
@@ -108,7 +110,7 @@ const markUnsent = (punches: Punch[]) => punches.map((punch) => (unsent(punch) ?
 const usedId = (problem: Problem): boolean => problem.kind === 'conflict' && problem.code === 'CONFLICT';
 
 export function clockwork(options: ClockworkOptions): Clockwork {
-  const { list, gateway, getToken, lock, watch, visit, signedInAt, readPlace, now = () => new Date(), newId = () => crypto.randomUUID() } = options;
+  const { list, gateway, officeList, getToken, lock, watch, visit, signedInAt, readPlace, now = () => new Date(), newId = () => crypto.randomUUID() } = options;
   const signedIn = () => visit() === null;
   const quietToken = () => getToken({ ask: false });
   let office: { status: ClockStatus; basis: string } | null = null;
@@ -118,6 +120,9 @@ export function clockwork(options: ClockworkOptions): Clockwork {
   let officeAnsweredAt = 0;
   /** The office's own list of this worker's punches, and what the clock looked like when it was read. */
   let listed: { punches: PunchAtOffice[]; basis: string; at: number } | null = null;
+  const kept = officeList?.read();
+  // With no basis, so it is read again as soon as the office can be asked.
+  if (kept) listed = { punches: kept, basis: '', at: 0 };
 
   const change = (work: (punches: Punch[]) => Punch[]) => list.update(work, { carry: true });
   const freshOffice = (punches: Punch[]): ClockStatus | null => (
@@ -144,7 +149,9 @@ export function clockwork(options: ClockworkOptions): Clockwork {
     if (listed?.basis === seen && age >= 0 && age < LIST_AGE_MS) return;
     try {
       const punches = await gateway.punchesAtOffice(await quietToken());
-      if (punches) listed = { punches, basis: seen, at: now().getTime() };
+      if (!punches) return;
+      listed = { punches, basis: seen, at: now().getTime() };
+      officeList?.write(punches);
     } catch {
       // No signal: the phone goes by the answers it kept with its own punches.
     }

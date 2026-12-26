@@ -59,7 +59,7 @@ export interface JobSwitchBody {
  * The office's own names, in an answer's `flags`, for the marks the phone
  * shows. A mark counts as kept only when the office names it.
  */
-export const OFFICE_FLAGS = { noPlace: 'no_place', withoutSignIn: 'without_sign_in', sentLate: 'sent_late' } as const;
+export const OFFICE_FLAGS = { noPlace: 'no_place', withoutSignIn: 'without_sign_in', sentLate: 'sent_late', timeAhead: 'time_ahead' } as const;
 
 /**
  * A punch without a location still goes: it carries no `lat` and `lng`, and the
@@ -275,9 +275,11 @@ export interface PunchAtOffice {
   reason: PunchReason;
   /** The job number, or empty. */
   job: string;
-  /** The office says it was sent late, and the worker can still say whether the time is right. */
-  late: boolean;
-  /** The office does not say that it counts, or a phone or the office doubts it. */
+  /** When it came in. Null when the list does not say. */
+  arrived: string | null;
+  /** The office says it was sent late, and the worker can still say whether the time is right. Null when the list has no flags to tell by. */
+  late: boolean | null;
+  /** The office does not say that it counts and is not on hold, or a phone or the office doubts it. */
   strong: boolean;
   /** Why it is doubted, when the list says so. */
   look: Look | null;
@@ -297,20 +299,23 @@ export function readPunchesAtOffice(payload: unknown): PunchAtOffice[] | null {
   const wrongClock = new Set<string>();
   for (const row of body.punches as (Record<string, unknown> | null)[]) {
     const sent = (row?.sent ?? {}) as Record<string, unknown>;
-    if (!row || typeof sent.client_id !== 'string' || typeof row.punched_at !== 'string' || Number.isNaN(Date.parse(row.punched_at)) || !Array.isArray(row.flags)) continue;
-    const flags: unknown[] = row.flags;
+    if (!row || typeof sent.client_id !== 'string' || typeof row.punched_at !== 'string' || Number.isNaN(Date.parse(row.punched_at))) continue;
+    const flags: unknown[] | null = Array.isArray(row.flags) ? row.flags : null;
     // See `isNote` in field/timeclock.ts: a clock-out that names no clock-in and only says that something is wrong.
     const note = row.action === 'out' && !sent.in_client_id && Boolean(sent.needs_look) && (!row.reason || row.reason === 'break_start');
-    if (note && sent.needs_look === 'clock' && !flags.includes('void')) wrongClock.add(sent.client_id.replace(/-clock$/, ''));
+    if (note && sent.needs_look === 'clock' && !flags?.includes('void')) wrongClock.add(sent.client_id.replace(/-clock$/, ''));
     const before = found.get(sent.client_id);
-    const look = sent.needs_look === 'clock' || flags.includes('time_ahead') ? 'clock' : sent.needs_look === 'missed' ? 'missed' : before?.look ?? null;
+    const look = sent.needs_look === 'clock' || flags?.includes(OFFICE_FLAGS.timeAhead) ? 'clock' : sent.needs_look === 'missed' ? 'missed' : before?.look ?? null;
+    const late = flags && flags.includes(OFFICE_FLAGS.sentLate) && !flags.includes('void') && !note && sent.without_sign_in !== 'not_mine';
     found.set(sent.client_id, {
       id: sent.client_id,
       at: row.punched_at,
       reason: before ? 'switch' : SENT_REASONS.has(row.reason) ? row.reason as PunchReason : row.action === 'in' ? 'shift_start' : 'shift_end',
       job: typeof row.job_id === 'string' ? row.job_id : '',
-      late: before?.late === true || (flags.includes(OFFICE_FLAGS.sentLate) && !flags.includes('void') && !note && sent.without_sign_in !== 'not_mine'),
-      strong: before?.strong === true || row.on_hold === true || row.counts !== true || look !== null,
+      arrived: typeof sent.received_at === 'string' ? sent.received_at : null,
+      // Of the two halves of a job switch one is enough, and a half nobody can tell about leaves the whole open.
+      late: before?.late || late || (before?.late === null || late === null ? null : false),
+      strong: before?.strong === true || row.on_hold !== false || row.counts !== true || Boolean(sent.needs_look) || look !== null,
       look,
     });
   }
