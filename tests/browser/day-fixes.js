@@ -397,6 +397,19 @@ const PARTS = {
       await page.locator('.timecard').waitFor();
       await line('atOffice');
       assert.equal(await page.locator('.sync-lost').count(), 0);
+
+      // With a signal, a punch the phone cannot keep goes straight to the office. That one is not lost.
+      await page.evaluate(() => sessionStorage.setItem('full', 'yes'));
+      await tab('nav.clock', 'clock.title');
+      await page.getByLabel(t('job.type')).fill('TEST-1002');
+      await button(t('clock.start')).tap();
+      await page.getByText(t('sync.unkeptStored')).waitFor();
+      await page.waitForFunction((key) => localStorage.getItem(key) === null, `phoenix-lost:${PERSON}`).catch(() => undefined);
+      assert.equal(await kept(`phoenix-lost:${PERSON}`), null, `${view.label}: nothing is written down as lost once the office has it`);
+      await page.close();
+      await open();
+      page = context.pages().at(-1);
+      assert.equal(await page.locator('.sync-lost').count(), 0, `${view.label}: and nothing is said to be lost after the app was opened again`);
       assert.deepEqual(faults, []);
     } catch (error) {
       await shot(`${view.label}-full-stopped-here`).catch(() => undefined);

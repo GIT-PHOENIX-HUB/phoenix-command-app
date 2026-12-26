@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { emptyLog, isStarted, jobToday, renewed } from '../src/field/log.ts';
-import { LOST_KEY, forgetLost, keepRoom, lostPunches, noteLost } from '../src/field/lost.ts';
+import { LOST_KEY, keepRoom, lostPunches, noteLost } from '../src/field/lost.ts';
 import { wayToOffice } from '../src/field/waiting.ts';
 import { wayText } from '../src/i18n/record.ts';
 import { translate } from '../src/i18n/text.ts';
@@ -107,7 +107,8 @@ test('a punch a full phone lost is said after the app was opened again, until th
   assert.equal(line.counts.punches, 1);
   assert.equal(wayToOffice({ ...base, punches: [stored], lost: 1, online: false }).says, 'lost', 'with no signal too');
   assert.equal(wayToOffice({ ...base, punches: [stored, punch({ id: 'w' })], lost: 1 }).says, 'waiting', 'what can still be sent comes first');
-  forgetLost(storage, person);
+  assert.equal(wayToOffice({ ...base, punches: [stored], lost: 1, signedIn: false }).says, 'nothing', 'nothing about an earlier punch without a sign-in');
+  noteLost(storage, person, []); // The worker told the office.
   assert.deepEqual(lostPunches(storage, person), []);
 });
 

@@ -7,7 +7,7 @@ import type { Notice } from '../field/clockwork.ts';
 import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
 import type { LatePunch } from '../field/late.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
-import { forgetLost, keepRoom, lostPunches, noteLost } from '../field/lost.ts';
+import { keepRoom, lostPunches, noteLost } from '../field/lost.ts';
 import type { LostPunch } from '../field/lost.ts';
 import { logRecordFrom } from '../field/log.ts';
 import { nothingGoes, sendWaiting } from '../field/outbox.ts';
@@ -401,26 +401,27 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const { punches } = view;
   const asked = visit === null ? logsToConfirm(logs) : [];
 
-  // What is only in the open app is written down, so the phone can still say so after it was closed.
-  const lostBefore = useRef<LostPunch[] | null>(null);
-  lostBefore.current ??= lostPunches(localStorage, id);
-  useEffect(() => keepRoom(localStorage), []);
-  const [lost, setLost] = useState(lostBefore.current);
+  // What is only in the open app is written down, so the phone can still say so after it was closed. The note is
+  // read at every draw, as the punches are, so a second window says the same.
   const onlyInApp = view.unkept.filter((punch) => punch.state !== 'stored');
   const inAppNow = useRef(onlyInApp);
   inAppNow.current = onlyInApp;
   const inAppIds = onlyInApp.map((punch) => punch.id).join('|');
+  /** Punches this window has held itself. One of them that is no longer held was kept or stored, not lost. */
+  const heldHere = useRef(new Set<string>());
   const noted = useRef('');
+  useEffect(() => keepRoom(localStorage), []);
+  // Looked at after every draw. `noted` keeps it to one write for each change.
   useEffect(() => {
     if (noted.current === inAppIds) return;
     noted.current = inAppIds;
-    noteLost(localStorage, id, inAppNow.current, lostBefore.current ?? []);
-  }, [inAppIds, id]);
+    for (const punch of inAppNow.current) heldHere.current.add(punch.id);
+    noteLost(localStorage, id, inAppNow.current, lostPunches(localStorage, id).filter((punch) => !heldHere.current.has(punch.id)));
+  });
+  const lost = signedIn ? lostPunches(localStorage, id).filter((punch) => !heldHere.current.has(punch.id) && !onlyInApp.some((held) => held.id === punch.id)) : [];
   const toldOffice = () => {
-    lostBefore.current = [];
-    if (inAppNow.current.length > 0) noteLost(localStorage, id, inAppNow.current);
-    else forgetLost(localStorage, id);
-    setLost([]);
+    noteLost(localStorage, id, inAppNow.current);
+    redraw();
   };
 
   const way = wayToOffice({

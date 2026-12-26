@@ -30,7 +30,7 @@ const WORDS = {
   es: {
     signIn: 'Entra con tu cuenta del trabajo', jobType: 'Número o dirección del trabajo', clockIn: 'Marcar entrada', clockOut: 'Marcar salida', tapAgain: 'Toca otra vez para marcar salida', unkeptStored: 'la oficina dijo que lo guardó',
     breakStart: 'Tomar descanso', back: 'Regresar al trabajo', switchJob: 'Cambiar de trabajo', switchTo: 'Cambiar a este trabajo',
-    nav: { home: 'Hoy', clock: 'Reloj', log: 'Reporte', more: 'Más' }, more: { files: 'Archivos', team: 'Equipo', chat: 'Pregunta a Phoenix (chat)' },
+    nav: { home: 'Hoy', clock: 'Reloj', log: 'Reporte', more: 'Más' }, more: { files: 'Archivos', team: 'Equipo', chat: 'Pregúntale a Phoenix (chat)' },
     wasThisYou: '¿Fuiste tú?', yesMine: 'Sí, fui yo', elsewhere: 'La oficina te tiene con entrada marcada desde otro teléfono.', markKept: 'Dijiste que fuiste tú. La oficina guardó esta nota.',
     notStored: 'Mandado, no guardado', waiting: 'Por mandar', noSignal: 'Sin señal.', work: 'Trabajo hecho', crew: 'Cuadrilla en el trabajo',
     hours: 'Horas en este trabajo', materials: 'Material usado', needed: 'Qué hace falta para seguir', techSign: 'Yo hice este trabajo',
@@ -606,7 +606,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   const unasked = (await writes('/v1/timeclock')).length;
   await page.goto(APP);
   await button(w.signIn).click();
-  await page.getByText(w.older).waitFor();
+  await page.getByRole('heading', { name: w.older }).waitFor();
   await shoot('older-records');
   await button(w.olderCopy).click();
   await page.waitForTimeout(1_000);

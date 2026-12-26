@@ -38,9 +38,15 @@ export function lostPunches(storage: Pick<KeyValue, 'getItem'>, person: string):
  * the app lost. With neither, the note is taken away.
  * A phone with no room even for this says nothing more than it did.
  */
-/** Room kept back for the note, because the phone is full at the very moment the note is needed. */
+/**
+ * Room kept back for the note, because the phone is full at the very moment the
+ * note is needed. Less than a punch takes, so giving it up never changes
+ * whether the phone can keep a punch.
+ */
 const ROOM_KEY = 'phoenix-lost-room';
-const ROOM = 600;
+const ROOM = 256;
+/** As much of a job's number as the room holds beside the time. */
+const JOB_LENGTH = 40;
 
 /** Called when the app opens, while there may still be room. */
 export function keepRoom(storage: KeyValue): void {
@@ -52,7 +58,7 @@ export function keepRoom(storage: KeyValue): void {
 }
 
 export function noteLost(storage: Notes, person: string, onlyInApp: Punch[], earlier: LostPunch[] = []): void {
-  const now = onlyInApp.map(({ id, at, reason, job }): LostPunch => ({ id, at, reason, job: job?.id ?? '' }));
+  const now = onlyInApp.map(({ id, at, reason, job }): LostPunch => ({ id, at, reason, job: (job?.id ?? '').slice(0, JOB_LENGTH) }));
   const all = [...earlier.filter((lost) => !now.some((punch) => punch.id === lost.id)), ...now];
   const key = `${LOST_KEY}${person}`;
   try {
@@ -65,12 +71,14 @@ export function noteLost(storage: Notes, person: string, onlyInApp: Punch[], ear
       storage.setItem(key, JSON.stringify(all));
     } catch {
       storage.removeItem(ROOM_KEY);
-      storage.setItem(key, JSON.stringify(all));
+      // The room holds one punch for certain. The newest is the one nobody has been told about.
+      try {
+        storage.setItem(key, JSON.stringify(all));
+      } catch {
+        storage.setItem(key, JSON.stringify(all.slice(-1)));
+      }
     }
   } catch {
     // No room for the note either.
   }
 }
-
-/** The worker has told the office. */
-export const forgetLost = (storage: Notes, person: string): void => noteLost(storage, person, []);

@@ -100,7 +100,8 @@ export function wayToOffice({ online, signedIn, asks, lost = 0, older = 0, now =
     const says = online ? (!signedIn ? 'signIn' : asks ? 'answer' : 'waiting') : signedIn ? 'noSignal' : 'noSignalSignIn';
     return { says, counts: waiting };
   }
-  if (lost > 0) return { says: 'lost', counts: { ...none(), punches: lost } };
+  // Without a sign-in nothing is told about earlier records, a lost one included.
+  if (lost > 0 && signedIn) return { says: 'lost', counts: { ...none(), punches: lost } };
   if (!online) return { says: 'noSignalNothing', counts: waiting };
   if (!signedIn) return { says: 'nothing', counts: waiting };
   if (any(notStored)) return { says: 'notStored', counts: notStored };
