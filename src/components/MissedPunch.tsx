@@ -32,8 +32,13 @@ const MissedPunch: React.FC<{ field: Field }> = ({ field }) => {
           <Button big look="quiet" onClick={() => setOpen(false)}>{t('clock.cancel')}</Button>
         </>
       ) : (
-        <Button look="quiet" onClick={() => { setOpen(true); setToldAt(null); }}>
-          <NotebookPen size={18} aria-hidden="true" /> {t('missed.open')}
+        <Button
+          // A phone that goes by another phone's punches often has no fitting button, so this one is as large as they are.
+          big={field.state.elsewhere === true}
+          className={field.state.elsewhere ? 'missed-large' : ''}
+          onClick={() => { setOpen(true); setToldAt(null); }}
+        >
+          <NotebookPen size={20} aria-hidden="true" /> {t('missed.open')}
         </Button>
       )}
     </div>

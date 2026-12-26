@@ -10,10 +10,11 @@ import {
   readClockStatus,
   readKeepsMark,
   readPunchAtOffice,
+  readPunchesAtOffice,
   readPunchReceipt,
   readTree,
 } from './contracts.ts';
-import type { ChatTurn, ClockStatus, CrewMember, FileEntry, FileRoot, Job, OfficeRecord, ReadResult, WriteReceipt } from './contracts.ts';
+import type { ChatTurn, ClockStatus, CrewMember, FileEntry, FileRoot, Job, OfficeRecord, PunchAtOffice, ReadResult, WriteReceipt } from './contracts.ts';
 import {
   REQUEST_ROUTES,
   buildAnswer,
@@ -83,6 +84,8 @@ export interface GatewayClient {
   keepsSignInMark(token: string): Promise<boolean | null>;
   /** The punch as the office holds it, found by the id it was sent with. Null when the office's answer does not hold it. */
   punchAtOffice(punch: Punch, token: string): Promise<OfficeRecord | null>;
+  /** The worker's punches of the last two weeks as the office holds them, from every phone. Null when its answer is not live. */
+  punchesAtOffice(token: string): Promise<PunchAtOffice[] | null>;
 
   // The rest ask for routes the gateway does not have yet. See proposed.ts and proposed-requests.ts.
   me(token: string): Promise<ReadResult<{ name: string; role: Role }>>;
@@ -215,6 +218,9 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
     async punchAtOffice(punch, token) {
       const day = (offset: number) => dayKey(new Date(Date.parse(punch.at) + offset * 86_400_000));
       return readPunchAtOffice(await request(`/v1/timeclock/punches${query({ from: day(-READ_BACK_DAYS), to: day(READ_BACK_DAYS) })}`, { token }), punch.id);
+    },
+    async punchesAtOffice(token) {
+      return readPunchesAtOffice(await request('/v1/timeclock/punches', { token }));
     },
     async me(token) {
       return readMe(await request(REQUEST_ROUTES.me, { token }));

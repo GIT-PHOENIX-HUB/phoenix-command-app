@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { Coffee, LogIn, LogOut, MapPinOff, Repeat, Sunrise } from 'lucide-react';
+import { Clock, Coffee, LogIn, LogOut, MapPinOff, Repeat, Sunrise } from 'lucide-react';
 import { OFFICE_FLAGS } from '../api/contracts.ts';
 import type { Problem } from '../api/errors.ts';
 import ClockNotes from '../components/ClockNotes';
 import ConfirmButton from '../components/ConfirmButton';
 import JobPicker from '../components/JobPicker';
+import LateNote from '../components/LateNote';
 import MissedPunch from '../components/MissedPunch';
 import { Button, Card, CopyButton, HandInPunches, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob, jobName } from '../field/job.ts';
+import { lateOnDay } from '../field/late.ts';
 import { beganEarlier, breakNeedsAnswer, needsLook, weekDays } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { JobRef, Punch } from '../field/types.ts';
@@ -47,6 +49,8 @@ const LOOK_TEXT = (punch: Punch): TextKey => (
   punch.state === 'held' ? 'look.held' : punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : punch.claim === 'not_mine' ? 'look.notMine' : punch.claimSent === 'not_asked' ? 'look.notAsked' : 'look.office'
 );
 
+const LATE_LOOK_TEXT = (look: Punch['look']): TextKey => (look === 'clock' ? 'look.clock' : look === 'missed' ? 'look.missed' : 'look.office');
+
 /** What a punch carries besides its time, and whether the office said it kept that. */
 const Marks: React.FC<{ punch: Punch; signedIn: boolean }> = ({ punch, signedIn }) => {
   const { t } = useLanguage();
@@ -82,6 +86,11 @@ const OfficeHas: React.FC<{ problem: Problem }> = ({ problem }) => {
   return <p><strong>{t('office.has', { what })}</strong></p>;
 };
 
+const LateLine: React.FC = () => {
+  const { t } = useLanguage();
+  return <span className="late-line"><Clock size={16} aria-hidden="true" /> {t('late.badge')}</span>;
+};
+
 interface ClockScreenProps {
   field: Field;
   scheduled: JobRef[];
@@ -104,6 +113,9 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
   const week = firstThisWeek < 0 ? [] : field.punches.slice(firstThisWeek).reverse();
   const total = days.reduce((sum, day) => sum + day.hours, 0);
   const looks = days.reduce((sum, day) => sum + day.looks, 0);
+  const late = field.late.filter((punch) => new Date(punch.at) >= monday);
+  const lateIds = new Set(late.map((punch) => punch.id));
+  const lateElsewhere = late.filter((punch) => !punch.here).sort((one, other) => Date.parse(other.at) - Date.parse(one.at));
   const oldBreak = breakNeedsAnswer(state, now);
   const earlier = beganEarlier(state, now);
 
@@ -229,11 +241,12 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
         <div>
           {signedIn && <Card title={t('clock.week')}>
             <ol className="week">
-              {days.map((day) => (
-                <li key={day.date.toISOString()} className={day.today ? 'today' : day.ahead ? 'ahead' : ''}>
+              {days.map((day) => ({ ...day, late: lateOnDay(late, day.date).length > 0 })).map((day) => (
+                <li key={day.date.toISOString()} className={`${day.today ? 'today' : day.ahead ? 'ahead' : ''}${day.late ? ' late' : ''}`.trim()}>
                   <span>{format.weekday(day.date)}</span>
                   {day.looks > 0 && <LookBadge />}
                   <strong>{day.ahead ? '' : format.hours(day.hours)}</strong>
+                  {day.late && <LateLine />}
                 </li>
               ))}
               <li className="week-total">
@@ -243,6 +256,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
               </li>
             </ol>
             {looks > 0 && <Message tone="warn">{t('look.help')}</Message>}
+            <LateNote late={late} />
             <p className="help">{t('home.countedHere')}</p>
           </Card>}
 
@@ -253,6 +267,22 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                 {signedIn && <Button look="quiet" onClick={() => void field.sendUnstored('punches')}>{t('state.sendAgain')}</Button>}
               </Message>
             )}
+            {lateElsewhere.length > 0 && (
+              <ul className="rows late-elsewhere">
+                {lateElsewhere.map((punch) => (
+                  <li key={punch.id}>
+                    <div className="row-top">
+                      <strong>{format.dayTime(punch.at)}</strong>
+                      <StateBadge state="stored" />
+                    </div>
+                    {punch.strong && <span className="look-line">{t(LATE_LOOK_TEXT(punch.look))}</span>}
+                    <LateLine />
+                    <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
+                    <span className="help">{t('late.elsewhere')}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {week.length === 0 ? <p>{t(signedIn ? 'clock.punchesNone' : 'unsigned.punchesNone')}</p> : (
               <>
                 <ul className="rows">
@@ -262,7 +292,10 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                         <strong>{format.dayTime(punch.at)}</strong>
                         <StateBadge state={punch.state} />
                       </div>
-                      {needsLook(punch) && <span className="look-line">{t(LOOK_TEXT(punch))}</span>}
+                      {needsLook(punch)
+                        ? <span className="look-line">{t(LOOK_TEXT(punch))}</span>
+                        : late.filter(({ id, strong }) => id === punch.id && strong).map(({ id, look }) => <span key={id} className="look-line">{t(LATE_LOOK_TEXT(look))}</span>)}
+                      {lateIds.has(punch.id) && <LateLine />}
                       <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
                       {punch.officeTime && (
                         <span className="help">{t('state.officeTime', { time: format.dayTime(punch.officeTime) })}</span>

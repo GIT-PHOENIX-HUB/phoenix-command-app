@@ -39,7 +39,7 @@ the clock and log screens.
 | What | Gateway `main` today | With the field-records branch | What the app shows |
 |---|---|---|---|
 | The worker's own clock: `GET /v1/timeclock/status` | **No route** | Answers, with the shifts left open in `left_open` | Where the office's answer is newer than everything on the phone and says something else, the phone shows the office's and says that the two disagree. Without the route, a phone shows only its own punches. |
-| The office's own record of a punch: `GET /v1/timeclock/punches` | **No route** | Answers | Asked only when the office says an id was already used with other contents (409 `CONFLICT`). The phone then shows the punch as the office holds it. |
+| The office's own record of a punch: `GET /v1/timeclock/punches` | **No route** | Answers | Asked when the office says an id was already used with other contents (409 `CONFLICT`): the phone then shows the punch as the office holds it. Also read when the app opens, when the worker's clock changes, and every ten minutes: a punch with `sent_late` in its `flags` is shown as "Sent late, check this time", also when it came from another phone. |
 | Today's jobs: `GET /v1/sf/jobs` | Takes the gateway's own token only, so a worker's sign-in is **refused** on a secured gateway | Takes a field worker's sign-in | Jobs, or "not open to phones"; a job number can always be typed |
 | Who is working: `GET /v1/sf/crew/live` | The same refusal, and the route holds no live data | Takes the sign-in, still no live data | "Not known yet" |
 | Files: `GET /v1/files/tree`, `/v1/files/file` | The same refusal | Takes a field worker's sign-in | Files, or the refusal |
@@ -180,10 +180,20 @@ keeps nothing but punches, so a note is a punch it holds at zero hours:
 The last two are written by the phone, once for each punch. A field for a note
 of its own would be clearer at the office than a held clock-out.
 
+**A note is set aside, and never given a time.** When the office has read a
+note and settled the hours, it sets the note aside. A note is stored as a
+clock-out only because the gateway keeps nothing else, and nobody clocked out
+at that moment. If the office gives it a time, it becomes a real clock-out: it
+ends the shift there, and the hours after it are lost. In a test on the
+gateway's code a day of 9 hours became 2. A missing break or punch is added as
+its own punch, or the punch with the wrong time is corrected.
+
 **What no note can say.** A punch pressed with no signal on a wrong clock, when
 the app is then closed and the clock is right again before the punch is sent:
 the phone has nothing to tell it by. The office sees "sent late, check the
-time" on that punch and no more.
+time" on that punch, and the worker sees "Sent late, check this time" on it and
+on its day, with what to do if the time is wrong. A right punch that was pressed
+with no signal gets the same words. They change no hours.
 
 ## The morning after a forgotten clock-out
 

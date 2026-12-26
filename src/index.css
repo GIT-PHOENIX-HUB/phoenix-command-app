@@ -231,7 +231,12 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .face-break { background: var(--amber-bg); color: var(--amber); border-color: var(--gold-line); }
 .face-unsaved { background: var(--red-bg); color: var(--red); border: 3px dashed var(--red); }
 .missed { display: grid; gap: .6rem; }
-.missed > .btn-quiet { justify-self: center; }
+/* As tall as the main button on Today when its words take two lines. */
+.missed-large { min-height: 96px; }
+.late-line { color: var(--gold); font-weight: 600; font-size: 15px; }
+.late-line svg { vertical-align: -3px; }
+.late-note p { font-size: 15px; }
+.late-elsewhere { border-bottom: 1px solid var(--line-soft); }
 .totals { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .totals div { border-left: 4px solid var(--gold-line); padding-left: .65rem; }
 .totals dt { color: var(--muted); font-size: 15px; }
@@ -239,6 +244,8 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .week li { display: flex; justify-content: space-between; align-items: center; min-height: 40px; padding: 0 .65rem; border-radius: 6px; font-variant-numeric: tabular-nums; }
 .week li > span:first-child { text-transform: capitalize; }
 .week li .badge { margin: 0 .5rem 0 auto; }
+.week li.late { flex-wrap: wrap; padding-block: .4rem; }
+.week li .late-line { flex: 1 1 100%; }
 .week li.today { background: var(--gold-bg); font-weight: 700; }
 .week li.ahead { color: var(--muted); }
 .week li.week-total { border-top: 2px solid var(--line); border-radius: 0; margin-top: .3rem; min-height: 48px; }

@@ -1,9 +1,10 @@
 /**
  * "Where am I at?" answered from what this device holds for the worker: their
- * own punches, logs, goals and quiz answers. Nothing here comes from the
- * office and nothing here is sent to it.
+ * own punches, logs, goals and quiz answers. From the office comes only which
+ * punches it has and which were sent late. Nothing here is sent to it.
  */
 import { hoursBetween, looksBetween, stretches } from '../field/timeclock.ts';
+import type { LatePunch } from '../field/late.ts';
 import type { LogRecord, Punch } from '../field/types.ts';
 import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
 import { quizScore } from '../learn/quiz.ts';
@@ -23,18 +24,23 @@ export interface Progress {
   logsStored: number;
   /** Stretches of time a person still has to look at. */
   looks: number;
+  /** Punches the office says were sent late, punches it does not have yet, and punches it holds, from whichever phone. */
+  unsure: number;
   goals: GoalCount;
   quiz: QuizScore;
 }
 
 export function progress(
-  { punches, logs, goals, answers, now, weeks = 4 }: {
-    punches: Punch[]; logs: LogRecord[]; goals: Goal[]; answers: QuizAnswer[]; now: Date; weeks?: number;
+  { punches, late, onHold = 0, logs, goals, answers, now, weeks = 4 }: {
+    punches: Punch[]; late: LatePunch[]; onHold?: number; logs: LogRecord[]; goals: Goal[]; answers: QuizAnswer[]; now: Date; weeks?: number;
   },
 ): Progress {
   const from = dayStart(weekStart(now), -7 * (weeks - 1));
   const end = dayStart(now, 1);
   const worked = stretches(punches, now);
+  // One dated after today came from a wrong clock.
+  const inside = ({ at }: { at: string }) => new Date(at) >= from;
+  const notThere = punches.filter((punch) => punch.state !== 'stored' && punch.state !== 'local');
   const fromKey = dayKey(from);
   const toKey = dayKey(now);
   const counted = logs.filter((log) => log.form.date >= fromKey && log.form.date <= toKey);
@@ -57,6 +63,7 @@ export function progress(
     logs: counted.length,
     logsStored: counted.filter((log) => log.state === 'stored').length,
     looks: looksBetween(worked, from, end),
+    unsure: late.filter(inside).length + notThere.filter(inside).length + onHold,
     goals: goalCount(goals, fromKey, toKey),
     quiz: quizScore(answers, from),
   };
@@ -78,7 +85,7 @@ export function feedback(found: Progress): { good: Good[]; better: Better[] } {
   if (found.logs > 0 && found.logsStored === found.logs) good.push('allStored');
   if (found.goals.set > 0 && found.goals.met * 2 >= found.goals.set) good.push('goalsMet');
   if (found.quiz.answered > 0 && found.quiz.right * 2 >= found.quiz.answered) good.push('quizRight');
-  if (found.daysWorked > 0 && found.looks === 0) good.push('cleanClock');
+  if (found.daysWorked > 0 && found.looks === 0 && found.unsure === 0) good.push('cleanClock');
   if (good.length === 0) good.push('showedUp');
 
   if (found.daysWorked > found.daysLogged) better.push('daysWithoutLog');
