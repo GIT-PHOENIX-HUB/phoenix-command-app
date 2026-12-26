@@ -221,8 +221,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
         getToken: () => tokenRef.current({ ask: false, owner: id }),
         stopAt: (punch) => Boolean(punch.unsigned && !punch.claim) && Date.now() - signedInAt.current < CLAIM_WAIT_MS,
       });
-      // A punch pressed meanwhile is behind these and stays as it is.
-      holdUnkept([...after, ...unkeptNow.current.filter((punch) => !lost.includes(punch))]);
+      // Only what is still unkept: a punch kept meanwhile is in the list now, and one pressed meanwhile stays as it is.
+      holdUnkept(unkeptNow.current.map((punch) => after.find((each) => each.id === punch.id && lost.includes(punch)) ?? punch));
     } finally {
       unkeptBusy.current = false;
     }

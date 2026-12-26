@@ -13,7 +13,7 @@ await mkdir(SHOTS, { recursive: true });
 
 const WORDS = {
   en: {
-    signIn: 'Sign in with your work account', jobType: 'Job number or address', clockIn: 'Clock in', clockOut: 'Clock out',
+    signIn: 'Sign in with your work account', jobType: 'Job number or address', clockIn: 'Clock in', clockOut: 'Clock out', tapAgain: 'Tap again to clock out', unkeptStored: 'the office said it stored it',
     breakStart: 'Take a break', back: 'Back to work', switchJob: 'Switch job', switchTo: 'Switch to this job',
     nav: { home: 'Today', clock: 'Clock', log: 'Log', more: 'More' }, more: { files: 'Files', team: 'Team', chat: 'Ask Phoenix (chat)' },
     wasThisYou: 'Was this you?', yesMine: 'Yes, that was me', elsewhere: 'The office has you clocked in from another phone.', markNotSaid: 'You said it was you. The office did not say it kept this mark.',
@@ -28,7 +28,7 @@ const WORDS = {
     copyIt: 'Copy it', copied: 'Copied.', oldBreak: 'never ended. What happened?', oldBreakMissed: 'I went back to work and did not punch', look: 'Needs a look',
   },
   es: {
-    signIn: 'Entra con tu cuenta del trabajo', jobType: 'Número o dirección del trabajo', clockIn: 'Marcar entrada', clockOut: 'Marcar salida',
+    signIn: 'Entra con tu cuenta del trabajo', jobType: 'Número o dirección del trabajo', clockIn: 'Marcar entrada', clockOut: 'Marcar salida', tapAgain: 'Toca otra vez para marcar salida', unkeptStored: 'la oficina dijo que lo guardó',
     breakStart: 'Tomar descanso', back: 'Regresar al trabajo', switchJob: 'Cambiar de trabajo', switchTo: 'Cambiar a este trabajo',
     nav: { home: 'Hoy', clock: 'Reloj', log: 'Reporte', more: 'Más' }, more: { files: 'Archivos', team: 'Equipo', chat: 'Pregúntale a Phoenix (chat)' },
     wasThisYou: '¿Fuiste tú?', yesMine: 'Sí, fui yo', elsewhere: 'La oficina te tiene con entrada marcada desde otro teléfono.', markNotSaid: 'Dijiste que fuiste tú. La oficina no dijo que guardó esta nota.',
@@ -135,6 +135,15 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
     await page.screenshot({ path: join(SHOTS, `${view.name}-${String(shot).padStart(2, '0')}-${name}.png`), fullPage: full });
   };
   const rest = () => page.waitForTimeout(3_200); // longer than the double-tap guard
+  /** The page's clock is a made-up one in the last part of the walk. */
+  let madeUpClock = false;
+  /** Two taps with the pause a person leaves between them. A single tap, or a double tap, does not clock out. */
+  const clockOut = async () => {
+    await button(w.clockOut).click();
+    if (madeUpClock) await page.clock.runFor(800);
+    else await page.waitForTimeout(800);
+    await button(w.tapAgain).click();
+  };
 
   const punchesBefore = (await writes('/v1/timeclock')).length;
   const logsBefore = (await writes('/v1/dailylog')).length;
@@ -188,7 +197,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await context.setOffline(true);
   await rest();
   const pressed = Date.now();
-  await button(w.clockOut).click();
+  await clockOut();
   await page.locator('.badge-waiting').first().waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   await shoot('clock-no-signal');
@@ -359,7 +368,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
     await shoot(`dark-${name}`);
   }
 
-  // A full phone: the punch is not kept, the worker is told at once, and it is kept later with its own time.
+  // A full phone: the punch is not kept, it goes straight to the office with its own time, and the phone keeps it later.
   await tab('clock');
   await page.evaluate(() => {
     for (let size = 1_000_000; size >= 1; size = Math.floor(size / 2)) {
@@ -369,8 +378,9 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
     }
   });
   const fullAt = Date.now();
-  await button(w.clockOut).click();
-  await page.getByText(w.unkept).waitFor();
+  await clockOut();
+  // There is a signal, so the punch the phone could not keep goes straight to the office.
+  await page.getByText(w.unkeptStored).waitFor();
   await button(w.clockIn).waitFor();
   assert.equal(await page.locator('.badge-look').count(), 0, 'a fresh punch is not marked');
   await shoot('full-phone');
@@ -380,10 +390,12 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('test-filler-')).forEach((key) => localStorage.removeItem(key)));
   await page.waitForTimeout(1_200);
   await button(w.keepAgain).click();
+  await page.locator('.sync-unkept').waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 7);
-  assert.equal(await page.getByText(w.unkept).count(), 0);
+  assert.equal(await page.getByText(w.unkeptStored).count(), 0);
   const late = (await writes('/v1/timeclock')).at(-1);
-  assert.ok(Math.abs(Date.parse(late.body.punched_at) - fullAt) < 1_000, 'kept later with the time it was pressed');
+  assert.ok(Math.abs(Date.parse(late.body.punched_at) - fullAt) < 2_000, 'sent with the time it was pressed');
+  assert.equal((await writes('/v1/timeclock')).filter((row) => row.body.client_id === late.body.client_id).length, 1, 'and sent once');
 
   // Signing out: says what is only here, then nobody can open it again without signing in.
   const other = await context.newPage();
@@ -465,6 +477,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await newWorker(odd);
   page = await odd.newPage();
   await page.clock.install({ time: new Date('2026-12-14T14:00:00Z') });
+  madeUpClock = true;
   await page.goto(`${APP}/?screen=clock`);
   await button(w.signIn).click();
   await page.getByLabel(w.jobType).waitFor();
@@ -490,7 +503,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await button(w.clockOut).waitFor();
   await set('2026-12-15T12:30:00Z');
   await page.clock.runFor(16_000);
-  await button(w.clockOut).click();
+  await clockOut();
   await button(w.clockIn).waitFor();
   const days = await page.locator('.week li').allTextContents();
   assert.match(days[0], new RegExp(`${w.look}.*5 h 00 m`), 'Monday keeps its hours and is marked');
@@ -498,6 +511,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   assert.match(days[7], new RegExp(`${w.look}.*5 h 00 m`), 'and so is the total');
   await shoot('clock-changed');
   await odd.close();
+  madeUpClock = false;
 
   // The office already has this worker clocked in, from another phone.
   const phone = {
@@ -527,7 +541,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await page.getByText(w.elsewhere, { exact: false }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   await shoot('clocked-in-on-another-phone');
-  await button(w.clockOut).click();
+  await clockOut();
   await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 1);
   await button(w.clockIn).waitFor();
   const ended = (await writes('/v1/timeclock')).at(-1);
@@ -562,7 +576,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await page.locator('.face-in .face-job', { hasText: 'FAKE-1002' }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   await shoot('refused-and-not-held');
-  await button(w.clockOut).click();
+  await clockOut();
   await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 2);
   await button(w.clockIn).waitFor();
   await page.getByText(w.check).waitFor();

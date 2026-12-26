@@ -28,9 +28,12 @@ How records are kept, and why:
 
 - A punch or a log is written to the phone first, with its own number and the time it was made. It is sent when there is a signal, oldest first.
 - The app says **Stored by the office** only when the gateway says it stored the record and gives it a number. Until then the record stays on the phone and the app says so.
-- A location is never made up. A punch waits up to 20 seconds for the phone to say where it is, then goes to the office marked "no location". It never waits longer and never holds back the punches after it.
+- A location is never made up. A punch waits two seconds at most for the phone to say where it is, and not at all once the app leaves the screen. Then it goes to the office with no place, and the office marks it. The phone starts a reading when the app opens, if location is already allowed, so the reading at the punch is usually there at once.
+- A punch the phone has no room to keep goes straight to the office under its own number. The app says how far it got, and keeps it after all as soon as there is room.
 - Hours go first. A record the office refuses, or one it has no route for, is passed over and the records behind it still go. Photos and voice notes are sent beside the hours, never in front of them.
-- A punch somebody adds without signing in carries that mark. At the next sign-in the worker is asked "Was this you?", and the answer goes to the office with the punch.
+- A punch somebody adds without signing in carries that mark. At the next sign-in the worker is asked "Was this you?". "Yes" goes to the office with the punch. "No" does not go as hours: the punch is held on the phone, shown with the words to tell the office, and counts for nothing, until the office says it keeps that mark and holds such a punch. `docs/CONNECTED.md` says what the gateway needs for that.
+- Sign-in always asks for the password. A worker who is signed in gets a new token without being asked again.
+- Clocking out takes two taps with a short pause between them, on Today and on Clock. A double tap does nothing.
 - A daily log needs one signature, the worker's own. A lead signs from the lead's own phone, with the lead's own sign-in; there is no name to type.
 - A request, and a voice note, is kept on the phone first like a punch. The five steps on a request (on this phone, sent, seen, being handled, done) light up only from the office's own answers.
 - Records belong to a worker's tenant id and object id, and are sent only with that worker's sign-in. Records an older app kept under a username are never sent or counted. The Home screen shows that they are there and copies them for the office.
@@ -38,7 +41,8 @@ How records are kept, and why:
 - After the office refuses a punch, the clock shows what the office has, and the worker goes on from there. A clock-out after a job switch the office did not take ends the clock-in the office does have, and says a punch is missing.
 - A phone with no punches of its own asks the office whether the worker is clocked in, and shows that when the office answers.
 - A clock-out, a break and a job switch name the clock-in they end (`in_client_id`).
-- Photos go one at a time after the office has stored their log. One the office does not take is turned into a JPEG first, or stays on the phone with the reason.
+- A photo is made 2000 pixels on its long side when it is added. Photos go one at a time after the office has stored their log. One the office does not take stays on the phone with the reason. A photo's copy on the phone is removed only after the office said it stored that photo.
+- When the office has no route for requests, Today and the request form say so before anything is written.
 - Days and weeks are Denver days, whatever the phone is set to. When the phone's clock was changed or a punch is missing, the punch stays as it was made and the total says it needs a look.
 - Switching jobs is one record and one request, so the office has both halves or neither.
 - What each request must look like is in `src/api/contracts.ts`. Requests for routes the gateway does not have yet are in `src/api/proposed.ts` and `src/api/proposed-requests.ts`. A screen that asks for one says "Not connected yet" and shows nothing in its place until the gateway answers with a live record.

@@ -1,8 +1,9 @@
 # What is connected, and what is not
 
-Read from the gateway's code on 2026-12-25: its `main` branch, and its
-field-records branch (`night/field-records`), which is finished and not merged.
-Nothing in this file was checked against the running office system.
+Read from the gateway's code on 2026-12-26: its `main` branch, and its
+field-records pull request (#163), which is not merged. The app's live tests
+were run against that pull request's code on one machine. Nothing in this file
+was checked against the running office system.
 
 The app has the same list on the phone, under More, "What is connected". That
 one is not written by hand: each line comes from the last answer the office
@@ -19,13 +20,13 @@ the clock and log screens.
 |---|---|---|---|
 | Clock in, clock out, breaks: `POST /v1/timeclock` | Answers, **stores nothing** | Stored once per `client_id` | "Sent, not stored" or "Stored by the office", as answered |
 | Job switch: `POST /v1/timeclock/switch` | **No route** (404) | Stored, both halves or neither | The switch stays on the phone and is tried again. The punches after it still go. |
-| Punch without a location (`no_location` in place of `lat`, `lng`) | Refused: `lat` is required | **Refused** (400, `lat` missing) | "The office did not take this", with the reason. The punches after it still go. |
-| Mark on a punch added without a sign-in (`without_sign_in`) | Not read | **Not read.** The punch is stored and the mark is dropped. | "The office did not say it kept this mark" |
+| Punch without a location (no `lat`, no `lng`) | Refused: `lat` is required | **Stored**, and named `no_place` in the answer's `flags` | "Stored by the office" and "The office kept this mark." On `main`: "The office did not take this", with the reason, and the punches after it still go. |
+| Mark on a punch added without a sign-in (`without_sign_in`) | Not read | **Not read.** The punch is stored and the mark is dropped. | A punch the worker says is theirs, or was not asked about, is sent: "The office did not say it kept this mark." A punch the worker says is **not** theirs is **not sent**: "Held, not sent", with the words to tell the office. |
 | Daily log: `POST /v1/dailylog` | Answers, **stores nothing** | Stored once per `client_id` | As answered |
-| Log photo: `POST /v1/dailylog/{log_id}/photos` | **No route** | Stored | Photos stay on the phone until stored |
-| Lead's signature: `POST /v1/dailylog/{log_id}/approve` | Answers "not approved", changes nothing | The same | "The office system did not store the signature. This log is NOT signed." |
+| Log photo: `POST /v1/dailylog/{log_id}/photos` | **No route** | Stored | A photo stays on the phone until the office says it stored it. Then its copy on the phone is removed. |
+| Lead's signature: `POST /v1/dailylog/{log_id}/approve` | Answers "not approved", changes nothing | Refuses a sign-in that is not a reviewer's (403). For a reviewer it answers "not approved" and changes nothing. | "The office system did not store the signature. This log is NOT signed." |
 | Voice note of a log: `POST /v1/dailylog/{log_id}/voice` | **No route** | **No route** | The note stays on the phone, and the screen says so |
-| Request or message to the office: `POST /v1/requests` | **No route** | **No route** | "Kept on this phone. Not at the office yet." and "Call or text the office too." |
+| Request or message to the office: `POST /v1/requests` | **No route** | **No route** | Before the form: "Not connected yet. … the office will NOT see what you write here." After it: "Kept on this phone. Not at the office yet." |
 | Photo or voice note of a request | **No route** | **No route** | Stays on the phone |
 | Answer to a request, from the office: `POST /v1/requests/{id}/answer` | **No route** | **No route** | "The office system did not store that answer." |
 | Idea box: `POST /v1/improvements` | **No route** | **No route** | Stays on the phone, can be copied out |
@@ -56,14 +57,13 @@ The request and answer shapes are in `src/api/contracts.ts`,
 1. **Merge the field-records work.** It gives stored punches, job switches,
    logs and photos, reading the clock back, and jobs and files for a worker's
    sign-in.
-2. **A punch without a location.** `POST /v1/timeclock` and
-   `POST /v1/timeclock/switch` take `no_location: "denied" | "unavailable"` in
-   place of `lat` and `lng`, keep the punch, and name `no_location` in the
-   answer's `flags`.
-3. **The mark on a punch added without a sign-in.** The same two routes keep
-   `without_sign_in: "mine" | "not_mine" | "not_asked"` and name
-   `without_sign_in` in the answer's `flags`. A punch marked `not_mine` should
-   count for nothing until a person settles it.
+2. **The mark on a punch added without a sign-in, and the hold.** This is
+   what the phone waits for before it sends a punch a worker says is not
+   theirs. The exact shape is under "A punch that is not the worker's" below.
+3. **Why there is no location.** The field-records work already keeps a punch
+   without `lat` and `lng` and names `no_place`. The phone knows whether the
+   worker turned location off or the phone could not tell, and sends neither
+   today, because the gateway has no field for it.
 4. **Who this is.** `GET /v1/me` answers `{ id, name, role }` with role `tech`,
    `lead`, `office` or `owner`, from the verified sign-in. Every route below
    must check the role itself.
@@ -79,3 +79,55 @@ The request and answer shapes are in `src/api/contracts.ts`,
    turns them into sentences and adds nothing.
 9. The seven routes in `src/api/proposed.ts`: lessons, weather, review, billing
    check, crew counts, idea box.
+
+## A punch that is not the worker's
+
+Somebody can press a punch on a phone whose app was only closed. The phone
+marks every such punch, and asks the worker at the next sign-in whether it was
+theirs.
+
+**What the phone sends.** On `POST /v1/timeclock` and
+`POST /v1/timeclock/switch`, one more field in the body:
+
+| Field | Value | Meaning |
+|---|---|---|
+| `without_sign_in` | left out | The punch was pressed by a signed-in worker. |
+| | `"mine"` | Pressed without a sign-in. The worker signed in afterwards and said it was theirs. |
+| | `"not_asked"` | Pressed without a sign-in. The worker signed in afterwards and did not answer within two minutes. |
+| | `"not_mine"` | Pressed without a sign-in. The worker signed in afterwards and said it was **not** theirs. |
+
+The value is fixed at the first try, so one `client_id` always arrives with
+one value.
+
+**What the gateway needs to do.**
+
+1. Keep the value with the punch, show it to a reviewer, and put it in the
+   hours export.
+2. Name `without_sign_in` in the answer's `flags` whenever the field was sent,
+   whatever its value. The phone says "The office kept this mark" only then.
+3. Hold a punch sent with `"not_mine"`: store it, answer `on_hold: true`, and
+   let it count for nothing until a reviewer settles it. It adds no hours, and
+   it neither opens nor ends a shift: `GET /v1/timeclock/status` answers as if
+   the punch were not there, and a later punch is judged against the last
+   punch that is not held. A reviewer settles it with the corrections route
+   the gateway already has, by voiding it or by saying it stands.
+4. Say that it does all of this. `GET /v1/timeclock/status` answers
+   `"keeps_without_sign_in": true`, on a live answer. A gateway that does not
+   hold such a punch leaves the field out.
+
+**What the phone does until then.** A punch the worker says is not theirs is
+not sent. It stays on the phone in the state `held`, is shown on Today and
+Clock with the words the worker should say to the office, counts for nothing
+in the phone's own hours and clock, and is never removed. The sign-out warning
+counts it.
+
+**What the phone does once the gateway says so.** When a live answer of
+`GET /v1/timeclock/status` carries `"keeps_without_sign_in": true`, every held
+punch goes back to waiting and is sent once, with its own `client_id`, the
+time it was pressed and `without_sign_in: "not_mine"`. A punch answered "not
+mine" after that goes at once.
+
+Two questions are the owner's and are not settled here: whether a punch
+marked `"not_asked"` should be held as well, and whether two minutes is the
+right wait.
+

@@ -55,7 +55,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
   const asked = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('phoenix-test-sign-ins') ?? '[]'));
   const fresh = (connected) => { standIn.reset(); standIn.state.connected = connected; };
 
-  // 1. Every sign-in asks for the password: from the sign-in screen, after the app was only closed, and from "not signed in".
+  // 1. Every sign-in asks for the password: on the sign-in screen, again after the app was closed, and from "not signed in".
   {
     fresh(true);
     const context = await phone();
@@ -66,13 +66,13 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
     await signIn(first);
     assert.deepEqual(await asked(first), ['login'], 'the first sign-in asks for the password');
     await first.close();
-    // The app was closed, not signed out. The phone still knows the worker's name.
+    // The app is opened again.
     const next = await context.newPage();
     await next.goto(app);
     await next.getByRole('button', { name: t('app.workOffline', { name: 'Sample Tech' }), exact: true }).waitFor();
     await next.getByRole('button', { name: t('app.signIn'), exact: true }).tap();
     await next.locator('main#main').waitFor();
-    assert.deepEqual(await asked(next), ['login'], 'the next person to tap sign-in is asked for the password');
+    assert.deepEqual(await asked(next), ['login'], 'a sign-in after the app was closed asks for the password');
     await next.close();
     const third = await context.newPage();
     await third.goto(app);

@@ -412,6 +412,8 @@ async function walk(browser, standIn, { view, lang, connected, deep, dark = fals
       const blind = await browser.newContext({ viewport: { width: view.width, height: view.height }, isMobile: true, hasTouch: true, timezoneId: 'America/Denver', deviceScaleFactor: SCALE });
       await blind.addInitScript((worker) => { globalThis.phoenixTestWorker = worker; }, { ...STAND_IN_WORKER, id: '99999999-8888-7777-6666-000000000002' });
       const second = await blind.newPage();
+      // The office has nobody clocked in: the held punch above ended no shift there.
+      standIn.state.lastPunch = null;
       const before = standIn.state.writes.length;
       await second.goto(`${APP}/?screen=clock`);
       await second.getByRole('button', { name: t('app.signIn'), exact: true }).click();

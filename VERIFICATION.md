@@ -1,5 +1,41 @@
 # VERIFICATION.md — phoenix-command-app
 
+## 2026-12-26: the fixes for the independent review
+
+Branch `claude/command-app-one`. Eight findings of the independent review of this branch, each with a test that failed before the fix. Where this section and an older one below disagree, this one is right.
+
+### What was run
+
+| Check | Command | Result |
+|---|---|---|
+| Types, lint, tests | `npm run check` | clean, 260 tests passed |
+| Real requests, against the gateway's field-records pull request (#163) at `5587d1e`, on this machine | `npm run test:live` | 22 passed, 3 of them named "NOT YET" for what the gateway does not do |
+| Every screen in a browser | `npm run test:screens` | 20 walks of 17 screens, then the eight fixes at 390 px with touch, in English and in Spanish |
+| The full browser walk, against the same gateway code | `tests/browser/walk.js` | 6 views, 32 screens each |
+| Production build and its checks | `npm run build`, `npm run verify:production`, with made-up settings | passed |
+| The build refuses to run without the Azure tenant | `npm run build` with it unset | refused, as it should |
+
+The gateway code ran with its own stand-ins for the model and Service Fusion, a made-up tenant, made-up workers and one made-up reviewer. It is not the office's running system.
+
+### The findings
+
+| Finding | Fixed how | Proved by |
+|---|---|---|
+| 1. Sign-in | Sign-in always asks for the password. A signed-in worker's token is renewed without a window. | `tests/signin.test.js` (6 tests); `tests/browser/review.js` part 1 |
+| 2. "No, not me" was sent as plain hours | The punch is held on the phone, shown with the words to tell the office, and counts for nothing, until the office says it keeps the mark and holds the punch. `docs/CONNECTED.md` gives the gateway the field, the values and the hold. | `tests/held.test.js` (9 tests); `review.js` part 2; `gateway.live.js` "NOT YET: the mark" |
+| 3. A double tap clocked out | Two taps with a pause of 0.6 seconds, on Today and on Clock. A tap inside the pause does nothing, the armed button goes back after 4 seconds, a held key does not count, and a screen reader hears the armed words. | `tests/confirm.test.js` (5 tests); `review.js` part 3; `walk.js` |
+| 4. A punch on a full phone was never sent | It goes straight to the office under its own id with the time it was pressed. Each line says how far it got. The phone keeps it after all once there is room. | `tests/unkept.test.js` (6 tests); `review.js` part 4; `walk.js`, the full phone |
+| 5. Lines that were no longer true | The phone reads the office's `no_place`. The live tests, `docs/CONNECTED.md`, the readme and the stand-in follow the gateway's pull request as it is now. | `tests/review-fixes.test.js` "review 1"; `gateway.live.js`, 22 passed; `review.js` part 5 |
+| 6. A punch waited up to 20 seconds for a location | One read of at most 2 seconds, taken at once from a recent reading, and ended when the app leaves the screen. The punch request goes on when the app is closed while it is in the air. | `tests/place.test.js` (7 tests); `review.js` part 6 |
+| 7. A request could be filled in before the app said it cannot go | The app asks the office when it opens. Today's tiles and the top of the form say "Not connected yet" first. | `tests/requests.test.js`, the route; `review.js` part 7 |
+| 8. Photos at full size, never removed | A photo is made 2000 pixels on its long side when added. Its copy on the phone is removed only after the office said it stored it. | `tests/photo-space.test.js` (7 tests); `review.js` part 8 |
+
+The unit tests were written first and seen to fail. The browser parts in `review.js` were written after the fixes and have only been seen to pass.
+
+**Not checked at all:** a real Microsoft sign-in, so that Microsoft really shows its password page was never seen; the test build stands in for Microsoft and records what the app asked it for. A real phone, a glove, a pocket, a real full phone (the browser test makes the punch list refuse to write, and the full walk fills the browser's storage), a phone that is really shut off mid-request, a real camera photo, iPhone Safari, a screen reader, and the office's running system.
+
+---
+
 ## 2026-12-25: one app, from the build-out and the reimagined app
 
 Branch `claude/command-app-one`, started from the head of `claude/command-app-buildout`. It fixes the defects of the independent review of the build-out, and brings over from the reimagined app in `next/` the kept voice note, requests with the office's answer, the lead's signature, the office inbox and the owner's brief, rebuilt on this app's rules. What the office's system stores today is in `docs/CONNECTED.md`.
