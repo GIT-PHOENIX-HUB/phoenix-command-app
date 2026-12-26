@@ -8,7 +8,7 @@ Branch `claude/command-app-one`, started from the head of `claude/command-app-bu
 
 | Check | Command | Result |
 |---|---|---|
-| Types, lint, tests | `npm run check` | clean, 217 tests passed |
+| Types, lint, tests | `npm run check` | clean, 218 tests passed |
 | Production build and its checks | `npm run build`, `npm run verify:production`, with made-up settings | passed |
 | The build refuses to run without the Azure settings | `npm run build` with one unset | refused, as it should |
 | Every screen in a browser | `npm run test:screens` | 20 walks of 17 screens |

@@ -273,3 +273,10 @@ test('a phone too full to write both never goes on naming the worker before this
   openFor(full, { id: 'tenant/second', name: 'Sample Helper' });
   assert.equal(offlineOwner(storage).id, 'tenant/second');
 });
+
+test('trouble on the phone after the office stored a record leaves the record stored', async () => {
+  const { list, run } = outbox([punch({ id: 'a' })], async () => STORED, { onAnswer: async () => { throw new Error('this device is full'); } });
+  await assert.rejects(run(), /this device is full/, 'and the trouble is passed on, to be said on the screen');
+  const [kept] = list.read();
+  assert.deepEqual([kept.state, kept.problem, kept.officeId], ['stored', null, 'office-1']);
+});

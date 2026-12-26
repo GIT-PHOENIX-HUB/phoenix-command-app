@@ -80,6 +80,7 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
         continue;
       }
 
+      let answer: { receipt: WriteReceipt; asked: number; answered: number } | null = null;
       try {
         if (token === null) token = await getToken();
         const frozen = freeze?.(next, records) ?? {};
@@ -101,7 +102,7 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
         });
         sent += 1;
         failedInARow = 0;
-        await onAnswer?.(next, receipt, asked, answered);
+        answer = { receipt, asked, answered };
       } catch (error) {
         const problem = problemFrom(error);
         if (!canTryLater(problem)) {
@@ -119,6 +120,8 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
         failedInARow += 1;
         if (failedInARow >= IN_A_ROW) return { sent, stoppedBy };
       }
+      // After the office's answer is kept. What goes wrong here is this device's trouble and says nothing about the record.
+      if (answer) await onAnswer?.(next, answer.receipt, answer.asked, answer.answered);
     }
   });
 }
