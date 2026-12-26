@@ -68,9 +68,10 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
   useLayoutEffect(() => renew(today, onNow.current), [today, onNowId, renew]);
 
   const day = dayFromKey(form.date);
-  const notToday = form.date !== today && (
+  // A date that is no date is asked for at the button, with the rest that is missing.
+  const notToday = day !== null && form.date !== today && (
     <Message tone="warn">
-      <p>{t('log.notToday', { date: day ? format.day(day.toISOString()) : form.date })}</p>
+      <p>{t('log.notToday', { date: format.day(day.toISOString()) })}</p>
       <Button look="quiet" onClick={() => set('date', today)}>{t('log.useToday')}</Button>
     </Message>
   );

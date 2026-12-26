@@ -250,7 +250,8 @@ const PARTS = {
       await page.locator('input[type=date]').fill(days[1]);
       assert.equal(await said.count(), 2);
       await send.tap();
-      await page.locator('.message .badge-stored').waitFor();
+      // Hours go first: behind a slow office the log waits for every punch before it.
+      await page.locator('.message .badge-stored').waitFor({ timeout: 10_000 + 40 * SLOW_MS });
       const log = standIn.state.writes.filter((write) => write.path === '/v1/dailylog').map((write) => write.sent);
       assert.deepEqual(log.map((each) => [each.log_date, each.job_id]), [[days[1], 'TEST-1001']], `${view.label}: the log went with the day and job the worker gave it`);
       await shows(days[2], '', 'right after sending, an empty log of today');
