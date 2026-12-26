@@ -24,6 +24,9 @@ const TIME_RE = new RegExp(
 
 const LEAD_IN_RE = /\b(?:took|takes|tom[oó]|tard[eéó]|me\s+tom[oó]|me\s+tard[eé]|about|around|roughly|like|como|unos|unas|aproximadamente|for|por|en|in)\s*$/i;
 
+// The paper form's "Task / Item" column names the thing, not the action ("Can lights").
+const LEADING_VERB_RE = /^(?:i\s+)?(?:installed|ran|set|pulled|hung|mounted|trimmed|wired|terminated|labeled|labelled|finished|did|instal[eé]|corr[ií]|puse|jal[eé]|colgu[eé]|mont[eé]|conect[eé]|termin[eé]|etiquet[eé]|hice)\s+(?=\S)/i;
+
 function splitSegments(text: string): string[] {
   return text
     .replace(/[^\S\n]+/g, ' ')
@@ -63,7 +66,8 @@ export function parseSegment(segment: string): WorkRow {
     rest
       .replace(/\s+/g, ' ')
       .replace(/\s+([,.])/g, '$1')
-      .replace(/^[\s,.-]+|[\s,.-]+$/g, ''),
+      .replace(/^[\s,.-]+|[\s,.-]+$/g, '')
+      .replace(LEADING_VERB_RE, ''),
   ).slice(0, 80);
   return { taskItem: taskItem || capitalize(segment).slice(0, 80), qty, estTime, description: segment };
 }

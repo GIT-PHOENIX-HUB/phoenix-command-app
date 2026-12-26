@@ -98,7 +98,7 @@ describe("an electrician's day", () => {
     await tid(page, 'log-words').click();
     await tid(page, 'log-done').fill('Installed 24 can lights took about 2 hours. Set 8 boxes for the kitchen 45 minutes.');
     await tid(page, 'log-rows').waitFor();
-    assert.match(await tid(page, 'log-rows').innerText(), /24\s+Installed can lights\s+2 hours/);
+    assert.match(await tid(page, 'log-rows').innerText(), /24\s+Can lights\s+2 hours/);
     await tid(page, 'log-material').fill('Two 20 amp breakers');
     await tid(page, 'log-clockout').click();
     await tid(page, 'log-send').click();

@@ -50,7 +50,15 @@ export function composeBrief(facts: BriefFacts, t: T, now: Date): Brief {
   }
   today.push(t.n('brief.logs', facts.crew.filter((c) => c.logIn).length));
   if (facts.finished.length) {
-    const list = facts.finished.slice(0, 4).map((f) => (f.qty > 0 ? `${f.qty} ${f.task.toLowerCase()}` : f.task.toLowerCase()));
+    // The same task logged by two people is said once, with the quantities added up.
+    const merged = new Map<string, { task: string; qty: number }>();
+    for (const f of facts.finished) {
+      const key = f.task.trim().toLowerCase();
+      const hit = merged.get(key);
+      if (hit) hit.qty += f.qty;
+      else merged.set(key, { task: f.task.trim(), qty: f.qty });
+    }
+    const list = [...merged.values()].slice(0, 4).map((f) => (f.qty > 0 ? `${f.qty} ${f.task.toLowerCase()}` : f.task.toLowerCase()));
     today.push(t('brief.finished', { list: joinList(list, t) }));
   }
   if (facts.photos + facts.voiceNotes > 0) {

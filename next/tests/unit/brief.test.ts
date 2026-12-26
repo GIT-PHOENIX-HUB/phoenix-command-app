@@ -46,6 +46,11 @@ describe("owner's brief", () => {
     ]);
   });
 
+  it('says a task once when two people logged it, adding the quantities', () => {
+    const b = composeBrief(facts({ finished: [{ task: 'Can lights', qty: 24 }, { task: 'can lights ', qty: 6 }, { task: 'Boxes', qty: 8 }] }), en, now);
+    expect(b.today).toContain('Finished work logged: 30 can lights and 8 boxes.');
+  });
+
   it('flags an urgent request nobody has seen after 30 minutes, but not before', () => {
     const fresh = composeBrief(facts({ items: [item({ urgency: 'now', createdAt: ago(20) })] }), en, now);
     expect(fresh.stuck).toEqual([]);

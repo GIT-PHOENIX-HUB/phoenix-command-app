@@ -242,7 +242,7 @@ export const en: Record<string, string> = {
   'crew.in': 'On the clock since {time}',
   'crew.out': 'Clocked out · {dur}',
   'crew.none': 'Not clocked in',
-  'crew.log': 'log in',
+  'crew.log': 'log sent',
   'crew.noLog': 'no log yet',
 
   'brief.title': "Today's brief",

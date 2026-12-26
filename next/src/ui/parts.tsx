@@ -438,7 +438,7 @@ export function Saved({ entryIds, title, children }: { entryIds: string[]; title
     <div className="saved" data-testid="saved" data-state={allSent ? 'sent' : 'queued'}>
       <div className={`mark ${allSent ? '' : 'queued'}`}>{allSent ? <IconCheck size={64} /> : <IconPhone size={56} />}</div>
       <h1 className="h1">{title ?? t('saved.title')}</h1>
-      <p>{allSent ? t('saved.sent') : t('saved.phone')}</p>
+      <p>{allSent ? t('saved.sent') : app.auth === 'expired' ? t('auth.expired') : t('saved.phone')}</p>
       {children}
       <button className="btn primary" onClick={() => go(homeRoute(app.me?.role ?? 'tech'))} data-testid="saved-home">
         {t('saved.home')}

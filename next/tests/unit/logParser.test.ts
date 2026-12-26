@@ -6,9 +6,9 @@ describe('turning speech into log rows', () => {
   it('handles the example from the vision document', () => {
     const rows = parseWorkRows('Installed 24 can lights took about 2 hours. Ran 12 switch legs about an hour and a half. Set 8 boxes for the kitchen 45 minutes.');
     expect(rows.map(({ taskItem, qty, estTime }) => ({ taskItem, qty, estTime }))).toEqual([
-      { taskItem: 'Installed can lights', qty: 24, estTime: '2 hours' },
-      { taskItem: 'Ran switch legs', qty: 12, estTime: 'an hour and a half' },
-      { taskItem: 'Set boxes for the kitchen', qty: 8, estTime: '45 minutes' },
+      { taskItem: 'Can lights', qty: 24, estTime: '2 hours' },
+      { taskItem: 'Switch legs', qty: 12, estTime: 'an hour and a half' },
+      { taskItem: 'Boxes for the kitchen', qty: 8, estTime: '45 minutes' },
     ]);
     expect(rows[0].description).toBe('Installed 24 can lights took about 2 hours');
   });
@@ -20,8 +20,8 @@ describe('turning speech into log rows', () => {
       { qty: 12, estTime: 'hora y media' },
       { qty: 8, estTime: '45 minutos' },
     ]);
-    expect(rows[0].taskItem).toBe('Instalé luces empotradas');
-    expect(rows[2].taskItem).toBe('Puse cajas en la cocina');
+    expect(rows[0].taskItem).toBe('Luces empotradas');
+    expect(rows[2].taskItem).toBe('Cajas en la cocina');
   });
 
   it('does not mistake wire sizes, amps or decimals for a quantity', () => {
@@ -33,7 +33,7 @@ describe('turning speech into log rows', () => {
   it('understands half hours and "an hour"', () => {
     expect(parseSegment('Labeled the panel half an hour').estTime).toBe('half an hour');
     expect(parseSegment('Etiqueté el panel media hora').estTime).toBe('media hora');
-    expect(parseSegment('Hung 6 fixtures in an hour')).toMatchObject({ qty: 6, estTime: 'an hour', taskItem: 'Hung fixtures' });
+    expect(parseSegment('Hung 6 fixtures in an hour')).toMatchObject({ qty: 6, estTime: 'an hour', taskItem: 'Fixtures' });
     expect(parseSegment('Trimmed 30 devices 90 min')).toMatchObject({ qty: 30, estTime: '90 min' });
   });
 

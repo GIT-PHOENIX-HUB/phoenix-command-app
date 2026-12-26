@@ -145,13 +145,15 @@ export function CrewList({ crew }: { crew: CrewFact[] }) {
     <section className="card" data-testid="crew">
       <h2 className="h2">{t('inbox.crew')}</h2>
       {crew.map((c) => (
-        <div className="row wrap" key={c.id}>
-          <b style={{ minWidth: 70 }}>{c.name}</b>
-          <span className="grow muted">
+        <div className="list-item" key={c.id} style={{ flexDirection: 'column', gap: 4 }}>
+          <div className="row" style={{ width: '100%' }}>
+            <b className="grow">{c.name}</b>
+            {c.status !== 'none' && <span className={`tag ${c.logIn ? 'done' : ''}`}>{t(c.logIn ? 'crew.log' : 'crew.noLog')}</span>}
+          </div>
+          <span className="muted">
             {c.status === 'in' ? t('crew.in', { time: t.time(c.since!) }) : c.status === 'out' ? t('crew.out', { dur: formatDuration(c.minutesToday) }) : t('crew.none')}
             {c.jobName ? ` · ${c.jobName}` : ''}
           </span>
-          {c.status !== 'none' && <span className={`tag ${c.logIn ? 'done' : ''}`}>{t(c.logIn ? 'crew.log' : 'crew.noLog')}</span>}
         </div>
       ))}
     </section>
