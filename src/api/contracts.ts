@@ -1,0 +1,295 @@
+/**
+ * The request and answer shapes of the Phoenix gateway, as its routes define
+ * them today (python-runtime: routes/v1_field.py, v3_chat.py, v1_files.py,
+ * v1_sf.py). Everything the app sends goes through a builder in this file.
+ */
+import type { LogRecord, Punch } from '../field/types.ts';
+
+export const MAX_CHAT_LENGTH = 4000;
+export const MAX_CHAT_MESSAGES = 200;
+
+export interface TimePunchBody {
+  action: 'in' | 'out';
+  lat: number;
+  lng: number;
+  accuracy_m?: number;
+  job_id?: string;
+  /** The same on every try, so the office keeps one. */
+  client_id: string;
+  punched_at: string;
+  located_at: string;
+  /** On an "out": the `client_id` of the clock-in it ends, when this phone knows it. */
+  in_client_id?: string;
+  reason?: string;
+  needs_look?: string;
+}
+
+export interface JobSwitchBody {
+  client_id: string;
+  punched_at: string;
+  /** Left out when only the office knows the open job. */
+  from_job_id?: string;
+  to_job_id: string;
+  lat: number;
+  lng: number;
+  accuracy_m?: number;
+  located_at: string;
+  in_client_id?: string;
+  needs_look?: string;
+}
+
+function placeFields({ place }: Punch) {
+  if (!place || !Number.isFinite(place.lat) || !Number.isFinite(place.lng)) {
+    throw new Error('A punch cannot be sent without a location');
+  }
+  return {
+    lat: place.lat,
+    lng: place.lng,
+    ...(place.accuracy !== null && Number.isFinite(place.accuracy) ? { accuracy_m: place.accuracy } : {}),
+    located_at: place.at,
+  };
+}
+
+const inField = ({ inId }: Punch) => (inId ? { in_client_id: inId } : {});
+const lookField = ({ look, lookSent = look }: Punch) => (lookSent ? { needs_look: lookSent } : {});
+
+export function buildTimePunch(punch: Punch): TimePunchBody {
+  if (punch.action === 'switch') throw new Error('A switch is sent as a switch');
+  return {
+    action: punch.action,
+    ...placeFields(punch),
+    ...(punch.job ? { job_id: punch.job.id } : {}),
+    client_id: punch.id,
+    punched_at: punch.at,
+    ...inField(punch),
+    // Half of a switch from an older app. The office takes that reason only on a switch.
+    ...(punch.reason === 'switch_out' || punch.reason === 'switch_in' ? {} : { reason: punch.reason }),
+    ...lookField(punch),
+  };
+}
+
+/** Leaving one job and starting the next is one request, so the office has both or neither. */
+export function buildJobSwitch(punch: Punch): JobSwitchBody {
+  if (punch.action !== 'switch' || !punch.job) throw new Error('A switch needs a job to go to');
+  return {
+    client_id: punch.id,
+    punched_at: punch.at,
+    ...(punch.fromJob ? { from_job_id: punch.fromJob.id } : {}),
+    to_job_id: punch.job.id,
+    ...placeFields(punch),
+    ...inField(punch),
+    ...lookField(punch),
+  };
+}
+
+export interface DailyLogBody {
+  job_id: string;
+  hours: number;
+  crew: string;
+  materials_used: string;
+  work_performed: string;
+  flags?: string;
+  /** The working day the log is about. */
+  log_date: string;
+  /** The same on every try, so the office keeps one. */
+  client_id: string;
+}
+
+const PHASE_NAMES = { rough: 'Rough-in', trim: 'Trim-out', service: 'Service' } as const;
+
+/** The office reads these lines, so their labels are always in English. */
+export function buildDailyLog(log: LogRecord): DailyLogBody {
+  const { form } = log;
+  const line = (label: string, value: string) => (value.trim() ? `${label}: ${value.trim()}` : '');
+  const items = form.items
+    .filter((item) => item.task.trim())
+    .map((item) => [
+      `- ${item.task.trim()}`,
+      item.qty.trim() ? `qty ${item.qty.trim()}` : '',
+      item.time.trim() ? `time ${item.time.trim()}` : '',
+      item.finished ? '' : 'NOT FINISHED',
+    ].filter(Boolean).join(', '));
+  const work = [
+    `Phase: ${PHASE_NAMES[form.phase]}`,
+    form.work.trim(),
+    ...items,
+  ].filter(Boolean).join('\n');
+  const flags = [
+    line('Date', form.date),
+    line('Not finished', form.unfinished),
+    line('Needed next', form.needed),
+    form.photos.length ? `Photos: ${form.photos.length}` : '',
+    line('Signed by technician', form.techSigned ? form.techName : ''),
+    line('Signed by lead', form.leadSigned ? form.leadName : ''),
+  ].filter(Boolean).join('\n');
+
+  return {
+    job_id: form.job?.id ?? '',
+    hours: Number(form.hours),
+    crew: form.crew.trim(),
+    materials_used: form.materials.trim() || 'None',
+    work_performed: work,
+    ...(flags ? { flags } : {}),
+    log_date: form.date,
+    client_id: log.id,
+  };
+}
+
+export interface WriteReceipt {
+  /** True only when the gateway says it keeps the record and names it. */
+  stored: boolean;
+  officeId: string;
+  /** The time the gateway kept for the record, when it gives one. */
+  keptAt: string | null;
+  /** The office's own time when this arrived. Null on a repeat, which gives the time of the first arrival. */
+  receivedAt: string | null;
+  /** Kept, and a person at the office still has to settle it. */
+  officeLook: boolean;
+}
+
+interface Stamped {
+  _readiness?: unknown;
+  _scaffold?: unknown;
+  _mock?: unknown;
+  [key: string]: unknown;
+}
+
+function isLive(body: Stamped): boolean {
+  return body._readiness === 'live' && body._scaffold !== true && body._mock !== true;
+}
+
+const arrival = (body: Stamped) => ({
+  receivedAt: typeof body.received_at === 'string' && body.repeat !== true ? body.received_at : null,
+  officeLook: body.on_hold === true,
+});
+
+export function readPunchReceipt(payload: unknown): WriteReceipt {
+  const body = (payload ?? {}) as Stamped;
+  const officeId = typeof body.punch_id === 'string' ? body.punch_id : '';
+  const keptAt = [body.punched_at, body.ts].find((value) => typeof value === 'string') as string | undefined;
+  return {
+    stored: isLive(body) && body.stored === true && officeId !== '',
+    officeId,
+    keptAt: keptAt ?? null,
+    ...arrival(body),
+  };
+}
+
+export function readLogReceipt(payload: unknown): WriteReceipt {
+  const body = (payload ?? {}) as Stamped;
+  const officeId = typeof body.log_id === 'string' ? body.log_id : '';
+  return { stored: isLive(body) && body.stored === true && officeId !== '', officeId, keptAt: null, ...arrival(body) };
+}
+
+export function readPhotoReceipt(payload: unknown): WriteReceipt {
+  const body = (payload ?? {}) as Stamped;
+  const officeId = typeof body.photo_id === 'string' ? body.photo_id : '';
+  return { stored: isLive(body) && body.stored === true && officeId !== '', officeId, keptAt: null, ...arrival(body) };
+}
+
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export function buildChat(turns: ChatTurn[]): { messages: ChatTurn[] } {
+  const messages = turns
+    .map(({ role, content }) => ({ role, content: content.trim() }))
+    .filter((turn) => turn.content)
+    .slice(-MAX_CHAT_MESSAGES);
+  while (messages[0]?.role === 'assistant') messages.shift();
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== 'user') throw new Error('A chat request must end with a question');
+  if (last.content.length > MAX_CHAT_LENGTH) throw new Error('The question is too long');
+  return { messages };
+}
+
+export interface ReadResult<T> {
+  /** False when the gateway answered but could not reach the source. */
+  known: boolean;
+  items: T[];
+  /** How many there are at the source; the gateway passes on only the first page. */
+  total: number;
+  gaps: string[];
+}
+
+export interface Job {
+  id: string;
+  title: string;
+  detail: string;
+  status: string;
+}
+
+function gapsOf(body: Stamped): string[] {
+  return Array.isArray(body._gaps) ? body._gaps.map(String) : [];
+}
+
+const text = (value: unknown): string => (
+  typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
+);
+
+/**
+ * The jobs route answers 200 with an empty list when Service Fusion cannot be
+ * reached, so an empty list counts as "no jobs" only on a live answer.
+ */
+export function readJobs(payload: unknown): ReadResult<Job> {
+  const body = (payload ?? {}) as Stamped;
+  const rows = Array.isArray(body.items) ? (body.items as Record<string, unknown>[]) : [];
+  const items = rows
+    .map((row) => {
+      const id = text(row.number) || text(row.id);
+      return {
+        id,
+        title: text(row.customer_name) || id,
+        detail: text(row.description),
+        status: text(row.status),
+      };
+    })
+    .filter((job) => job.id);
+  const total = Number((body._meta as Record<string, unknown> | undefined)?.totalCount);
+  return {
+    known: isLive(body),
+    items,
+    total: Number.isFinite(total) ? Math.max(total, items.length) : items.length,
+    gaps: gapsOf(body),
+  };
+}
+
+export interface CrewMember {
+  name: string;
+  job: string;
+}
+
+export function readCrew(payload: unknown): ReadResult<CrewMember> {
+  const body = (payload ?? {}) as Stamped;
+  const rows = Array.isArray(body.crew) ? (body.crew as unknown[]) : [];
+  const items = rows.map((row) => {
+    if (typeof row === 'string') return { name: row.trim(), job: '' };
+    const record = (row ?? {}) as Record<string, unknown>;
+    return { name: text(record.name) || text(record.tech), job: text(record.job_id) || text(record.job) };
+  }).filter((member) => member.name);
+  return { known: isLive(body), items, total: items.length, gaps: gapsOf(body) };
+}
+
+export type FileRoot = 'phoenix_home' | 'memory';
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  folder: boolean;
+  size: number | null;
+}
+
+export function readTree(payload: unknown): FileEntry[] {
+  const body = (payload ?? {}) as Stamped;
+  const rows = Array.isArray(body.entries) ? (body.entries as Record<string, unknown>[]) : [];
+  return rows
+    .map((row) => ({
+      name: text(row.name),
+      path: text(row.path),
+      folder: row.type === 'dir',
+      size: typeof row.size === 'number' ? row.size : null,
+    }))
+    .filter((entry) => entry.name)
+    .sort((a, b) => Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name));
+}
