@@ -494,6 +494,8 @@ try {
         } catch (error) {
           failed = true;
           tally[name].failed += 1;
+          // A page a failed step left open would send its punches into the next one.
+          await Promise.all(browser.contexts().map((context) => context.close()));
           console.error(`${name}, turn ${turn + 1}: ${error.message.split('\n')[0]}`);
         }
       }
