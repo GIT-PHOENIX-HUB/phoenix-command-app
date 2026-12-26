@@ -12,12 +12,28 @@ import {
 } from './contracts.ts';
 import type { ChatTurn, CrewMember, FileEntry, FileRoot, Job, ReadResult, WriteReceipt } from './contracts.ts';
 import { GatewayProblem, problemFromResponse } from './errors.ts';
+import {
+  PROPOSED_ROUTES,
+  buildIdea,
+  readBilling,
+  readIdeaReceipt,
+  readLesson,
+  readLessons,
+  readPerformance,
+  readReview,
+  readWeather,
+} from './proposed.ts';
+import type { BillingJob, CrewCount, Review, Weather } from './proposed.ts';
+import type { Lesson } from '../learn/types.ts';
+import type { Idea } from '../me/ideas.ts';
 import { photoType } from '../field/photosending.ts';
 import type { LogRecord, Punch } from '../field/types.ts';
 
 const REQUEST_TIMEOUT_MS = 20_000;
 /** The gateway gives the model 60 seconds before it answers with an error itself. */
 const CHAT_TIMEOUT_MS = 75_000;
+/** The lesson service sleeps between uses and can take half a minute to wake. */
+const LESSON_TIMEOUT_MS = 45_000;
 /** Up to 20 MB over a weak signal. */
 const PHOTO_TIMEOUT_MS = 180_000;
 
@@ -37,6 +53,16 @@ export interface GatewayClient {
   crew(token: string): Promise<ReadResult<CrewMember>>;
   files(root: FileRoot, path: string, token: string): Promise<FileEntry[]>;
   file(root: FileRoot, path: string, token: string): Promise<{ content: string | null; size: number | null }>;
+
+  // The rest ask for routes the gateway does not have yet. See proposed.ts.
+  lesson(day: string, token: string): Promise<ReadResult<Lesson>>;
+  lessons(token: string): Promise<ReadResult<Lesson>>;
+  weather(day: string, token: string): Promise<ReadResult<Weather>>;
+  review(token: string): Promise<ReadResult<Review>>;
+  billing(from: string, to: string, token: string): Promise<ReadResult<BillingJob>>;
+  performance(from: string, to: string, token: string): Promise<ReadResult<CrewCount>>;
+  /** Sent without a token, so the idea cannot be tied to the worker who wrote it. */
+  sendIdea(idea: Idea): Promise<{ stored: boolean; officeId: string }>;
 }
 
 export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: ClientOptions): GatewayClient {
@@ -134,6 +160,27 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
         content: typeof answer?.content === 'string' ? answer.content : null,
         size: typeof answer?.size === 'number' ? answer.size : null,
       };
+    },
+    async lesson(day, token) {
+      return readLesson(await request(`${PROPOSED_ROUTES.lessonToday}${query({ day })}`, { token, timeoutMs: LESSON_TIMEOUT_MS }));
+    },
+    async lessons(token) {
+      return readLessons(await request(PROPOSED_ROUTES.lessons, { token, timeoutMs: LESSON_TIMEOUT_MS }));
+    },
+    async weather(day, token) {
+      return readWeather(await request(`${PROPOSED_ROUTES.weather}${query({ day })}`, { token }));
+    },
+    async review(token) {
+      return readReview(await request(PROPOSED_ROUTES.review, { token }));
+    },
+    async billing(from, to, token) {
+      return readBilling(await request(`${PROPOSED_ROUTES.billing}${query({ from, to })}`, { token }));
+    },
+    async performance(from, to, token) {
+      return readPerformance(await request(`${PROPOSED_ROUTES.performance}${query({ from, to })}`, { token }));
+    },
+    async sendIdea(idea) {
+      return readIdeaReceipt(await request(PROPOSED_ROUTES.ideas, { method: 'POST', body: buildIdea(idea) }));
     },
   };
 }
