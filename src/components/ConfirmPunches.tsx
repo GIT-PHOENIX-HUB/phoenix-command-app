@@ -21,6 +21,7 @@ const ConfirmPunches: React.FC<{ field: Field }> = ({ field }) => {
     <section className="confirm" aria-labelledby="confirm-title">
       <h2 id="confirm-title"><ShieldQuestion size={26} aria-hidden="true" /> {t('confirm.title')}</h2>
       <p>{t('confirm.lead')}</p>
+      <p><strong>{t('confirm.tellOffice')}</strong></p>
       <ul className="confirm-list">
         {rows.map(({ kind, id, text }) => (
           <li key={id} className="confirm-one">

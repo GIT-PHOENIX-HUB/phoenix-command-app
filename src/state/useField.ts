@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { gateway } from '../api/gateway.ts';
 import type { Problem } from '../api/errors.ts';
 import { clockWatch } from '../field/clockwatch.ts';
 import { clockwork } from '../field/clockwork.ts';
-import type { Notice } from '../field/clockwork.ts';
+import type { ClockView, Notice, OfficeWord } from '../field/clockwork.ts';
 import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
 import { keptList } from '../field/late.ts';
 import type { LatePunch } from '../field/late.ts';
@@ -20,12 +20,13 @@ import { quickPlace, warmPlace } from '../field/place.ts';
 import { requestFrom, withAnswers } from '../field/requests.ts';
 import type { RequestForm, RequestRecord } from '../field/requests.ts';
 import { sendEverything } from '../field/sending.ts';
+import { SETTLE_MS, steady } from '../field/steady.ts';
 import { DeviceFullError, PUNCH_RESERVE, deviceLock, recordList, windowShare } from '../field/store.ts';
 import { markAhead, markClock } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { Claim, JobRef, LogForm, LogRecord, OpenShift, PhotoSend, Punch, Sendable } from '../field/types.ts';
 import { answerLog, logsToConfirm, shownLogs } from '../field/unsigned.ts';
-import type { ClockStatus, WriteReceipt } from '../api/contracts.ts';
+import type { ClockStatus, PunchAtOffice, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
 import { leftScreen } from './browser.ts';
 
@@ -59,6 +60,20 @@ export interface Field {
   held: Punch[];
   /** The office's last answer about this worker's clock. Null until it gives one. */
   office: ClockStatus | null;
+  /** The office's own list of the worker's punches. Null until there is one, and without a sign-in. */
+  listed: PunchAtOffice[] | null;
+  /** The first day that list was asked about. Null until the office answered about it in this window. */
+  listedFrom: string | null;
+  /** Whether the office's hours are its word of now. */
+  officeWord: OfficeWord;
+  /** The clock's buttons changed by themselves a moment ago, and no press is taken yet. */
+  settling: boolean;
+  /** A screen says what decides its own buttons besides the clock, such as the job a tap on "Clock in" starts. */
+  shows: (screen: string, key: string) => void;
+  /** That screen is gone. */
+  leaves: (screen: string) => void;
+  /** Whether a press may be taken now. When not, the worker is told that it was not. */
+  taken: () => boolean;
   /** Logs and photos that are only on this device, and punches, but not the log being written. */
   onlyHere: number;
   /** Whether the browser agreed never to clear this device's records by itself. Null until it answers. */
@@ -82,6 +97,9 @@ export interface Field {
 }
 
 const isWaiting = (record: Sendable) => record.state === 'waiting' || record.state === 'needs_place';
+
+/** What decides which of the clock's buttons stand where, and how far down the page. */
+const buttonsOf = ({ state, toConfirm, held }: ClockView): string => [state.status, Boolean(state.elsewhere), toConfirm.length, held.length].join('|');
 
 /** Everything the worker records on this device, and its way to the office. */
 export function useField(person: Person, getToken: Auth['getToken'], online: boolean, visit: string | null): Field {
@@ -141,6 +159,24 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       }
     },
   }), [punchList, id, watch]);
+  // A worker who signed out, or another worker's sign-in, ends this clock: what it still hears from the office is not used.
+  // It is started here too: React's development mode runs every effect, its end and the effect again when a screen opens.
+  useEffect(() => {
+    clock.start();
+    return () => clock.stop();
+  }, [clock]);
+
+  const guard = useMemo(() => steady(), []);
+  const [settling, setSettling] = useState(false);
+  const settleTimer = useRef<ReturnType<typeof setTimeout>>();
+  const moved = useCallback(() => {
+    setSettling(true);
+    clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => setSettling(false), SETTLE_MS);
+  }, []);
+  useEffect(() => () => clearTimeout(settleTimer.current), []);
+  const shows = useCallback((screen: string, key: string) => { if (guard.shown(screen, key, performance.now())) moved(); }, [guard, moved]);
+  const leaves = useCallback((screen: string) => guard.forget(screen), [guard]);
 
   const sender = useMemo(() => {
     const getToken = () => tokenRef.current({ ask: asking.current, owner: id });
@@ -244,14 +280,28 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     await send();
   }, [clock, reload, send]);
 
+  const taken = useCallback(() => {
+    const now = performance.now();
+    const may = guard.taken(now);
+    // The words about a press that was not taken go with the next one that is.
+    setNotice((current) => (may ? (current === 'not_taken' ? null : current) : guard.refusal(now)));
+    return may;
+  }, [guard]);
+
   const press = useCallback(async (action: ClockAction, job: JobRef | null = null) => {
+    if (!taken()) return false;
     setNotice(null);
     const { ok, notice: why } = await clock.press(action, job, { inView: inView.current });
     if (why) setNotice(why);
+    // The buttons this press leads to are the worker's own doing.
+    if (ok) {
+      guard.own('clock', buttonsOf(clock.view()));
+      guard.punched(performance.now());
+    }
     reload();
     if (ok) void (punchList.read().some((punch) => punch.state === 'needs_place') ? locate() : send());
     return ok;
-  }, [clock, punchList, reload, locate, send]);
+  }, [clock, guard, taken, punchList, reload, locate, send]);
 
   const keepAgain = useCallback(async () => {
     const kept = await clock.keepAgain();
@@ -297,9 +347,10 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       setNotice('device_full');
       return;
     }
+    guard.own('clock', buttonsOf(clock.view()));
     reload();
     await send();
-  }, [clock, logList, reload, send]);
+  }, [clock, guard, logList, reload, send]);
 
   const sendAgain = useCallback(async (id: string) => {
     const reset = <T extends Sendable>(all: T[]) => all.map((record) => (
@@ -379,6 +430,13 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   // Asked again after the first record, because a browser may say no to an app nobody has used yet.
   const [lasting, setLasting] = useState<boolean | null>(null);
   const view = clock.view();
+  const buttons = buttonsOf(view);
+  // At the moment the screen is changed: before it is painted and before any press on it. It has no list of what to watch,
+  // on purpose. The clock is read from outside React while drawing, and React sometimes draws, sees that none of its own
+  // state changed and throws that drawing away: it keeps the new list but does not run the check, so at the next drawing
+  // the list looks unchanged and the check never runs. Without a list it runs at every drawing that reaches the screen,
+  // and `guard` compares with its own memory.
+  useLayoutEffect(() => { if (guard.shown('clock', buttons, performance.now())) moved(); });
   const used = view.punches.length + logs.length > 0;
   useEffect(() => {
     if (lasting) return;
@@ -408,6 +466,13 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     office: view.office,
     leftOpen: view.leftOpen,
     late: view.late,
+    listed: view.listed,
+    listedFrom: view.listedFrom,
+    settling,
+    shows,
+    leaves,
+    taken,
+    officeWord: signedIn && !online ? 'unreached' : view.word,
     onlyHere: onlyHere(leaving(punches, shown, null, mine)) + olderCount(older),
     lasting,
     sending,

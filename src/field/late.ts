@@ -30,7 +30,8 @@ export interface LatePunch {
 /** The office's list as the device keeps it, for when the app is opened with no signal. */
 export interface KeptList {
   read(): PunchAtOffice[] | null;
-  write(list: PunchAtOffice[]): void;
+  /** `askedAt`: when the office was asked for this list. One that was asked for before the list already kept is not written. */
+  write(list: PunchAtOffice[], askedAt: number): void;
 }
 
 /**
@@ -70,22 +71,28 @@ export const lateForToday = (late: LatePunch[], now: Date): LatePunch[] => [
   ...lateOnDay(late, now),
 ];
 
-/** Only the punches that `latePunches` may have a word about are kept. */
-export const keptList = (storage: KeyValue, key: string): KeptList => ({
-  read() {
+export const keptList = (storage: KeyValue, key: string): KeptList => {
+  /** The list and when it was asked for. A list kept before this was written down is an array by itself. */
+  const stored = (): { askedAt: number; list: PunchAtOffice[] } | null => {
     try {
       const kept: unknown = JSON.parse(storage.getItem(key) ?? 'null');
-      const whole = Array.isArray(kept) && kept.every((each) => typeof each?.id === 'string' && !Number.isNaN(Date.parse(each.at)));
-      return whole ? kept as PunchAtOffice[] : null;
+      const { askedAt, list } = Array.isArray(kept) ? { askedAt: 0, list: kept } : (kept ?? {}) as { askedAt?: unknown; list?: unknown };
+      const whole = Array.isArray(list) && list.every((each) => typeof each?.id === 'string' && typeof each.counts === 'boolean' && !Number.isNaN(Date.parse(each.at)));
+      return whole ? { askedAt: typeof askedAt === 'number' ? askedAt : 0, list: list as PunchAtOffice[] } : null;
     } catch {
       return null;
     }
-  },
-  write(list) {
-    try {
-      storage.setItem(key, JSON.stringify(list.filter(({ late }) => late !== false)));
-    } catch {
-      // No room: this window still has the list, and the next one asks the office.
-    }
-  },
-});
+  };
+  return {
+    read: () => stored()?.list ?? null,
+    write(list, askedAt) {
+      // Another window, or a clock that was stopped, may have asked later and written first.
+      if ((stored()?.askedAt ?? 0) > askedAt) return;
+      try {
+        storage.setItem(key, JSON.stringify({ askedAt, list }));
+      } catch {
+        // No room: this window still has the list, and the next one asks the office.
+      }
+    },
+  };
+};

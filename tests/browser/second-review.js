@@ -48,9 +48,11 @@ try {
       const old = punch({ id: `forgot-${lang}`, at: ago(30) });
       assert.equal((await office.sendPunch(old, worker.token)).stored, true);
       await open();
-      await page.getByRole('heading', { name: t('clock.stillWorking') }).waitFor();
+      await page.getByRole('heading', { name: t('clock.restartTitle') }).waitFor();
       await button(t('clock.stop')).waitFor();
       await shot(page, 'morning-both-choices');
+      // The buttons came with the office's word a moment ago, and take no press for a second: see src/field/steady.ts.
+      await page.locator('.settling').waitFor({ state: 'detached' });
       await button(t('clock.forgotOut')).tap();
       await page.getByText(t('clock.restartHelp')).waitFor();
       await page.getByLabel(t('job.type')).fill(JOB_B.id);

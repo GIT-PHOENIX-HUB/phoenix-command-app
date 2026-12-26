@@ -5,7 +5,8 @@ import ConfirmPunches from './components/ConfirmPunches';
 import HeldPunches from './components/HeldPunches';
 import SettingsPanel from './components/SettingsPanel';
 import SignInFirst from './components/SignInFirst';
-import SyncBar from './components/SyncBar';
+import SyncBar, { PressAnswer } from './components/SyncBar';
+import type { SyncPart } from './components/SyncBar';
 import { Button } from './components/ui';
 import { emptyLog, isStarted, recentJobs } from './field/log.ts';
 import { isOwnerKey, isShut, lastSignedOut, offlineOwner, openFor, shutFor } from './field/owner.ts';
@@ -151,6 +152,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
   const scheduled = useMemo<JobRef[]>(() => (
     jobs.status === 'ready' && jobs.data.known ? jobs.data.items.map(({ id, title }) => ({ id, title })) : []
   ), [jobs]);
+  const scheduleState = jobs.status === 'ready' && !jobs.data.known ? 'problem' : jobs.status;
   const recent = useMemo(
     () => recentJobs([...field.logs.map((log) => log.form.job), ...field.punches.map((punch) => punch.job)]),
     [field.logs, field.punches],
@@ -179,6 +181,10 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
     else await field.send({ ask: true });
   };
 
+  const bar = (part: SyncPart) => <SyncBar field={field} draft={draft.form} online={online} onSignIn={() => void signInToSend()} part={part} />;
+  // On the two screens with the clock's buttons nothing that comes and goes stands above them.
+  const clocks = screen === 'home' || screen === 'clock';
+
   return (
     <>
       <Shell
@@ -187,11 +193,11 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
         onSettings={() => setSettings(true)}
         unsigned={signedIn ? null : { name: person.name, online, onSignIn: () => void auth.signIn() }}
         answers={unreadAnswers(field.requests, answersRead)}
-        bar={<SyncBar field={field} draft={draft.form} online={online} onSignIn={() => void signInToSend()} />}
+        bar={clocks ? null : bar('all')}
       >
         {/* On every screen: it is the first thing the worker has to answer after signing in. */}
         <ConfirmPunches field={field} />
-        {(screen === 'home' || screen === 'clock') && <HeldPunches field={field} />}
+        {clocks && <HeldPunches field={field} />}
         {screen === 'home' && (
           <HomeScreen
             name={person.name}
@@ -209,9 +215,11 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
             requestRoute={signedIn ? route : 'unknown'}
             onGo={go}
             onAsk={ask}
+            way={bar('way')}
           />
         )}
-        {screen === 'clock' && <ClockScreen field={field} scheduled={scheduled} recent={recent} />}
+        {screen === 'clock' && <ClockScreen field={field} way={bar('way')} schedule={signedIn ? scheduleState : 'ready'} scheduled={scheduled} recent={recent} />}
+        {clocks && <PressAnswer field={field} />}
         {screen === 'log' && (
           <LogScreen
             person={person}

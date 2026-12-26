@@ -5,6 +5,7 @@ import { Button, Card, Field, Message, Reads } from '../components/ui';
 import { dayFromKey, dayKey } from '../field/worktime.ts';
 import type { Auth, Person } from '../hooks/useAuth';
 import { useLanguage } from '../i18n/LanguageContext';
+import { DOUBT_TEXT } from '../i18n/record.ts';
 import type { TextKey } from '../i18n/translations.ts';
 import { readAnswers } from '../learn/quiz.ts';
 import { GOALS_KEY, MAX_GOALS_A_DAY, MAX_GOAL_LENGTH, addGoal, dropGoal, goalsFor, readGoals, saveGoals, setGoalDone } from '../me/goals.ts';
@@ -97,8 +98,9 @@ const MeScreen: React.FC<MeScreenProps> = ({ person, field, goals, getToken }) =
   const today = dayKey(now);
   const [review, reloadReview] = useReading(async () => gateway.review(await getToken()), [person.id]);
   const found = useMemo(() => progress({
-    punches: field.punches, late: field.late, onHold: field.office?.onHold, logs: field.logs, goals: goals.rows, answers: readAnswers(localStorage, person.id), now,
-  }), [field.punches, field.late, field.office, field.logs, goals.rows, person.id, now]);
+    punches: field.punches, late: field.late, onHold: field.office?.onHold, leftOpen: field.leftOpen.length, listed: field.listed,
+    listedFrom: field.listedFrom, asked: field.officeWord === 'current', logs: field.logs, goals: goals.rows, answers: readAnswers(localStorage, person.id), now,
+  }), [field.punches, field.late, field.office, field.leftOpen, field.listed, field.listedFrom, field.officeWord, field.logs, goals.rows, person.id, now]);
   const said = feedback(found);
 
   return (
@@ -119,6 +121,15 @@ const MeScreen: React.FC<MeScreenProps> = ({ person, field, goals, getToken }) =
               <div><dt>{t('me.goalsMet')}</dt><dd>{t('me.outOf', { part: found.goals.met, whole: found.goals.set })}</dd></div>
               <div><dt>{t('me.quizRight')}</dt><dd>{t('me.outOf', { part: found.quiz.right, whole: found.quiz.answered })}</dd></div>
             </dl>
+            {found.officeDiffers && <Message tone="info">{t('office.differs')}</Message>}
+            {!found.officeDiffers && found.officeElsewhere && <Message tone="info">{t('office.counted')}</Message>}
+            {found.doubts.length > 0 && (
+              <Message tone="warn">
+                <p>{t('me.doubts')}</p>
+                <ul className="said">{found.doubts.map(({ day, why }) => <li key={`${day.getTime()} ${why}`}><strong>{format.day(day)}</strong> {t(DOUBT_TEXT[why])}</li>)}</ul>
+              </Message>
+            )}
+            {field.officeWord === 'unreached' && <Message tone="info">{t('office.unreached')}</Message>}
             {said.better.length > 0 && (
               <div className="better">
                 <p className="group-label">{t('me.better')}</p>

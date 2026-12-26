@@ -91,13 +91,16 @@ async function walk(browser, lang, workersFrom) {
     assert.ok(others.filter(({ primary }) => primary).every(({ y }) => y < missed.y), 'below the main button');
   };
 
-  /** Opens "Where I stand": does it call every punch clean? */
-  const callsClean = async ({ page, go }) => {
+  /** Opens "Where I stand", which calls every punch clean only once the office has answered. True when it says what is expected. */
+  const callsClean = async ({ page, go }, expected) => {
     await go('nav.more');
     await go('me.title');
     await page.getByRole('heading', { name: t('me.title'), exact: true }).waitFor();
     await page.locator('.message-good .said').first().waitFor();
-    return (await page.getByText(t('me.goodCleanClock'), { exact: true }).count()) > 0;
+    const words = page.getByText(t('me.goodCleanClock'), { exact: true });
+    if (expected) await words.waitFor();
+    else await page.waitForTimeout(1_000);
+    return (await words.count() > 0) === expected;
   };
   const clockIn = async ({ page, go }) => {
     await page.getByLabel(t('job.type')).fill(JOB_A.id);
@@ -139,7 +142,7 @@ async function walk(browser, lang, workersFrom) {
   await first.page.locator('.timecard .late-note').waitFor();
   await plain(first.page, '.timecard');
   await shot(first.page, 'this-phone-today');
-  assert.equal(await callsClean(first), false, 'a late punch is not clean');
+  assert.ok(await callsClean(first, false), 'a late punch is not clean');
   await shot(first.page, 'where-i-stand');
 
   // Closed and opened with no signal: the phone still knows.
@@ -207,7 +210,7 @@ async function walk(browser, lang, workersFrom) {
   await sixth.open();
   await clockIn(sixth);
   await sixth.page.locator('.rows .badge-stored').waitFor();
-  assert.equal(await callsClean(sixth), true, 'the words are there when they are true');
+  assert.ok(await callsClean(sixth, true), 'the words are there when they are true');
   await shot(sixth.page, 'where-i-stand-clean');
 
   await sixth.context.route(`${GATEWAY}/**`, (route) => route.abort());
@@ -215,7 +218,7 @@ async function walk(browser, lang, workersFrom) {
   await pause(sixth.page);
   await sixth.go('clock.takeBreak');
   await sixth.page.locator('.face-break').waitFor();
-  assert.equal(await callsClean(sixth), false, 'not sent');
+  assert.ok(await callsClean(sixth, false), 'not sent');
   await shot(sixth.page, 'where-i-stand-not-sent');
 
   // Four punches, of which the office takes some and fails on the rest.
@@ -226,6 +229,8 @@ async function walk(browser, lang, workersFrom) {
   }
   await sixth.page.locator('.face-in').waitFor();
   let taken = 0;
+  // Closed first, so this page sends none of them itself.
+  await sixth.page.close();
   await sixth.context.unroute(`${GATEWAY}/**`);
   await sixth.context.route(`${GATEWAY}/v1/timeclock`, (route) => {
     if (route.request().method() !== 'POST') return route.continue();
@@ -234,12 +239,12 @@ async function walk(browser, lang, workersFrom) {
   });
   await sixth.open();
   await sixth.page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 2);
-  assert.equal(await callsClean(sixth), false, 'only partly taken');
+  assert.ok(await callsClean(sixth, false), 'only partly taken');
   await shot(sixth.page, 'where-i-stand-partly-taken');
   await sixth.context.unroute(`${GATEWAY}/v1/timeclock`);
   await sixth.open();
   await sixth.page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 5);
-  assert.equal(await callsClean(sixth), true, 'true again');
+  assert.ok(await callsClean(sixth, true), 'true again');
 
   // The office stores the punch, and its answer is lost.
   let lost = 0;
@@ -252,7 +257,7 @@ async function walk(browser, lang, workersFrom) {
   await sixth.go('clock.takeBreak');
   await sixth.page.locator('.face-break').waitFor();
   while (lost === 0) await sixth.page.waitForTimeout(100);
-  assert.equal(await callsClean(sixth), false, 'the answer was lost');
+  assert.ok(await callsClean(sixth, false), 'the answer was lost');
   await shot(sixth.page, 'where-i-stand-answer-lost');
   await sixth.close();
 

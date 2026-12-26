@@ -1,5 +1,6 @@
 /** Records as plain text, for handing in the usual way. */
 import type { LogForm, Punch, PunchReason } from '../field/types.ts';
+import type { DoubtReason } from '../field/officehours.ts';
 import type { Older } from '../field/older.ts';
 import type { RequestKind } from '../field/requests.ts';
 import { needsLook } from '../field/timeclock.ts';
@@ -22,6 +23,11 @@ export const REASON_TEXT: Record<PunchReason, TextKey> = {
   note_missed: 'reason.note_missed',
   note_clock: 'reason.note_clock',
   note_refused: 'reason.note_refused',
+};
+
+/** Why the office does not simply count a punch or a shift of a day. */
+export const DOUBT_TEXT: Record<DoubtReason, TextKey> = {
+  open: 'office.doubt.open', held: 'office.doubt.held', missed: 'office.doubt.missed', clock: 'office.doubt.clock',
 };
 
 /** The name of what a request is about. An unknown code reads as "something else". */

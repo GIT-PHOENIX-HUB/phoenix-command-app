@@ -139,6 +139,8 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   let madeUpClock = false;
   /** Two taps with the pause a person leaves between them. A single tap, or a double tap, does not clock out. */
   const clockOut = async () => {
+    // Buttons that have just changed by themselves take no press for a second: see src/field/steady.ts.
+    await page.locator('.settling').waitFor({ state: 'detached' });
     await button(w.clockOut).click();
     if (madeUpClock) await page.clock.runFor(800);
     else await page.waitForTimeout(800);
@@ -180,6 +182,8 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await page.getByText(w.onlyHere).waitFor();
   await shoot('clock-not-stored');
   await page.unrouteAll();
+  // The office has the worker on a break still, so the buttons have just changed, and take no press for a second.
+  await page.locator('.settling').waitFor({ state: 'detached' });
   await button(w.sendAgain).click();
   await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 3);
   await rest();

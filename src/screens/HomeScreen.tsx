@@ -11,9 +11,10 @@ import OlderRecords from '../components/OlderRecords';
 import { Button, Card, HandInPunches, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
 import { lateForToday } from '../field/late.ts';
+import { shownHours } from '../field/officehours.ts';
 import { unreadAnswers } from '../field/requests.ts';
 import type { RequestRoute } from '../field/requests.ts';
-import { beganEarlier, breakNeedsAnswer, hoursBetween, looksBetween, looksForgotten, stretches } from '../field/timeclock.ts';
+import { beganEarlier, breakNeedsAnswer, looksBetween, looksForgotten } from '../field/timeclock.ts';
 import type { JobRef } from '../field/types.ts';
 import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -25,6 +26,7 @@ import type { Screen } from '../navigation.ts';
 import { useNow } from '../state/browser.ts';
 import type { Reading } from '../state/browser.ts';
 import type { Field } from '../state/useField.ts';
+import { useShown } from '../state/useShown.ts';
 import { MyRequest } from './AskScreen';
 import type { AskView } from './AskScreen';
 import { REASON_TEXT } from '../i18n/record.ts';
@@ -48,6 +50,8 @@ interface HomeScreenProps {
   requestRoute: RequestRoute;
   onGo: (screen: Screen) => void;
   onAsk: (view: AskView) => void;
+  /** What is still to be sent, and why. It stands below the buttons, so it moves none of them when it comes and goes. */
+  way: React.ReactNode;
 }
 
 /** Hours as 7:45, for the one number that has to be read at arm's length. */
@@ -68,15 +72,18 @@ const Tile: React.FC<{ icon: LucideIcon; title: string; sub: string; main?: bool
 );
 
 const HomeScreen: React.FC<HomeScreenProps> = ({
-  name, field, draftStarted, jobs, onReloadJobs, lesson, onReloadLesson, weather, onReloadWeather, goals, likelyJob, answersRead, requestRoute, onGo, onAsk,
+  name, field, draftStarted, jobs, onReloadJobs, lesson, onReloadLesson, weather, onReloadWeather, goals, likelyJob, answersRead, requestRoute, onGo, onAsk, way,
 }) => {
   const { t, format } = useLanguage();
   const signedIn = field.visit === null;
   const now = useNow(15_000);
   const { state } = field;
-  const worked = stretches(field.punches, now);
-  const todayHours = hoursBetween(worked, dayStart(now), now);
-  const weekHours = hoursBetween(worked, weekStart(now), now);
+  const shown = shownHours(field.punches, field.listed, now);
+  const worked = shown.own;
+  const todayHours = shown.between(dayStart(now), now);
+  const weekHours = shown.between(weekStart(now), now);
+  const officeDiffers = shown.differs(weekStart(now), dayStart(now, 1));
+  const officeElsewhere = shown.elsewhere(weekStart(now), dayStart(now, 1));
   const todayLooks = looksBetween(worked, dayStart(now), dayStart(now, 1)) > 0;
   const weekLooks = looksBetween(worked, weekStart(now), dayStart(now, 1)) > 0;
   const today = field.logs.filter((log) => log.form.date === dayKey(now)).at(-1);
@@ -89,6 +96,8 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
   const unsaved = notSaved(field);
   const logWaits = state.status !== 'out' || todayHours > 0;
   const press = (action: 'start' | 'stop' | 'break' | 'resume', job?: JobRef | null) => void field.press(action, job);
+  // The job a tap on "Clock in" starts can change when the day's jobs come in, and a break grows old by itself.
+  const held = useShown(field, 'on-today', `${oldBreak}|${state.status === 'out' ? likelyJob?.id ?? '' : ''}`);
 
   const TILES: { icon: LucideIcon; title: TextKey; sub: TextKey; main?: boolean; count?: number; go: () => void }[] = [
     { icon: ClipboardList, title: draftStarted ? 'home.finishLog' : 'tile.log', sub: today && !draftStarted ? 'tile.logDone' : 'tile.logSub', main: logWaits && !today, go: () => onGo('log') },
@@ -104,38 +113,33 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         <p className="date">{format.day(now)}</p>
       </header>
 
-      <section className={`timecard timecard-${unsaved ? 'unsaved' : state.status}`} aria-label={t('home.clock')}>
+      <section className={`timecard timecard-${unsaved ? 'unsaved' : state.status}${field.settling ? ' settling' : ''}`} aria-label={t('home.clock')} onClickCapture={held}>
         <div className="timecard-top">
           <div className="timecard-state">
             <p className="timecard-status"><span className="pulse" aria-hidden="true" />{t(unsaved ? 'clock.notSaved' : STATUS_TEXT[state.status])}</p>
-            {unsaved && <p className="timecard-job">{t(REASON_TEXT[unsaved.reason])}: {format.dayTime(unsaved.at)}</p>}
-            {unsaved && <p>{t('clock.notSavedHelp')}</p>}
-            {!unsaved && state.job && <p className="timecard-job">{jobName(state.job)}</p>}
-            {!unsaved && state.since && state.status !== 'out' && (
-              <p className="timecard-since">{t('clock.since', { time: oldBreak || looksForgotten(state, now) || beganEarlier(state, now) ? format.dayTime(state.since) : format.time(state.since) })}</p>
-            )}
+            <p className="timecard-job">{unsaved ? `${t(REASON_TEXT[unsaved.reason])}: ${format.dayTime(unsaved.at)}` : state.job ? jobName(state.job) : '\u00a0'}</p>
+            <p className="timecard-since">{!unsaved && state.since && state.status !== 'out'
+              ? t('clock.since', { time: oldBreak || looksForgotten(state, now) || beganEarlier(state, now) ? format.dayTime(state.since) : format.time(state.since) }) : '\u00a0'}</p>
           </div>
           {signedIn && (
             <div className="timecard-hours">
               <p className="timecard-label">{t('home.today')}</p>
               <p className="timecard-number" aria-label={format.hours(todayHours)}>{asClock(todayHours)}</p>
-              {todayLooks && <LookBadge />}
+              <span className="timecard-look">{todayLooks && <LookBadge />}</span>
             </div>
           )}
         </div>
-        <ClockNotes field={field} now={now} plain />
-        {signedIn && <LateNote late={lateForToday(field.late, now)} />}
 
         {state.status === 'out' && (likelyJob ? (
           <>
-            <Button look="primary" big className="btn-huge" onClick={() => press('start', likelyJob)}>
+            <Button look="primary" big className="btn-huge btn-start" onClick={() => press('start', likelyJob)}>
               <LogIn size={26} aria-hidden="true" />
               <span className="btn-lines">{t('clock.start')}<small>{likelyJob.title || likelyJob.id}</small></span>
             </Button>
             <Button look="quiet" onClick={() => onGo('clock')}>{t('home.otherJob')} <ChevronRight size={18} aria-hidden="true" /></Button>
           </>
         ) : (
-          <Button look="primary" big className="btn-huge" onClick={() => onGo('clock')}>
+          <Button look="primary" big className="btn-huge btn-start" onClick={() => onGo('clock')}>
             <LogIn size={26} aria-hidden="true" /> {t('clock.start')}
           </Button>
         ))}
@@ -148,7 +152,6 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
               <Button big onClick={() => press('break')}><Coffee size={22} aria-hidden="true" /> {t('clock.takeBreak')}</Button>
               <Button big onClick={() => onGo('clock')}><Repeat size={22} aria-hidden="true" /> {t('clock.switch')}</Button>
             </div>
-            {beganEarlier(state, now) && <Button big onClick={() => onGo('clock')}>{t('clock.forgotOut')} <ChevronRight size={18} aria-hidden="true" /></Button>}
           </>
         )}
         {state.status === 'break' && (oldBreak
@@ -161,13 +164,18 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
           ))}
 
         <MissedPunch field={field} />
+        {state.status === 'in' && beganEarlier(state, now) && <Button big onClick={() => onGo('clock')}>{t('clock.forgotOut')} <ChevronRight size={18} aria-hidden="true" /></Button>}
+        {way}
+        <ClockNotes field={field} now={now} plain />
+        {signedIn && <LateNote late={lateForToday(field.late, now)} />}
 
         {signedIn && (
           <p className="timecard-week">
             {t('home.week')}: <strong>{format.hours(weekHours)}</strong> {weekLooks && <LookBadge />}
-            <span>{t('home.countedHere')}</span>
+            <span>{t(officeDiffers ? 'office.differs' : officeElsewhere ? 'office.counted' : 'home.countedHere')}</span>
           </p>
         )}
+        {signedIn && field.officeWord === 'unreached' && <p className="timecard-week"><span>{t('office.unreached')}</span></p>}
         {signedIn && Boolean(field.office?.todayHours || field.office?.weekHours) && field.office && (
           <p className="timecard-week">{t('home.officeHours', { today: format.hours(field.office.todayHours ?? 0), week: format.hours(field.office.weekHours ?? 0) })}</p>
         )}

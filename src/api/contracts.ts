@@ -283,32 +283,63 @@ export interface PunchAtOffice {
   strong: boolean;
   /** Why it is doubted, when the list says so. */
   look: Look | null;
+  action: 'in' | 'out' | 'switch';
+  /** The clock-in it ends, by the id that one was sent with. */
+  inId: string | null;
+  /** The office says that it counts and is not on hold. For a job switch, its half that ends the job before. */
+  counts: boolean;
+  /** The same for the half of a job switch that starts the next job. Otherwise as `counts`. */
+  startCounts: boolean;
+  /** On hold beside the shifts: it starts and ends none. */
+  beside: boolean;
+  /** Set aside by the office. It counts for nothing. */
+  void: boolean;
+  /** The office gave or confirmed its time, so it ends the shift that is open whatever clock-in it names. */
+  ends: boolean;
+  /** What a person at the office did to it. Null for nothing, and for a note or a punch that is not the worker's. */
+  change: 'aside' | 'changed' | 'added' | null;
 }
+
+/** What the office calls a punch it holds beside the shifts. */
+const BESIDE = ['inside_shift', 'unmatched', 'not_mine', 'not_asked'];
 
 const SENT_REASONS: ReadonlySet<unknown> = new Set<PunchReason>(['shift_start', 'shift_end', 'break_start', 'break_end']);
 
 /**
  * The office's list, from `GET /v1/timeclock/punches`. A job switch is two rows
- * under one id and one punch here. Null when the answer is not live.
+ * under one id and one punch here. One the office added has no id from a phone
+ * and gets one from the office's own. Null when the answer is not live, or does
+ * not cover the days that were asked about.
  */
-export function readPunchesAtOffice(payload: unknown): PunchAtOffice[] | null {
+export function readPunchesAtOffice(payload: unknown, from?: string): PunchAtOffice[] | null {
   const body = (payload ?? {}) as Stamped;
   if (!isLive(body) || !Array.isArray(body.punches)) return null;
+  // Asked about the days from `from` on, the office has to say that its answer starts there or earlier.
+  if (from !== undefined && !(typeof body.from === 'string' && body.from <= from)) return null;
   const found = new Map<string, PunchAtOffice>();
   /** Punches a phone sent a note about later, because its clock was wrong. See `notesOwed` in field/timeclock.ts. */
   const wrongClock = new Set<string>();
   for (const row of body.punches as (Record<string, unknown> | null)[]) {
     const sent = (row?.sent ?? {}) as Record<string, unknown>;
-    if (!row || typeof sent.client_id !== 'string' || typeof row.punched_at !== 'string' || Number.isNaN(Date.parse(row.punched_at))) continue;
+    const added = sent.source === 'office';
+    const id = added && typeof row?.punch_id === 'string' ? `office:${row.punch_id}` : sent.client_id;
+    if (!row || typeof id !== 'string' || typeof row.punched_at !== 'string' || Number.isNaN(Date.parse(row.punched_at))) continue;
     const flags: unknown[] | null = Array.isArray(row.flags) ? row.flags : null;
     // See `isNote` in field/timeclock.ts: a clock-out that names no clock-in and only says that something is wrong.
     const note = row.action === 'out' && !sent.in_client_id && Boolean(sent.needs_look) && (!row.reason || row.reason === 'break_start');
-    if (note && sent.needs_look === 'clock' && !flags?.includes('void')) wrongClock.add(sent.client_id.replace(/-clock$/, ''));
-    const before = found.get(sent.client_id);
+    if (note && sent.needs_look === 'clock' && !flags?.includes('void')) wrongClock.add(id.replace(/-clock$/, ''));
+    const before = found.get(id);
     const look = sent.needs_look === 'clock' || flags?.includes(OFFICE_FLAGS.timeAhead) ? 'clock' : sent.needs_look === 'missed' ? 'missed' : before?.look ?? null;
     const late = flags && flags.includes(OFFICE_FLAGS.sentLate) && !flags.includes('void') && !note && sent.without_sign_in !== 'not_mine';
-    found.set(sent.client_id, {
-      id: sent.client_id,
+    const done = (Array.isArray(row.corrections) ? row.corrections : []).map((each) => (each as { kind?: unknown } | null)?.kind);
+    const aside = flags?.includes('void') === true || done.includes('void');
+    const moved = typeof sent.punched_at === 'string' && Date.parse(sent.punched_at) !== Date.parse(row.punched_at);
+    const corrected = moved || flags?.includes('corrected') === true || done.includes('change');
+    const change = note || sent.without_sign_in === 'not_mine' && aside ? null : aside ? 'aside' : added ? 'added' : corrected ? 'changed' : null;
+    const [action, inId] = [row.action === 'in' ? 'in' as const : 'out' as const, typeof sent.in_client_id === 'string' ? sent.in_client_id : null];
+    const counts = row.counts === true && row.on_hold === false;
+    found.set(id, {
+      id,
       at: row.punched_at,
       reason: before ? 'switch' : SENT_REASONS.has(row.reason) ? row.reason as PunchReason : row.action === 'in' ? 'shift_start' : 'shift_end',
       job: typeof row.job_id === 'string' ? row.job_id : '',
@@ -317,6 +348,14 @@ export function readPunchesAtOffice(payload: unknown): PunchAtOffice[] | null {
       late: before?.late || late || (before?.late === null || late === null ? null : false),
       strong: before?.strong === true || row.on_hold !== false || row.counts !== true || Boolean(sent.needs_look) || look !== null,
       look,
+      action: before ? 'switch' : action,
+      inId: before?.inId ?? inId,
+      counts: before?.counts ?? counts,
+      startCounts: counts,
+      beside: before?.beside === true || (row.on_hold !== false && BESIDE.some((name) => flags?.includes(name))),
+      void: before?.void === true || aside,
+      ends: before?.ends === true || added || moved || flags?.includes('time_confirmed') === true,
+      change: before?.change ?? change,
     });
   }
   return [...found.values()].map((each) => (wrongClock.has(each.id) ? { ...each, strong: true, look: 'clock' as const } : each));

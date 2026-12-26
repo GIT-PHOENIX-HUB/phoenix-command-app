@@ -134,7 +134,14 @@ main { display: block; }
 .sync-alert { background: var(--red-bg); color: var(--red); border-bottom-color: var(--red); }
 .sync-note { background: var(--gold-bg); color: var(--ink); }
 .sync-row .btn { flex: none; min-height: 46px; }
+/* Below the clock's buttons. */
+.sync-below { position: static; display: grid; gap: .5rem; }
+.sync-below:empty { display: none; }
+.sync-below .sync-row { border: 2px solid var(--gold-line); border-radius: 10px; }
 .sync-here { font-size: 15px; font-weight: 500; }
+/* Over the page, just above the bottom menu and its line. */
+.press-answer { position: fixed; left: 0; right: 0; bottom: calc(var(--tabs-h) + 1px + env(safe-area-inset-bottom)); z-index: 16; }
+.press-answer .sync-row { border-top: 2px solid var(--red); border-bottom: 0; }
 /* Stays in view, so nobody works under another name without seeing it. */
 .unsigned {
   position: sticky; top: calc(var(--bar-h) + 3px + env(safe-area-inset-top)); z-index: 15;
@@ -168,8 +175,12 @@ main { display: block; }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .btn-big { width: 100%; min-height: 64px; font: 800 1.5rem/1.1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
 .btn-huge { min-height: 88px; font-size: 2.1rem; border-radius: 16px; }
+/* One height, whatever is on it: the job under "Clock in" may come or go when the schedule is read, and the words may take
+   two lines until the heading font has loaded. A job's name has room for two lines. */
+.btn-start { height: 7.2rem; }
 .btn-lines { display: grid; gap: .15rem; text-align: left; }
 .btn-lines small { font: 600 15px/1.2 system-ui, sans-serif; letter-spacing: 0; text-transform: none; opacity: .95; overflow-wrap: anywhere; }
+.btn-start small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .pair .btn-big { font-size: 1.25rem; padding: .4rem .5rem; gap: .4rem; }
 .btn.armed { background: var(--gold-line); border-color: var(--black); color: #111; }
 .btn-primary { background: var(--brand); border-color: var(--brand); color: #fff; }
@@ -226,7 +237,12 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 /* Clock */
 .face { border-radius: 14px; padding: 1.1rem 1rem; background: var(--sunk); border: 3px solid var(--line); text-align: center; display: grid; gap: .2rem; }
 .face-status { font: 800 2.1rem/1.05 var(--display); letter-spacing: .03em; text-transform: uppercase; }
-.face-job { font-weight: 650; overflow-wrap: anywhere; }
+.face-job { font-weight: 650; }
+/* Three lines of one height each, whatever they say, so the buttons below the face never move. */
+.face p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.face { grid-template-columns: minmax(0, 1fr); }
+/* The clock's buttons changed by themselves a moment ago, and no press is taken yet. */
+.settling .btn-big { opacity: .45; }
 .face-in { background: var(--green-bg); color: var(--green); border-color: var(--green-line); }
 .face-break { background: var(--amber-bg); color: var(--amber); border-color: var(--gold-line); }
 .face-unsaved { background: var(--red-bg); color: var(--red); border: 3px dashed var(--red); }
@@ -235,6 +251,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .missed-large { min-height: 96px; }
 .late-line { color: var(--gold); font-weight: 600; font-size: 15px; }
 .late-line svg { vertical-align: -3px; }
+.office-line { color: var(--gold); font-weight: 600; font-size: 15px; }
 .late-note p { font-size: 15px; }
 .late-elsewhere { border-bottom: 1px solid var(--line-soft); }
 .totals { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
@@ -244,14 +261,15 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .week li { display: flex; justify-content: space-between; align-items: center; min-height: 40px; padding: 0 .65rem; border-radius: 6px; font-variant-numeric: tabular-nums; }
 .week li > span:first-child { text-transform: capitalize; }
 .week li .badge { margin: 0 .5rem 0 auto; }
-.week li.late { flex-wrap: wrap; padding-block: .4rem; }
-.week li .late-line { flex: 1 1 100%; }
+.week li.late, .week li.differs { flex-wrap: wrap; padding-block: .4rem; }
+.week li .late-line, .week li .office-line { flex: 1 1 100%; }
 .week li.today { background: var(--gold-bg); font-weight: 700; }
 .week li.ahead { color: var(--muted); }
 .week li.week-total { border-top: 2px solid var(--line); border-radius: 0; margin-top: .3rem; min-height: 48px; }
 
 .job-picker { display: grid; gap: .8rem; }
 .group-label { margin-bottom: .4rem; color: var(--muted); font-size: 15px; }
+.job-room { height: 15rem; overflow-y: auto; overscroll-behavior: contain; }
 .job-options { display: grid; gap: .5rem; }
 .job-option { display: grid; gap: .1rem; text-align: left; min-height: 56px; align-content: center; padding: .55rem .9rem; border: 2px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
 .job-option span { color: var(--muted); font-size: 15px; }
@@ -339,7 +357,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
   .tab[aria-current="page"] { border-left-color: var(--gold-line); }
 }
 @media print {
-  .bar, .tabs, .sync { display: none; }
+  .bar, .tabs, .sync, .press-answer { display: none; }
 }
 .install-hint { display: flex; align-items: center; justify-content: space-between; gap: .75rem; background: var(--gold-bg); color: var(--ink); padding: calc(.6rem + env(safe-area-inset-top)) .85rem .6rem; }
 
@@ -390,7 +408,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 }
 .timecard-in { border-color: var(--green-line); }
 .timecard-break { border-color: var(--gold-line); }
-.timecard-unsaved { background: var(--red-bg); border: 3px dashed var(--red); }
+.timecard-unsaved { background: var(--red-bg); border: 3px dashed var(--red); border-top-width: 12px; }
 .timecard-unsaved .timecard-status, .timecard-unsaved .timecard-job { color: var(--red); }
 .timecard-unsaved .pulse { display: none; }
 .timecard > * { min-width: 0; }
@@ -404,7 +422,12 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .timecard-break .pulse { background: var(--gold-line); }
 @keyframes pulse { 70% { box-shadow: 0 0 0 10px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .timecard-in .pulse { animation: none; } }
-.timecard-job { font-weight: 700; overflow-wrap: anywhere; }
+.timecard-job { font-weight: 700; }
+/* Lines of one height each, whatever they say, so the buttons below never move. The status has room for two. */
+.timecard-job, .timecard-since { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timecard-status { height: 2em; align-items: flex-start; overflow: hidden; }
+.timecard-status .pulse { margin-top: .25em; }
+.timecard-look { min-height: 1.7rem; display: grid; align-items: center; }
 .timecard-since { color: var(--muted); font-size: 15px; }
 .timecard-hours { text-align: right; flex: none; display: grid; justify-items: end; gap: .1rem; }
 .timecard-label { font: 700 15px/1 var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
@@ -563,6 +586,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 @media (min-width: 800px) {
   .tabs { grid-template-columns: 1fr; }
   .send-bar { bottom: .75rem; }
+  .press-answer { left: calc(var(--side-w) + env(safe-area-inset-left)); bottom: 0; }
   .tab-count { position: static; }
 }
 @media (max-width: 370px) {

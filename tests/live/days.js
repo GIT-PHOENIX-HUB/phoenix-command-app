@@ -17,17 +17,22 @@
 // The last lines count the punches the office says were sent late, and how many of those a phone shows as such. "On the
 // screen" are the ones that were in the week the clock shows at some moment when the app had just asked the office.
 //
+// Then a person at the office corrects some of each worker's punches: sets one aside, moves it, adds one or says that
+// the time is right. Before and after that, the hours a phone shows for each day must be the hours the office counts.
+//
 // Several runs with their own gateways, data folders and seeds can go at the same time.
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 
 import { createGatewayClient } from '../../src/api/client.ts';
+import { readPunchesAtOffice } from '../../src/api/contracts.ts';
 import { GatewayProblem } from '../../src/api/errors.ts';
 import { clockWatch } from '../../src/field/clockwatch.ts';
 import { clockwork } from '../../src/field/clockwork.ts';
+import { officeStretches, shownHours } from '../../src/field/officehours.ts';
 import { PUNCH_RESERVE, recordList } from '../../src/field/store.ts';
-import { beganEarlier, looksForgotten, needsLook, stretches } from '../../src/field/timeclock.ts';
-import { dayFromKey, dayKey, weekStart } from '../../src/field/worktime.ts';
+import { beganEarlier, hoursBetween, looksForgotten, needsLook, stretches } from '../../src/field/timeclock.ts';
+import { dayFromKey, dayKey, dayStart, weekStart } from '../../src/field/worktime.ts';
 import { chainLock } from '../helpers.js';
 import { dayBeside, judge, workedTime } from './judge.js';
 
@@ -231,6 +236,31 @@ async function office(worker, from, to) {
   return { rows, punches };
 }
 
+/** What the office answers to a correction. One that does not fit the worker's clock is refused, and then nothing changed. */
+async function correct(body) {
+  const answer = await fetch(`${base}/v1/timeclock/corrections`, {
+    method: 'POST', headers: { Authorization: `Bearer ${reviewer.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.ok(answer.ok || answer.status === 409 || answer.status === 422, `a correction was answered ${answer.status}`);
+  return answer.ok;
+}
+
+/**
+ * The days on which the hours shown are not the ones the office counts, two hundredths of an hour or more apart. The
+ * office's list counts a shift that is still open only when it ends, so such a day is left out.
+ */
+function hoursApart(rows, stretchesShown, from, to, name) {
+  const apart = [];
+  for (let day = dayFromKey(from); day <= dayFromKey(to); day = dayStart(day, 1)) {
+    const next = dayStart(day, 1);
+    if (stretchesShown.some((stretch) => stretch.open && stretch.from < next && stretch.to > day)) continue;
+    const office = rows.filter((row) => row.day === dayKey(day)).reduce((sum, row) => sum + row.clock_hours, 0);
+    const shown = hoursBetween(stretchesShown, day, next);
+    if (Math.abs(office - shown) >= 0.02) apart.push(`${name} ${dayKey(day)}: ${shown.toFixed(2)} shown, ${office.toFixed(2)} at the office`);
+  }
+  return apart;
+}
+
 async function runSeed(seed) {
   const rng = random(seed * 7919 + 13);
   /** Choices added later draw from their own row of numbers, so an older seed keeps its days. */
@@ -419,6 +449,49 @@ async function runSeed(seed) {
     wrong.push(...judge({ worked: workedTime(plan.filter((step) => step.who === who)), rows, punches, pressed, phoneDays: says[who] }).map((each) => ({ who, ...each })));
     story.push(`the office counted for worker ${who}: ${JSON.stringify(rows.map((row) => [row.day, row.job, row.clock_hours, row.flags.join(' ')]))}`);
   }
+  // The office's corrections, after everything above was judged. Their choices have their own row of numbers.
+  const fix = random(seed * 32_452_843 + 5);
+  const worker = workerOf(seed, 0);
+  const shown = { days: 0, corrections: 0, apart: [], unsaid: 0 };
+  const compare = async (when) => {
+    const { rows, punches } = await office(worker, from, to);
+    const read = readPunchesAtOffice({ _readiness: 'live', punches });
+    shown.apart.push(...hoursApart(rows, officeStretches([], read, new Date(world.now)), from, to, `${when}, the list`));
+    for (const each of phones) {
+      if (each.who !== 0) continue;
+      const { punches: own, listed } = each.tabs[0].work.view();
+      // What the office has not taken is still shown as it was pressed.
+      if (own.some((punch) => ['waiting', 'needs_place', 'received'].includes(punch.state))) continue;
+      const hours = shownHours(own, listed, new Date(world.now));
+      shown.apart.push(...hoursApart(rows, officeStretches(own, listed, new Date(world.now)), from, to, `${when}, phone ${each.name}`));
+      for (let day = dayFromKey(from); day <= dayFromKey(to); day = dayStart(day, 1)) {
+        const next = dayStart(day, 1);
+        shown.days += 1;
+        if (Math.abs(hours.between(day, next) - hours.here(day, next)) >= 0.02 && !hours.differs(day, next) && !hours.elsewhere(day, next)) shown.unsaid += 1;
+      }
+    }
+    return { rows, punches };
+  };
+  /** After the ten minutes for which a phone goes by the list it has. */
+  const readAgain = async () => {
+    await setWorld(world.now + 11 * MINUTE);
+    for (const each of phones) if (each.who === 0) await tick(each.tabs[0]);
+  };
+  await readAgain();
+  let { rows: known, punches: held } = await compare('before');
+  for (let round = 0; round < 3 && held.length > 0; round += 1) {
+    const target = fix.pick(held);
+    const seen = target.corrections.at(-1)?.correction_id;
+    const moved = new Date(Date.parse(target.punched_at) + fix.between(-90, 90) * MINUTE).toISOString();
+    const kind = fix.pick(['void', 'change', 'change', 'add', 'confirm']);
+    const about = kind === 'add'
+      ? { worker_id: known[0].worker_id, action: fix.pick(['in', 'out']), punched_at: moved, job_id: JOBS[0].id }
+      : { punch_id: target.punch_id, ...(kind === 'change' ? { punched_at: moved } : {}), ...(seen ? { seen } : {}) };
+    if (!await correct({ client_id: `fix-${seed}-${round}`, kind, why: 'made up for the test', ...about })) continue;
+    shown.corrections += 1;
+    await readAgain();
+    ({ rows: known, punches: held } = await compare(`after ${kind}`));
+  }
   let verdict = 'exact';
   if (wrong.length > 0) {
     verdict = wrong.some((each) => each.flags.length === 0) ? 'SILENT' : wrong.some((each) => !each.phone) ? 'NOT ON THE PHONE' : exactExpected ? 'NOT EXACT' : 'flagged';
@@ -428,15 +501,17 @@ async function runSeed(seed) {
     const beside = (each) => toldThenLost.some((at) => at >= each.from - 5 * MINUTE && at <= each.to + 5 * MINUTE);
     if (verdict !== 'flagged' && wrong.every((each) => (each.flags.length > 0 && each.phone) || beside(each))) verdict = 'TOLD, THEN LOST';
   }
-  return { seed, days, troubles: Object.keys(troubles).filter((name) => troubles[name]), verdict, wrong, story, late };
+  return { seed, days, troubles: Object.keys(troubles).filter((name) => troubles[name]), verdict, wrong, story, late, shown };
 }
 
-const tally = { days: 0, exact: 0, flagged: 0, told: [], failed: [], late: { office: 0, shown: 0, screen: 0, elsewhere: 0, missing: [] } };
+const tally = { days: 0, exact: 0, flagged: 0, told: [], failed: [], late: { office: 0, shown: 0, screen: 0, elsewhere: 0, missing: [] }, shown: { days: 0, corrections: 0, unsaid: 0, apart: [] } };
 for (let seed = firstSeed; seed <= lastSeed; seed += 1) {
   const result = await runSeed(seed);
   tally.days += result.days;
   for (const name of ['office', 'shown', 'screen', 'elsewhere']) tally.late[name] += result.late[name];
   tally.late.missing.push(...result.late.missing);
+  for (const name of ['days', 'corrections', 'unsaid']) tally.shown[name] += result.shown[name];
+  tally.shown.apart.push(...result.shown.apart.map((line) => `seed ${seed}, ${line}`));
   if (result.verdict === 'exact') tally.exact += 1;
   else if (result.verdict === 'flagged') tally.flagged += 1;
   else if (result.verdict === 'TOLD, THEN LOST') tally.told.push(result);
@@ -455,4 +530,6 @@ if (tally.told.length > 0) console.log(`seeds lost with a full phone after it to
 if (tally.failed.length > 0) console.log(`seeds that broke the rule: ${tally.failed.map((each) => each.seed).join(', ')}`);
 console.log(`${tally.late.office} punches sent late: ${tally.late.shown} shown as such by a phone, ${tally.late.screen} on the screen, ${tally.late.elsewhere} also by a phone that does not have the punch`);
 if (tally.late.missing.length > 0) console.log(`sent late and shown by no phone: ${tally.late.missing.join(', ')}`);
-process.exit(tally.failed.length > 0 || tally.late.missing.length > 0 ? 1 : 0);
+console.log(`${tally.shown.corrections} corrections by the office; ${tally.shown.days} days on a phone: ${tally.shown.apart.length} with other hours than the office counts, ${tally.shown.unsaid} without the words for it`);
+for (const line of tally.shown.apart) console.log(`  ${line}`);
+process.exit(tally.shown.apart.length + tally.shown.unsaid > 0 || tally.failed.length > 0 || tally.late.missing.length > 0 ? 1 : 0);

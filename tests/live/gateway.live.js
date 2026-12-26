@@ -8,7 +8,10 @@ import test from 'node:test';
 
 import { createGatewayClient } from '../../src/api/client.ts';
 import { OFFICE_FLAGS } from '../../src/api/contracts.ts';
-import { dayKey } from '../../src/field/worktime.ts';
+import { LISTED_DAYS } from '../../src/field/clockwork.ts';
+import { officeChanges, shownHours } from '../../src/field/officehours.ts';
+import { dayKey, dayStart } from '../../src/field/worktime.ts';
+import { feedback, progress } from '../../src/me/progress.ts';
 import { JOB_A, JOB_B, logRecord, punch } from '../helpers.js';
 
 const here = (name) => {
@@ -228,11 +231,11 @@ test('an id the office already has with other contents is a conflict, and the of
   assert.equal(await gateway.punchAtOffice(punch({ id: 'never-sent' }), late), null);
 });
 
-const correct = async (body) => {
+const correct = async (body, status = 200) => {
   const answer = await fetch(`${process.env.LIVE_GATEWAY}/v1/timeclock/corrections`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${reviewer.token}` }, body: JSON.stringify(body),
   });
-  assert.equal(answer.status, 200, await answer.text());
+  assert.equal(answer.status, status, await answer.text());
 };
 const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
 
@@ -249,7 +252,7 @@ test('a punch sent late is named so in the answer and on the office\'s list, unt
   assert.deepEqual((await list())[0], ['late-1', 'shift_start', false, false]);
 });
 
-test('a note the office sets aside changes no hours, and one it gives a time ends the shift there', async () => {
+test('a note the office sets aside changes no hours, and the office refuses to give one a time inside the shift', async () => {
   const { token } = workers[13];
   const hours = async () => {
     const [from, to] = [dayKey(new Date(hoursAgo(48))), dayKey(new Date(hoursAgo(-24)))];
@@ -265,8 +268,65 @@ test('a note the office sets aside changes no hours, and one it gives a time end
   assert.equal((await gateway.punchesAtOffice(token)).find(({ id }) => id === 'noted-2').late, false, 'nobody is asked to check the time of a note');
   await correct({ client_id: 'aside-1', kind: 'void', why: 'Read', punch_id: aside.officeId });
   assert.equal(await hours(), 9);
-  await correct({ client_id: 'timed-1', kind: 'change', why: 'What not to do', punch_id: timed.officeId, punched_at: at });
-  assert.equal(await hours(), 2);
+  await correct({ client_id: 'timed-1', kind: 'change', why: 'Its own time', punch_id: timed.officeId, punched_at: at }, 422);
+  assert.equal(await hours(), 9, 'the time it has is refused as no change');
+  const other = new Date(Date.parse(at) - 30 * 60_000).toISOString();
+  await correct({ client_id: 'timed-2', kind: 'change', why: 'What not to do', punch_id: timed.officeId, punched_at: other }, 422);
+  assert.equal(await hours(), 9, 'and so is one that would end the shift early');
+});
+
+test('the phone counts the hours the office counts after it corrected a clock-in and after it set it aside', async () => {
+  const { token } = workers[14];
+  const made = [punch({ id: 'word-1', state: 'stored', at: '2026-12-14T15:00:00.000Z' }), punch({ id: 'word-2', state: 'stored', inId: 'word-1', action: 'out', reason: 'shift_end', at: '2026-12-14T23:00:00.000Z' })];
+  const [first] = [await gateway.sendPunch(made[0], token), await gateway.sendPunch(made[1], token)];
+  const day = [new Date('2026-12-14T07:00:00.000Z'), new Date('2026-12-15T07:00:00.000Z')];
+  const seen = async () => {
+    const listed = await gateway.punchesAtOffice(token);
+    const shown = shownHours(made, listed, new Date('2026-12-15T07:00:00.000Z'));
+    return [shown.between(...day), shown.differs(...day), officeChanges(made, listed).map(({ id, change }) => [id, change])];
+  };
+  assert.deepEqual(await seen(), [8, false, []]);
+  await correct({ client_id: 'word-fix-1', kind: 'change', why: 'Started later', punch_id: first.officeId, punched_at: '2026-12-14T17:00:00Z' });
+  assert.deepEqual(await seen(), [6, true, [['word-1', 'changed']]]);
+  const { punches } = await (await fetch(`${process.env.LIVE_GATEWAY}/v1/timeclock/punches`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  await correct({ client_id: 'word-fix-2', kind: 'void', why: 'Not a shift', punch_id: first.officeId, seen: punches[0].corrections.at(-1).correction_id });
+  assert.deepEqual(await seen(), [0, true, [['word-1', 'aside']]]);
+});
+
+test('a correction to a punch three weeks old is seen, because the phone asks about the 35 days before today', async () => {
+  const { token } = workers[16];
+  const daysAgo = (days, hours) => new Date(dayStart(new Date(), -days).getTime() + hours * 3_600_000).toISOString();
+  const made = [punch({ id: 'old-1', state: 'stored', at: daysAgo(22, 9) }), punch({ id: 'old-2', state: 'stored', inId: 'old-1', action: 'out', reason: 'shift_end', at: daysAgo(22, 17) })];
+  const [first, second] = [await gateway.sendPunch(made[0], token), await gateway.sendPunch(made[1], token)];
+  for (const [index, { officeId }] of [first, second].entries()) await correct({ client_id: `old-ok-${index}`, kind: 'confirm', why: 'The time is right', punch_id: officeId, seen: '' });
+  const from = dayKey(dayStart(new Date(), -LISTED_DAYS));
+  const stands = async () => {
+    const listed = await gateway.punchesAtOffice(token, from);
+    const found = progress({ punches: made, late: [], listed, listedFrom: from, logs: [], goals: [], answers: [], now: new Date() });
+    return [found.hours, feedback(found).good.includes('cleanClock')];
+  };
+  assert.deepEqual(await stands(), [8, true]);
+  assert.deepEqual(await gateway.punchesAtOffice(token), [], 'without a day the office gives two weeks, and this shift is older');
+  const { punches } = await (await fetch(`${process.env.LIVE_GATEWAY}/v1/timeclock/punches?from=${from}`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  await correct({ client_id: 'old-aside', kind: 'void', why: 'Not a shift', punch_id: first.officeId, seen: punches[0].corrections.at(-1).correction_id });
+  assert.deepEqual(await stands(), [0, false]);
+  assert.equal(await gateway.punchesAtOffice(token, dayKey(dayStart(new Date(), -120))).catch((error) => error.problem?.kind ?? String(error)), 'invalid', 'more than 100 days is refused, and the phone then says it could not ask');
+});
+
+test('a clock-in on top of a clock-in, from two phones, is not called clean, and the hours are the office\'s', async () => {
+  const { token } = workers[17];
+  const now = Date.now();
+  const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
+  const from = dayKey(dayStart(new Date(), -LISTED_DAYS));
+  // The first phone had no signal, so its clock-in arrives after the second phone's.
+  await gateway.sendPunch(punch({ id: 'top-b', at: ago(10) }), token);
+  await gateway.sendPunch(punch({ id: 'top-a', at: ago(12) }), token);
+  await gateway.sendPunch(punch({ id: 'top-out', inId: 'top-b', action: 'out', reason: 'shift_end', at: ago(0) }), token);
+  const listed = await gateway.punchesAtOffice(token, from);
+  const found = progress({ punches: [], late: [], listed, listedFrom: from, logs: [], goals: [], answers: [], now: new Date() });
+  assert.deepEqual([feedback(found).good.includes('cleanClock'), found.doubts.map(({ why }) => why)], [false, ['open']]);
+  const { week_hours: weekHours } = await (await fetch(`${process.env.LIVE_GATEWAY}/v1/timeclock/status`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  assert.ok(Math.abs(found.hours - 1 / 6) < 0.01 && Math.abs(weekHours - found.hours) < 0.01, `${found.hours} on the phone, ${weekHours} at the office`);
 });
 
 test('a worker who is not a reviewer cannot sign a log', async () => {

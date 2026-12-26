@@ -17,11 +17,41 @@ const NOTICE_TEXT: Record<Notice, TextKey> = {
   device_full: 'sync.deviceFull',
   place_denied: 'clock.placeDenied',
   place_failed: 'clock.placeFailed',
+  not_taken: 'clock.notTaken',
 };
 
+/** The word about the location comes seconds after the press, and is no answer to it. */
+const aboutPlace = (notice: Notice): boolean => notice === 'place_denied' || notice === 'place_failed';
+
+const NoticeRow: React.FC<{ notice: Notice; onOk: () => void }> = ({ notice, onOk }) => {
+  const { t } = useLanguage();
+  return (
+    <div className={`sync-row ${aboutPlace(notice) ? 'sync-note' : 'sync-alert'}`}>
+      <p>{t(NOTICE_TEXT[notice])}</p>
+      <Button look="quiet" onClick={onOk}>{t('sync.ok')}</Button>
+    </div>
+  );
+};
+
+/**
+ * The answer to a press on the screens with the clock's buttons. It stands over the page just above the bottom menu, so it
+ * is in view wherever the page is scrolled to, and moves no button.
+ */
+export const PressAnswer: React.FC<{ field: Field }> = ({ field: { notice, clearNotice } }) => (
+  <div className="press-answer" aria-live="polite">
+    {notice && !aboutPlace(notice) && <NoticeRow notice={notice} onOk={clearNotice} />}
+  </div>
+);
+
+/**
+ * `way`: the screens with the clock's buttons have all of it below them, because every row comes and goes by itself or
+ * changes its height, and nothing above those buttons may. The answer to a press is not in it: see `PressAnswer`.
+ */
+export type SyncPart = 'all' | 'way';
+
 /** What is still on this device, why, and the one thing to press about it. */
-const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignIn: () => void }> = ({
-  field, draft, online, onSignIn,
+const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignIn: () => void; part?: SyncPart }> = ({
+  field, draft, online, onSignIn, part = 'all',
 }) => {
   const { t, format } = useLanguage();
   const { waiting, sending, locating, stoppedBy, notice, unkept } = field;
@@ -66,7 +96,7 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
   }
 
   return (
-    <div className="sync" aria-live="polite">
+    <div className={`sync${part === 'way' ? ' sync-below' : ''}`} aria-live="polite">
       {unkept.length > 0 && (
         <div className={`sync-row ${allStored ? 'sync-note' : 'sync-alert'} sync-unkept`}>
           <div>
@@ -77,12 +107,7 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
           <Button look="dark" onClick={() => void field.keepAgain()}>{t('sync.keepAgain')}</Button>
         </div>
       )}
-      {notice && (
-        <div className={`sync-row ${notice === 'place_denied' || notice === 'place_failed' ? 'sync-note' : 'sync-alert'}`}>
-          <p>{t(NOTICE_TEXT[notice])}</p>
-          <Button look="quiet" onClick={field.clearNotice}>{t('sync.ok')}</Button>
-        </div>
-      )}
+      {notice && (part === 'all' || aboutPlace(notice)) && <NoticeRow notice={notice} onOk={field.clearNotice} />}
       {body && <div className="sync-row">{body}</div>}
       {here > 0 && (
         <div className="sync-row sync-here">

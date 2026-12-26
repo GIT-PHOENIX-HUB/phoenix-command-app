@@ -5,20 +5,24 @@ import type { Problem } from '../api/errors.ts';
 import ClockNotes from '../components/ClockNotes';
 import ConfirmButton from '../components/ConfirmButton';
 import JobPicker from '../components/JobPicker';
+import type { ScheduleState } from '../components/JobPicker';
 import LateNote from '../components/LateNote';
 import MissedPunch from '../components/MissedPunch';
-import { Button, Card, CopyButton, HandInPunches, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
+import { Button, Card, CopyButton, HandIn, HandInPunches, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob, jobName } from '../field/job.ts';
 import { lateOnDay } from '../field/late.ts';
-import { beganEarlier, breakNeedsAnswer, needsLook, weekDays } from '../field/timeclock.ts';
+import { officeChanges, officeDoubts, shownHours } from '../field/officehours.ts';
+import type { OfficeChange } from '../field/officehours.ts';
+import { beganEarlier, breakNeedsAnswer, needsLook, notTakenYet, weekDays } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { JobRef, Punch } from '../field/types.ts';
-import { weekStart } from '../field/worktime.ts';
+import { dayStart, weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
-import { punchText, REASON_TEXT } from '../i18n/record.ts';
+import { DOUBT_TEXT, punchText, REASON_TEXT } from '../i18n/record.ts';
 import type { TextKey } from '../i18n/translations.ts';
 import { useNow } from '../state/browser.ts';
 import type { Field } from '../state/useField.ts';
+import { useShown } from '../state/useShown.ts';
 
 export const STATUS_TEXT: Record<ClockState['status'], TextKey> = { out: 'clock.out', in: 'clock.in', break: 'clock.break' };
 
@@ -27,20 +31,15 @@ export const notSaved = (field: Field): Punch | null => field.unkept.filter((pun
 
 export const ClockFace: React.FC<{ state: ClockState; unsaved?: Punch | null }> = ({ state, unsaved = null }) => {
   const { t, format } = useLanguage();
-  if (unsaved) {
-    return (
-      <div className="face face-unsaved">
-        <p className="face-status">{t('clock.notSaved')}</p>
-        <p className="face-job">{t(REASON_TEXT[unsaved.reason])}: {format.dayTime(unsaved.at)}</p>
-        <p>{t('clock.notSavedHelp')}</p>
-      </div>
-    );
-  }
+  // Always three lines of one height, so the buttons below never move. What does not fit is said in full below them.
+  const job = unsaved ? `${t(REASON_TEXT[unsaved.reason])}: ${format.dayTime(unsaved.at)}` : state.job ? jobName(state.job) : '';
+  const since = !unsaved && state.since && state.status !== 'out'
+    ? t('clock.since', { time: breakNeedsAnswer(state, new Date()) || beganEarlier(state, new Date()) ? format.dayTime(state.since) : format.time(state.since) }) : '';
   return (
-    <div className={`face face-${state.status}`}>
-      <p className="face-status">{t(STATUS_TEXT[state.status])}</p>
-      {state.job && <p className="face-job">{jobName(state.job)}</p>}
-      {state.since && state.status !== 'out' && <p>{t('clock.since', { time: breakNeedsAnswer(state, new Date()) || beganEarlier(state, new Date()) ? format.dayTime(state.since) : format.time(state.since) })}</p>}
+    <div className={`face face-${unsaved ? 'unsaved' : state.status}`}>
+      <p className="face-status">{t(unsaved ? 'clock.notSaved' : STATUS_TEXT[state.status])}</p>
+      <p className="face-job">{job || '\u00a0'}</p>
+      <p className="face-since">{since || '\u00a0'}</p>
     </div>
   );
 };
@@ -91,13 +90,21 @@ const LateLine: React.FC = () => {
   return <span className="late-line"><Clock size={16} aria-hidden="true" /> {t('late.badge')}</span>;
 };
 
+const CHANGE_TEXT: Record<OfficeChange['change'], TextKey> = { aside: 'office.aside', changed: 'office.changed', added: 'office.added' };
+
+const MINUTE_MS = 60_000;
+
 interface ClockScreenProps {
   field: Field;
+  /** What is still to be sent, and why. It stands below the buttons, so it moves none of them when it comes and goes. */
+  way: React.ReactNode;
+  /** Whether today's schedule has been read. */
+  schedule: ScheduleState;
   scheduled: JobRef[];
   recent: JobRef[];
 }
 
-const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) => {
+const ClockScreen: React.FC<ClockScreenProps> = ({ field, way, schedule, scheduled, recent }) => {
   const { t, format } = useLanguage();
   const now = useNow(5_000);
   const { state } = field;
@@ -106,7 +113,15 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
   const [moving, setMoving] = useState(false);
   const [fresh, setFresh] = useState(false);
 
-  const days = weekDays(field.punches, now);
+  const shown = shownHours(field.punches, field.listed, now);
+  const dayHours = (at: Date) => format.hours(shown.between(dayStart(at), dayStart(at, 1)));
+  const days = weekDays(field.punches, now).map((day) => {
+    const next = dayStart(day.date, 1);
+    return { ...day, here: day.hours, hours: shown.between(day.date, next), differs: shown.differs(day.date, next) };
+  });
+  const doubts = officeDoubts(field.punches, field.listed, now);
+  /** Why the office does not simply count that day, each reason once. */
+  const doubtsOn = (day: Date) => [...new Set(doubts.filter(({ at }) => dayStart(new Date(at)).getTime() === day.getTime()).map(({ why }) => why))];
   const monday = weekStart(now);
   // In the order they were pressed. A changed clock can give one an earlier time than the one before it.
   const firstThisWeek = field.punches.findIndex((punch) => new Date(punch.at) >= monday);
@@ -116,8 +131,14 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
   const late = field.late.filter((punch) => new Date(punch.at) >= monday);
   const lateIds = new Set(late.map((punch) => punch.id));
   const lateElsewhere = late.filter((punch) => !punch.here).sort((one, other) => Date.parse(other.at) - Date.parse(one.at));
+  const changes = officeChanges(field.punches, field.listed).filter((punch) => new Date(punch.at) >= monday);
+  const changeOf = new Map(changes.map((punch) => [punch.id, punch]));
+  const changedElsewhere = changes.filter((punch) => !punch.here).reverse();
+  /** What the office did to a punch, and the hours that count now. */
+  const changeText = ({ change, at }: OfficeChange) => t(CHANGE_TEXT[change], { hours: dayHours(new Date(at)) });
   const oldBreak = breakNeedsAnswer(state, now);
   const earlier = beganEarlier(state, now);
+  const held = useShown(field, 'on-clock', String(oldBreak));
 
   const press = async (action: ClockAction, onJob?: JobRef | null) => {
     if (await field.press(action, onJob)) {
@@ -129,21 +150,22 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
   };
 
   const copy = () => [
-    ...[...week].reverse().map((punch) => punchText(punch, t, format)),
+    ...[...week].reverse().map((punch) => {
+      const change = changeOf.get(punch.id);
+      return punchText(punch, t, format) + (change ? ` (${changeText(change)})` : '');
+    }),
     ...(signedIn ? [`${t('clock.total')}: ${format.hours(total)}${looks ? ` (${t('look.badge')})` : ''}`] : []),
   ].join('\n');
 
-  const picker = <JobPicker value={job} onChange={setJob} scheduled={scheduled} recent={recent} />;
+  const picker = <JobPicker value={job} onChange={setJob} scheduled={scheduled} recent={recent} schedule={schedule} />;
   const chosen = cleanJob(job);
 
   return (
     <div className="screen">
       <h1>{t('clock.title')}</h1>
-      <HandInPunches punches={field.punches} now={now} />
-      <div className="columns">
-        <Card className="clock-card">
+      <div className="columns" onClickCapture={held}>
+        <Card className={`clock-card${field.settling ? ' settling' : ''}`}>
           <ClockFace state={state} unsaved={notSaved(field)} />
-          <ClockNotes field={field} now={now} />
 
           {state.status === 'out' && (
             <>
@@ -185,7 +207,6 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
 
           {state.status === 'in' && !moving && !fresh && (
             <>
-              {earlier && <h2>{t('clock.stillWorking')}</h2>}
               <Button big onClick={() => void press('break')}>
                 <Coffee size={22} aria-hidden="true" /> {t('clock.takeBreak')}
               </Button>
@@ -195,14 +216,6 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
               <ConfirmButton look="primary" again={t('home.tapAgainOut')} onConfirm={() => void press('stop')}>
                 <LogOut size={22} aria-hidden="true" /> {t('clock.stop')}
               </ConfirmButton>
-              {earlier && (
-                <>
-                  <h2>{t('clock.restartTitle')}</h2>
-                  <Button big onClick={() => { setFresh(true); setJob(null); }}>
-                    <Sunrise size={22} aria-hidden="true" /> {t('clock.forgotOut')}
-                  </Button>
-                </>
-              )}
             </>
           )}
 
@@ -235,18 +248,32 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
             </>
           )}
           <MissedPunch field={field} />
+          {state.status === 'in' && !moving && !fresh && earlier && (
+            <>
+              <h2>{t('clock.restartTitle')}</h2>
+              <Button big onClick={() => { setFresh(true); setJob(null); }}>
+                <Sunrise size={22} aria-hidden="true" /> {t('clock.forgotOut')}
+              </Button>
+            </>
+          )}
+          {way}
+          <ClockNotes field={field} now={now} />
+          <HandInPunches punches={field.punches} now={now} calm={false} />
           <p className="help">{t('clock.privacy')}</p>
+          {notTakenYet(field.punches, now).length === 0 && <HandIn records={field.punches} kind="clock" />}
         </Card>
 
         <div>
           {signedIn && <Card title={t('clock.week')}>
             <ol className="week">
               {days.map((day) => ({ ...day, late: lateOnDay(late, day.date).length > 0 })).map((day) => (
-                <li key={day.date.toISOString()} className={`${day.today ? 'today' : day.ahead ? 'ahead' : ''}${day.late ? ' late' : ''}`.trim()}>
+                <li key={day.date.toISOString()} className={`${day.today ? 'today' : day.ahead ? 'ahead' : ''}${day.late ? ' late' : ''}${day.differs ? ' differs' : ''}`.trim()}>
                   <span>{format.weekday(day.date)}</span>
                   {day.looks > 0 && <LookBadge />}
                   <strong>{day.ahead ? '' : format.hours(day.hours)}</strong>
                   {day.late && <LateLine />}
+                  {day.differs && <span className="office-line">{t('office.dayDiffers', { hours: format.hours(day.here) })}</span>}
+                  {doubtsOn(day.date).map((why) => <span key={why} className="office-line">{t(DOUBT_TEXT[why])}</span>)}
                 </li>
               ))}
               <li className="week-total">
@@ -255,9 +282,10 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                 <strong>{format.hours(total)}</strong>
               </li>
             </ol>
+            {field.officeWord === 'unreached' && <Message tone="info">{t('office.unreached')}</Message>}
             {looks > 0 && <Message tone="warn">{t('look.help')}</Message>}
             <LateNote late={late} />
-            <p className="help">{t('home.countedHere')}</p>
+            <p className="help">{t(days.some((day) => day.differs) ? 'office.differs' : shown.elsewhere(monday, dayStart(monday, 7)) ? 'office.counted' : 'home.countedHere')}</p>
           </Card>}
 
           <Card title={t(signedIn ? 'clock.punches' : 'unsigned.punches')}>
@@ -283,6 +311,21 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                 ))}
               </ul>
             )}
+            {changedElsewhere.length > 0 && (
+              <ul className="rows late-elsewhere">
+                {changedElsewhere.map((punch) => (
+                  <li key={punch.id}>
+                    <div className="row-top">
+                      <strong>{format.dayTime(punch.at)}</strong>
+                      <StateBadge state="stored" />
+                    </div>
+                    <span className="office-line">{changeText(punch)}</span>
+                    <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
+                    {punch.change !== 'added' && <span className="help">{t('late.elsewhere')}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
             {week.length === 0 ? <p>{t(signedIn ? 'clock.punchesNone' : 'unsigned.punchesNone')}</p> : (
               <>
                 <ul className="rows">
@@ -296,6 +339,14 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                         ? <span className="look-line">{t(LOOK_TEXT(punch))}</span>
                         : late.filter(({ id, strong }) => id === punch.id && strong).map(({ id, look }) => <span key={id} className="look-line">{t(LATE_LOOK_TEXT(look))}</span>)}
                       {lateIds.has(punch.id) && <LateLine />}
+                      {[changeOf.get(punch.id)].map((change) => change && (
+                        <React.Fragment key={change.id}>
+                          <span className="office-line">{changeText(change)}</span>
+                          {change.change === 'changed' && Math.abs(Date.parse(change.at) - Date.parse(punch.at)) >= MINUTE_MS && (
+                            <span className="help">{t('state.officeTime', { time: format.dayTime(change.at) })}</span>
+                          )}
+                        </React.Fragment>
+                      ))}
                       <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
                       {punch.officeTime && (
                         <span className="help">{t('state.officeTime', { time: format.dayTime(punch.officeTime) })}</span>
