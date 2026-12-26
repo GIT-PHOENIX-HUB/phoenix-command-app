@@ -8,6 +8,8 @@ import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
 import { keptList } from '../field/late.ts';
 import type { LatePunch } from '../field/late.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
+import { keepRoom, lostMore, lostPunches, noteLost } from '../field/lost.ts';
+import type { LostPunch } from '../field/lost.ts';
 import { logRecordFrom } from '../field/log.ts';
 import { nothingGoes, sendWaiting } from '../field/outbox.ts';
 import type { OutboxResult } from '../field/outbox.ts';
@@ -25,6 +27,8 @@ import { DeviceFullError, PUNCH_RESERVE, deviceLock, recordList, windowShare } f
 import { markAhead, markClock } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { Claim, JobRef, LogForm, LogRecord, OpenShift, PhotoSend, Punch, Sendable } from '../field/types.ts';
+import { wayToOffice } from '../field/waiting.ts';
+import type { Way } from '../field/waiting.ts';
 import { answerLog, logsToConfirm, shownLogs } from '../field/unsigned.ts';
 import type { ClockStatus, PunchAtOffice, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
@@ -35,6 +39,15 @@ const CLOCK_CHECK_MS = 15_000;
 
 export type { Notice };
 
+/** One thing said to the worker. Each is an object of its own, so the same words said twice are two answers. */
+export interface Said {
+  notice: Notice;
+}
+
+const say = (notice: Notice): Said => ({ notice });
+
+const aboutPlace = ({ notice }: Said): boolean => notice === 'place_denied' || notice === 'place_failed';
+
 export interface Field {
   /** Null for a signed-in worker. Otherwise this visit, and everything here is only what was added in it. */
   visit: string | null;
@@ -43,9 +56,17 @@ export interface Field {
   /** Punches this device had no room for. They are sent like the others, and are gone from here when the app closes. */
   unkept: Punch[];
   keepAgain: () => Promise<void>;
+  /** Punches a full phone did not keep before the app was closed. The office may have one whose answer never came. */
+  lost: LostPunch[];
+  /** How many more it lost, without room for their times. */
+  lostMore: number;
+  /** The worker has told the office about them. */
+  toldOffice: () => void;
   logs: LogRecord[];
   requests: RequestRecord[];
   waiting: number;
+  /** What is on its way to the office, of everything this worker has on this phone. Without a sign-in only how many. */
+  way: Way;
   /** Punches somebody added without signing in, which the worker has not answered for yet. Empty without a sign-in. */
   toConfirm: Punch[];
   /** Daily logs added the same way, not answered for yet. */
@@ -82,7 +103,7 @@ export interface Field {
   locating: boolean;
   /** Why the last sending run stopped. */
   stoppedBy: Problem | null;
-  notice: Notice | null;
+  said: Said | null;
   clearNotice: () => void;
   press: (action: ClockAction, job?: JobRef | null) => Promise<boolean>;
   addLog: (form: LogForm) => Promise<boolean>;
@@ -125,7 +146,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const [sending, setSending] = useState(false);
   const [locating, setLocating] = useState(false);
   const [stoppedBy, setStoppedBy] = useState<Problem | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [said, setSaid] = useState<Said | null>(null);
+  const clearNotice = useCallback(() => setSaid(null), []);
 
   const [older, setOlder] = useState<Older[]>([]);
   const { id } = person;
@@ -256,7 +278,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       await readOffice();
     } catch (error) {
       if (!(error instanceof DeviceFullError)) throw error;
-      setNotice('device_full');
+      setSaid(say('device_full'));
     } finally {
       asking.current = false;
       reload();
@@ -271,8 +293,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     setLocating(true);
     try {
       const failed = await clock.locate();
-      if (failed) setNotice(failed);
-      else setNotice((current) => (current === 'place_denied' || current === 'place_failed' ? null : current));
+      if (failed) setSaid(say(failed));
+      else setSaid((current) => (current && aboutPlace(current) ? null : current));
       reload();
     } finally {
       setLocating(false);
@@ -283,16 +305,16 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const taken = useCallback(() => {
     const now = performance.now();
     const may = guard.taken(now);
-    // The words about a press that was not taken go with the next one that is.
-    setNotice((current) => (may ? (current === 'not_taken' ? null : current) : guard.refusal(now)));
+    // The answer to a press goes with the next one.
+    setSaid((current) => (may ? (current && !aboutPlace(current) ? null : current) : say(guard.refusal(now))));
     return may;
   }, [guard]);
 
   const press = useCallback(async (action: ClockAction, job: JobRef | null = null) => {
     if (!taken()) return false;
-    setNotice(null);
+    setSaid(null);
     const { ok, notice: why } = await clock.press(action, job, { inView: inView.current });
-    if (why) setNotice(why);
+    if (why) setSaid(say(why));
     // The buttons this press leads to are the worker's own doing.
     if (ok) {
       guard.own('clock', buttonsOf(clock.view()));
@@ -305,7 +327,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
 
   const keepAgain = useCallback(async () => {
     const kept = await clock.keepAgain();
-    setNotice(kept ? null : 'device_full');
+    setSaid(kept ? null : say('device_full'));
     reload();
     if (kept) await send();
   }, [clock, reload, send]);
@@ -316,7 +338,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       await logList.update((all) => [...all, record]);
     } catch (error) {
       if (!(error instanceof DeviceFullError)) throw error;
-      setNotice('device_full');
+      setSaid(say('device_full'));
       return false;
     }
     reload();
@@ -330,7 +352,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       await requestList.update((all) => [...all, record]);
     } catch (error) {
       if (!(error instanceof DeviceFullError)) throw error;
-      setNotice('device_full');
+      setSaid(say('device_full'));
       return false;
     }
     reload();
@@ -344,7 +366,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       else await logList.update((all) => answerLog(all, recordId, claim));
     } catch (error) {
       if (!(error instanceof DeviceFullError)) throw error;
-      setNotice('device_full');
+      setSaid(say('device_full'));
       return;
     }
     guard.own('clock', buttonsOf(clock.view()));
@@ -431,12 +453,6 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const [lasting, setLasting] = useState<boolean | null>(null);
   const view = clock.view();
   const buttons = buttonsOf(view);
-  // At the moment the screen is changed: before it is painted and before any press on it. It has no list of what to watch,
-  // on purpose. The clock is read from outside React while drawing, and React sometimes draws, sees that none of its own
-  // state changed and throws that drawing away: it keeps the new list but does not run the check, so at the next drawing
-  // the list looks unchanged and the check never runs. Without a list it runs at every drawing that reaches the screen,
-  // and `guard` compares with its own memory.
-  useLayoutEffect(() => { if (guard.shown('clock', buttons, performance.now())) moved(); });
   const used = view.punches.length + logs.length > 0;
   useEffect(() => {
     if (lasting) return;
@@ -449,6 +465,51 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const shown = useMemo(() => shownLogs(logs, visit), [logs, visit]);
   const mine = useMemo(() => (visit === null ? requests : []), [requests, visit]);
   const { punches } = view;
+  const asked = visit === null ? logsToConfirm(logs) : [];
+
+  // What is only in the open app is written down, so the phone can still say so after it was closed. The note is
+  // read at every draw, as the punches are, so a second window says the same.
+  const onlyInApp = view.unkept.filter((punch) => punch.state !== 'stored');
+  const inAppNow = useRef(onlyInApp);
+  inAppNow.current = onlyInApp;
+  const inAppIds = onlyInApp.map((punch) => punch.id).join('|');
+  /** Punches this window has held itself. One of them that is no longer held was kept or stored, not lost. */
+  const heldHere = useRef(new Set<string>());
+  const noted = useRef('');
+  useEffect(() => keepRoom(localStorage), []);
+  // Looked at after every draw. `noted` keeps it to one write for each change.
+  useEffect(() => {
+    if (noted.current === inAppIds) return;
+    noted.current = inAppIds;
+    for (const punch of inAppNow.current) heldHere.current.add(punch.id);
+    noteLost(
+      localStorage, id, inAppNow.current,
+      lostPunches(localStorage, id).filter((punch) => !heldHere.current.has(punch.id)), lostMore(localStorage, id, heldHere.current),
+    );
+  });
+  const notLost = new Set([...heldHere.current, ...onlyInApp.map((punch) => punch.id)]);
+  const lost = signedIn ? lostPunches(localStorage, id).filter((punch) => !notLost.has(punch.id)) : [];
+  const more = signedIn ? lostMore(localStorage, id, notLost) : 0;
+  // At the moment the screen is changed: before it is painted and before any press on it. It has no list of what to watch,
+  // on purpose. The clock is read from outside React while drawing, and React sometimes draws, sees that none of its own
+  // state changed and throws that drawing away: it keeps the new list but does not run the check, so at the next drawing
+  // the list looks unchanged and the check never runs. Without a list it runs at every drawing that reaches the screen,
+  // and `guard` compares with its own memory.
+  // The words about lost punches stand above the buttons, so those move when the words go.
+  useLayoutEffect(() => {
+    const now = performance.now();
+    const changed = [guard.shown('clock', buttons, now), guard.shown('lost', String(lost.length + more), now)];
+    if (changed.includes(true)) moved();
+  });
+  const toldOffice = () => {
+    noteLost(localStorage, id, inAppNow.current);
+    redraw();
+  };
+
+  const way = wayToOffice({
+    punches: punchList.read(), logs, requests, online, signedIn, asks: view.toConfirm.length + asked.length > 0,
+    lost: lost.length + more, older: olderCount(older),
+  });
 
   return {
     visit,
@@ -456,11 +517,15 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     punches,
     unkept: view.unkept,
     keepAgain,
+    lost,
+    lostMore: more,
+    toldOffice,
     logs: shown,
     requests: mine,
     waiting: [...punches, ...shown, ...mine].filter(isWaiting).length,
+    way,
     toConfirm: view.toConfirm,
-    logsToConfirm: visit === null ? logsToConfirm(logs) : [],
+    logsToConfirm: asked,
     answer,
     held: view.held,
     office: view.office,
@@ -478,8 +543,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     sending,
     locating,
     stoppedBy,
-    notice,
-    clearNotice: () => setNotice(null),
+    said,
+    clearNotice,
     press,
     addLog,
     addRequest,

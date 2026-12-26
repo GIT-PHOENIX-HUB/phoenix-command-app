@@ -21,6 +21,8 @@ What works, what is built but not connected, and what is missing is listed featu
 | Run the tests | `npm test` |
 | All three | `npm run check` |
 | Open every screen in a browser, with made-up data | `npm run test:screens` |
+| Walk one working day without a signal, on small phones, in both languages, with large text | `npm run test:whole-day` |
+| Walk the log's date and job over several days, "Choose a job first.", punches a full phone holds or lost, with every clock button in reach, and the cases where the green line may not show | `npm run test:day-fixes` |
 | Build it | `npm run build`, with the three settings in `.env.example` |
 | Check the build | `npm run verify:production`, with the same settings |
 

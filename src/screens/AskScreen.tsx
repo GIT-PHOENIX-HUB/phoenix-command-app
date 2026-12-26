@@ -92,8 +92,8 @@ const AskScreen: React.FC<AskScreenProps> = ({ person, field, draft, view, route
       if (await field.addRequest(ready, lang)) {
         draft.begin(form.kind === 'office' ? 'office' : 'material');
         onView('mine');
-        window.scrollTo(0, 0);
       }
+      window.scrollTo(0, 0); // To the request, or to the bar that says the phone is full.
     } finally {
       setBusy(false);
     }

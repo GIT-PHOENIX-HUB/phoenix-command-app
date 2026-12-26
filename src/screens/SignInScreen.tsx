@@ -31,6 +31,21 @@ const SignInScreen: React.FC<SignInScreenProps> = ({ online, lastPerson, shut, o
     }
   };
 
+  const signInButton = (
+    <>
+      <Button look={!online && lastPerson ? 'plain' : 'primary'} big disabled={busy || !online} onClick={() => void signIn()}>
+        {busy ? t('app.signingIn') : t('app.signIn')}
+      </Button>
+      <p className="sign-in-help">{t('app.signInAsks')}</p>
+    </>
+  );
+  const goOn = lastPerson && (
+    <>
+      <Button look={online ? 'plain' : 'primary'} big onClick={() => onWorkOffline(lastPerson)}>{t('app.workOffline', { name: lastPerson.name })}</Button>
+      <p className="sign-in-help">{t('app.workOfflineHelp')}</p>
+    </>
+  );
+
   return (
     <div className="sign-in">
       <div className="sign-in-tools"><LanguageButton /></div>
@@ -40,18 +55,10 @@ const SignInScreen: React.FC<SignInScreenProps> = ({ online, lastPerson, shut, o
         <p className="sign-in-tagline">{t('app.tagline')}</p>
         {!online && <Message tone="info">{t('app.signInNoSignal')}</Message>}
         {failed && <Message tone="warn">{t('app.signInFailed')}</Message>}
-        <Button look="primary" big disabled={busy || !online} onClick={() => void signIn()}>
-          {busy ? t('app.signingIn') : t('app.signIn')}
-        </Button>
-        <p className="sign-in-help">{t('app.signInAsks')}</p>
+        {/* The one that works now comes first. Both are always offered: a phone often says it is online when nothing gets through. */}
+        {online ? signInButton : goOn}
         {!lastPerson && (shut || failed || !online) && <p className="sign-in-help">{t('app.cannotSignIn')}</p>}
-        {/* Always offered: a phone often says it is online when nothing gets through. */}
-        {lastPerson && (
-          <>
-            <Button big onClick={() => onWorkOffline(lastPerson)}>{t('app.workOffline', { name: lastPerson.name })}</Button>
-            <p className="sign-in-help">{t('app.workOfflineHelp')}</p>
-          </>
-        )}
+        {online ? goOn : signInButton}
       </main>
     </div>
   );

@@ -32,13 +32,16 @@ function readKept(storage: KeyValue, person: string, empty: LogForm): Draft | nu
   const versioned = Number.isInteger(saved.version) && isObject(saved.form);
   // The first drafts were the form itself, with no version beside it.
   if (!versioned && !(typeof saved.work === 'string' && typeof saved.date === 'string')) return null;
-  const form = { ...empty, ...(versioned ? saved.form as object : saved) } as LogForm;
+  const own = versioned ? saved.form as Record<string, unknown> : saved;
+  const form = { ...empty, ...own } as LogForm;
   return {
     version: versioned ? saved.version as number : 0,
     form: {
       ...form,
       items: Array.isArray(form.items) ? form.items : [],
       photos: Array.isArray(form.photos) ? form.photos : [],
+      // Before there were marks nobody can say who put these in, so they are taken for the worker's.
+      byHand: isObject(own.byHand) ? own.byHand : { date: true, ...(own.job ? { job: true } : {}) },
     },
   };
 }

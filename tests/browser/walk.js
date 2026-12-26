@@ -19,12 +19,12 @@ const WORDS = {
     wasThisYou: 'Was this you?', yesMine: 'Yes, that was me', elsewhere: 'The office has you clocked in from another phone.', markKept: 'You said it was you. The office kept this mark.',
     notStored: 'Sent, not stored', waiting: 'Waiting to send', noSignal: 'No signal.', work: 'Work done', crew: 'Crew on the job',
     hours: 'Hours on this job', materials: 'Material used', needed: 'Needed next', techSign: 'I did this work',
-    send: 'Send the log', kept: 'Your log is kept on this device.', missing: 'Still needed:',
+    send: 'Send the log', kept: 'The office has your log.', missing: 'Still needed:',
     ask: 'Your question', askSend: 'Send', settings: 'Settings', close: 'Close', dark: 'Dark', sun: 'Sun', offline: 'Keep working as Sample Tech',
     addTask: 'Add a task', task: 'Task', qty: 'Count',
     cannot: 'write your times down', signOut: 'Sign out', signOutNow: 'Sign out now', stay: 'Stay signed in', unsent: 'Not sent yet:', notKept: 'Sent, but the office does not store them:',
     handIn: 'Hand in your times the usual way too.', handInLog: 'Hand in your log the usual way too.', unkept: 'did NOT keep this', keepAgain: 'Try to keep it again',
-    onlyHere: /exists? only on this device/, sendAgain: 'Send them again', signInFirst: 'Sign in to open this.', parked: /Another unfinished log/, parkedOpen: 'Open it', photos: 'Photos at the office: 2 of 3', stuck: 'Photos that did not get there: 1', older: 'Found on this phone from before', olderCopy: 'Copy for the office', check: 'The office needs to check your last punch.', officeHas: /The office has: Clocked in.*FAKE-1002/, retry: 'Try again',
+    onlyHere: /The office has NOT stored/, sendAgain: 'Send them again', signInFirst: 'Sign in to open this.', parked: /Another unfinished log/, parkedOpen: 'Open it', photos: 'Photos at the office: 2 of 3', stuck: 'Photos that did not get there: 1', older: 'Found on this phone from before', olderCopy: 'Copy for the office', check: 'The office needs to check your last punch.', officeHas: /The office has: Clocked in.*FAKE-1002/, retry: 'Try again',
     copyIt: 'Copy it', copied: 'Copied.', oldBreak: 'never ended. What happened?', oldBreakMissed: 'I went back to work and did not punch', look: 'Needs a look',
   },
   es: {
@@ -33,13 +33,13 @@ const WORDS = {
     nav: { home: 'Hoy', clock: 'Reloj', log: 'Reporte', more: 'Más' }, more: { files: 'Archivos', team: 'Equipo', chat: 'Pregúntale a Phoenix (chat)' },
     wasThisYou: '¿Fuiste tú?', yesMine: 'Sí, fui yo', elsewhere: 'La oficina te tiene con entrada marcada desde otro teléfono.', markKept: 'Dijiste que fuiste tú. La oficina guardó esta nota.',
     notStored: 'Mandado, no guardado', waiting: 'Por mandar', noSignal: 'Sin señal.', work: 'Trabajo hecho', crew: 'Cuadrilla en el trabajo',
-    hours: 'Horas en este trabajo', materials: 'Material usado', needed: 'Qué hace falta', techSign: 'Yo hice este trabajo',
-    send: 'Mandar el reporte', kept: 'Tu reporte está guardado en este aparato.', missing: 'Todavía falta:',
+    hours: 'Horas en este trabajo', materials: 'Material usado', needed: 'Qué hace falta para seguir', techSign: 'Yo hice este trabajo',
+    send: 'Mandar el reporte', kept: 'La oficina ya tiene tu reporte.', missing: 'Todavía falta:',
     ask: 'Tu pregunta', askSend: 'Mandar', settings: 'Ajustes', close: 'Cerrar', dark: 'Oscuro', sun: 'Sol', offline: 'Seguir trabajando como Sample Tech',
     addTask: 'Agregar tarea', task: 'Tarea', qty: 'Cantidad',
-    cannot: 'apunta tus horas', signOut: 'Salir', signOutNow: 'Salir ahora', stay: 'Quedarme', unsent: 'Sin mandar:', notKept: 'Mandado, pero la oficina no lo guarda:',
+    cannot: 'apunta tus horas', signOut: 'Cerrar sesión', signOutNow: 'Cerrar sesión ahora', stay: 'Seguir con mi cuenta', unsent: 'Sin mandar:', notKept: 'Mandado, pero la oficina no lo guarda:',
     handIn: 'Entrega también tus horas como siempre.', handInLog: 'Entrega también tu reporte como siempre.', unkept: 'NO guardó esto', keepAgain: 'Intentar guardarlo',
-    onlyHere: /solo en este aparato/, sendAgain: 'Mandarlos otra vez', signInFirst: 'Entra con tu cuenta para abrir esto.', parked: /Hay otro reporte sin terminar/, parkedOpen: 'Abrirlo', photos: 'Fotos en la oficina: 2 de 3', stuck: 'Fotos que no llegaron: 1', older: 'Estaba en este teléfono desde antes', olderCopy: 'Copiar para la oficina', check: 'La oficina tiene que revisar tu última marca.', officeHas: /La oficina tiene: .*FAKE-1002/, retry: 'Intentar otra vez',
+    onlyHere: /La oficina NO ha guardado/, sendAgain: 'Mandarlos otra vez', signInFirst: 'Entra con tu cuenta para abrir esto.', parked: /Hay otro reporte sin terminar/, parkedOpen: 'Abrirlo', photos: 'Fotos en la oficina: 2 de 3', stuck: 'Fotos que no llegaron: 1', older: 'Estaba en este teléfono desde antes', olderCopy: 'Copiar para la oficina', check: 'La oficina tiene que revisar tu última marca.', officeHas: /La oficina tiene: .*FAKE-1002/, retry: 'Intentar otra vez',
     copyIt: 'Copiar', copied: 'Copiado.', oldBreak: 'nunca terminó. ¿Qué pasó?', oldBreakMissed: 'Regresé al trabajo y no marqué', look: 'Hay que revisar',
   },
 };
@@ -610,7 +610,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   const unasked = (await writes('/v1/timeclock')).length;
   await page.goto(APP);
   await button(w.signIn).click();
-  await page.getByText(w.older).waitFor();
+  await page.getByRole('heading', { name: w.older }).waitFor();
   await shoot('older-records');
   await button(w.olderCopy).click();
   await page.waitForTimeout(1_000);

@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
 import { PAUSE_MS } from '../../src/field/confirm.ts';
-import { SETTLE_MS } from '../../src/field/steady.ts';
+import { ANSWER_MS, SETTLE_MS } from '../../src/field/steady.ts';
 import { dayStart } from '../../src/field/worktime.ts';
 import { translate } from '../../src/i18n/text.ts';
 import { JOB_A, punch } from '../helpers.js';
@@ -22,6 +22,8 @@ import { STAND_IN_WORKER, createStandIn } from './stand-in-gateway.js';
 
 export const PRESS_SIZES = [{ name: 'android', width: 360, height: 640 }, { name: 'phone-bars', width: 390, height: 664 }, { name: 'phone', width: 390, height: 844 }];
 const HOUR = 3_600_000;
+/** What a full phone wrote down about a punch it lost. */
+const LOST = { content: `if (location.protocol !== 'about:' && !sessionStorage.getItem('told')) { sessionStorage.setItem('told', 'yes'); localStorage.setItem('phoenix-lost:${testPerson(STAND_IN_WORKER).id}', '${JSON.stringify([{ id: 'gone', at: new Date(Date.now() - 5 * HOUR).toISOString(), reason: 'break_end', job: JOB_A.id }])}'); }` };
 const FULL = () => {
   const { setItem } = Storage.prototype;
   Storage.prototype.setItem = function full(key, value) {
@@ -503,6 +505,87 @@ const WALKS = {
     await close();
   },
 
+  // The answer to a press lies over the page, and on a small phone over a button. Every button can be scrolled out from
+  // under it, and it goes by itself after its time, at once with OK, and with the next press. No button moves when it goes.
+  async 'answer-goes'(make, screen) {
+    const { page, t, open, says, still, placesOf, placeOf, hold, button, view, close } = await make({ at: new Date(), stored: IN() });
+    const words = page.getByText(t('clock.rule.too_soon'), { exact: true });
+    const gone = async (when) => {
+      await words.waitFor({ state: 'detached' });
+      assert.equal(await page.locator('.press-answer .sync-row').count(), 0, when);
+    };
+    await open(screen);
+    await button('clock.stop').waitFor();
+    await page.waitForTimeout(SETTLE_MS + 200);
+    await hold();
+    await button('clock.takeBreak').tap();
+    await button('clock.resume').waitFor();
+    await button('clock.resume').tap();
+    await says('clock.rule.too_soon');
+    const under = await page.evaluate(() => [...document.querySelectorAll('main button')].filter((each) => !each.closest('.press-answer')).flatMap((each) => {
+      each.scrollIntoView({ block: 'center' });
+      const bar = document.querySelector('.press-answer').getBoundingClientRect();
+      const box = each.getBoundingClientRect();
+      return box.bottom <= bar.top + 1 ? [] : [each.textContent.trim()];
+    }));
+    assert.deepEqual(under, [], `${screen}: every button can be scrolled out from under the words`);
+    const end = await page.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); return window.scrollY; });
+    await page.clock.runFor(2_000);
+    const before = await placesOf(['clock.resume', 'clock.doneForDay']);
+    // The same words for one more press get their whole time again.
+    await button('clock.resume').tap();
+    await page.waitForTimeout(200); // The page has begun to count.
+    await page.clock.runFor(ANSWER_MS - 500);
+    await says('clock.rule.too_soon');
+    await view(`answer-${screen}`);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.clock.runFor(1_000);
+    await gone('the words go by themselves');
+    assert.equal(await page.evaluate(() => window.scrollY), end, 'at the end of the page nothing moves when they go');
+    await still(before, 'the words are gone');
+
+    await button('clock.resume').tap();
+    await button('clock.takeBreak').waitFor();
+    await button('clock.takeBreak').tap();
+    await says('clock.rule.too_soon');
+    await button('sync.ok').tap();
+    await gone('OK takes them away at once');
+    await button('clock.takeBreak').tap();
+    await says('clock.rule.too_soon');
+    const face = await placeOf(page.locator(screen === 'home' ? '.timecard-top' : '.face'));
+    await button('missed.open').tap();
+    await gone('and so does the next press, also one that punches nothing');
+    assert.ok(same(await placeOf(page.locator(screen === 'home' ? '.timecard-top' : '.face')), face));
+    await close();
+  },
+
+  // A full phone lost a punch before the app was closed. The red words are the first thing on the screen, above the clock.
+  // "I told the office" takes them away and the buttons move up, so for a moment no press there is taken.
+  async 'lost-told'(make, screen) {
+    const { page, t, open, hold, pass, refused, button, placeOf, tapAt, punchesSent, sent, view, close } = await make({ at: new Date(), stored: IN(), prepare: LOST });
+    await open(screen);
+    const words = page.locator('.sync-lost');
+    await words.waitFor();
+    await button('clock.takeBreak').waitFor();
+    await page.waitForTimeout(SETTLE_MS + 200);
+    await view(`lost-${screen}`);
+    assert.equal(await words.count(), 1, 'said once');
+    const told = await placeOf(button('way.lostTold'));
+    assert.ok(told.top + told.height < (await placeOf(page.locator(screen === 'home' ? '.timecard' : '.clock-card'))).top, 'it stands above the clock');
+    await button('clock.takeBreak').scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await hold();
+    await tapAt(await placeOf(button('way.lostTold')));
+    await words.waitFor({ state: 'detached' });
+    await refused(CLOCK_BUTTONS, () => button('clock.takeBreak').tap());
+    assert.deepEqual(punchesSent(), [], `${t('way.lostTold')}: a second tap makes no punch`);
+    await pass(SETTLE_MS + 100);
+    await page.locator('.settling').waitFor({ state: 'detached' });
+    await button('clock.takeBreak').tap();
+    assert.deepEqual(await sent(1), ['break_start']);
+    await close();
+  },
+
   // The day's schedule arrives while Clock is open. Back on Today its button is new to the worker, so nothing there waits.
   async 'screen-left'(make) {
     const { page, context, t, open, noWait, close } = await make({ stored: BEFORE() });
@@ -547,7 +630,7 @@ const WALKS = {
 
 export const PRESS_STEPS = [['job-arrives'], ['office-word'], ['left-open', 'clock'], ['left-open', 'home'], ['refused'], ['full-phone', 'clock'], ['full-phone', 'home'], ['midnight', 'clock'], ['midnight', 'home'], ['office-out'],
   ['double-in', 'home'], ['double-in', 'clock'], ['extra-out', 'home'], ['extra-out', 'clock'], ['old-break'], ['break-grows-old'], ['was-this-you'],
-  ['that-was-me', 'home'], ['that-was-me', 'clock'], ['held-goes'], ['screen-left'], ['sign-out']];
+  ['that-was-me', 'home'], ['that-was-me', 'clock'], ['held-goes'], ['answer-goes', 'home'], ['answer-goes', 'clock'], ['lost-told', 'home'], ['lost-told', 'clock'], ['screen-left'], ['sign-out']];
 
 /** Every walk at each phone size in both languages, `times` over. `steps` names the walks to take. */
 export async function rightButton(browser, { app, gateway, shots, times = 1, slow = 0, steps = null }) {

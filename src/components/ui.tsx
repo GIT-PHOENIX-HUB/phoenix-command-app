@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { AlertTriangle, Copy, RotateCw } from 'lucide-react';
+import { AlertTriangle, Check, Copy, RotateCw } from 'lucide-react';
 import type { ReadResult } from '../api/contracts.ts';
 import type { Problem, ProblemKind } from '../api/errors.ts';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -72,6 +72,7 @@ export function Choice<T extends string>({ label, value, options, onChange }: {
               checked={option.value === value}
               onChange={() => onChange(option.value)}
             />
+            {option.value === value && <Check size={18} aria-hidden="true" />}
             <span>{option.label}</span>
           </label>
         ))}
@@ -99,14 +100,11 @@ export const CopyButton: React.FC<{ text: () => string; look?: Look; big?: boole
   );
 };
 
-/**
- * Shown while the office has not taken one of the punches, however many others it stored. The calmer words, for a punch that
- * is only on its way, come and go by themselves: with `calm` left to the caller they can stand below the clock's buttons.
- */
-export const HandInPunches: React.FC<{ punches: Punch[]; now: Date; calm?: boolean }> = ({ punches, now, calm = true }) => {
+/** Shown first while the office has not taken one of the punches, however many others it stored. `HandIn` is the calmer one. */
+export const HandInPunches: React.FC<{ punches: Punch[]; now: Date }> = ({ punches, now }) => {
   const { t, format } = useLanguage();
   const left = notTakenYet(punches, now);
-  if (left.length === 0) return calm ? <HandIn records={punches} kind="clock" /> : null;
+  if (left.length === 0) return null;
   const times = left.map((punch) => format.dayTime(punch.at)).join('; ');
   return <div className="hand-in"><Message tone="warn">{t('clock.handInNow', { times })}</Message></div>;
 };
@@ -116,6 +114,12 @@ export const HandIn: React.FC<{ records: Sendable[]; kind: 'clock' | 'log' }> = 
   const { t } = useLanguage();
   if (officeKeeps(records)) return null;
   return <div className="hand-in"><Message tone="info">{t(kind === 'clock' ? 'clock.handIn' : 'log.handIn')}</Message></div>;
+};
+
+/** Said while something is only on this phone. */
+export const OnlyHereNote: React.FC<{ count: number; lasting: boolean | null }> = ({ count, lasting }) => {
+  const { t } = useLanguage();
+  return count > 0 ? <p className="help">{t(lasting === false ? 'sync.mayClear' : 'sync.doNotClear')}</p> : null;
 };
 
 export const LookBadge: React.FC = () => {

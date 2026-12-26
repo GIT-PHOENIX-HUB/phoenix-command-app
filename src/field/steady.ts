@@ -10,6 +10,9 @@ import { DOUBLE_TAP_MS } from './timeclock.ts';
 /** About the time a person needs to see that the buttons are different. */
 export const SETTLE_MS = 1_000;
 
+/** How long the answer to a press stays when nobody takes it away. It can lie over a button, so it does not stay for good. */
+export const ANSWER_MS = 6_000;
+
 export interface Steady {
   /** What decides the buttons in one place is `key` now. True when that is a change nobody here pressed for. */
   shown(slot: string, key: string, now: number): boolean;

@@ -1,6 +1,10 @@
 /** The daily log form: its empty state and what it still needs. */
-import { dayKey } from './worktime.ts';
-import type { JobRef, LogForm, LogRecord } from './types.ts';
+import type { PunchAtOffice } from '../api/contracts.ts';
+import { officeStretches } from './officehours.ts';
+import { isNote, stretches } from './timeclock.ts';
+import type { ClockState } from './timeclock.ts';
+import { dayFromKey, dayKey, dayStart } from './worktime.ts';
+import type { JobRef, LogForm, LogRecord, Punch } from './types.ts';
 
 export function emptyLog({ name, job, now }: { name: string; job: JobRef | null; now: Date }): LogForm {
   return {
@@ -17,6 +21,7 @@ export function emptyLog({ name, job, now }: { name: string; job: JobRef | null;
     photos: [],
     techName: name,
     techSigned: false,
+    byHand: {},
   };
 }
 
@@ -27,6 +32,60 @@ export function isStarted(form: LogForm): boolean {
     || form.needed.trim() || form.photos.length || form.voice?.length
     || form.techSigned || form.items.some((item) => item.task.trim()),
   );
+}
+
+/**
+ * The worker picks the date or the job, or takes it out. The job that is there already is not a pick. One picked on a
+ * log of another day than `today` is a job for that day, so the date is the worker's too.
+ */
+export function pick<K extends 'date' | 'job'>(form: LogForm, key: K, value: LogForm[K], today = form.date): LogForm {
+  const next = { ...form, [key]: value };
+  if (key === 'job' && (next.job?.id.trim() ?? '') === (form.job?.id.trim() ?? '')) return next;
+  return { ...next, byHand: { ...form.byHand, [key]: true, ...(key === 'job' && form.date !== today ? { date: true } : {}) } };
+}
+
+/**
+ * A log nobody has started is about today and the job of today, whatever day it
+ * was opened on first. A date picked by hand stays. A job picked by hand stays
+ * as long as the date does. A started log is the worker's and comes back as it is.
+ * `open`: the worker has it on the screen, so its day does not turn under their eyes.
+ */
+export function renewed(form: LogForm, date: string, job: JobRef | null, open = false): LogForm {
+  if (isStarted(form) || (open && form.date !== date && !(form.byHand?.date && job))) return form;
+  const { job: jobByHand, ...byHand } = form.byHand ?? {};
+  const next = byHand.date || form.date === date
+    ? { ...form, job: jobByHand ? form.job : job }
+    : { ...form, date, job, byHand };
+  return form.date === next.date && (form.job?.id ?? null) === (next.job?.id ?? null) ? form : next;
+}
+
+/** The job a new log is about: the one being worked on, or the one the worker clocked out of today. */
+export function jobToday(punches: Punch[], state: { job: JobRef | null }, now: Date): JobRef | null {
+  if (state.job) return state.job;
+  const last = punches.filter((punch) => !isNote(punch)).at(-1);
+  if (!last?.job || last.claim === 'not_mine') return null;
+  return dayKey(new Date(last.at)) === dayKey(now) ? last.job : null;
+}
+
+/**
+ * Whether the clock has the worker on this job at some time of that day: by these punches, by the clock-in the
+ * office knows from another phone, or by the office's own list of the worker's punches.
+ */
+export function clockedOn(punches: Punch[], state: Pick<ClockState, 'status' | 'job' | 'since' | 'elsewhere'>, date: string, jobId: string, now: Date, listed: PunchAtOffice[] | null = null): boolean {
+  const day = dayFromKey(date);
+  if (!day) return false;
+  const next = dayStart(day, 1);
+  if (state.elsewhere && state.status === 'in' && state.job?.id === jobId.trim() && state.since && dayKey(new Date(state.since)) === date) return true;
+  return [...stretches(punches, now), ...(listed ? officeStretches(punches, listed, now) : [])].some(({ job, from, to }) => job?.id === jobId.trim() && from < next && (from >= day || to > day));
+}
+
+/**
+ * The worker changes the date to today. The job of a log nobody has started follows the clock again, unless it was
+ * clocked today. A started log is about the job the worker wrote it for, so that one is theirs to change.
+ */
+export function movedToToday(form: LogForm, today: string, job: JobRef | null, clockedToday: boolean): LogForm {
+  const moved = pick(form, 'date', today);
+  return isStarted(form) || clockedToday ? moved : { ...moved, job, byHand: { date: true } };
 }
 
 /** The log as it is sent: signed in the name of the worker whose phone copy it is, whatever an older draft held. */
@@ -47,7 +106,7 @@ export function stillNeeded(form: LogForm): LogNeed[] {
   return needs.filter(([, missing]) => missing).map(([need]) => need);
 }
 
-export function logRecordFrom(form: LogForm, id: string, now: Date): LogRecord {
+export function logRecordFrom({ byHand: _, ...form }: LogForm, id: string, now: Date): LogRecord {
   return {
     id,
     writtenAt: now.toISOString(),

@@ -8,13 +8,14 @@ import ConfirmButton from '../components/ConfirmButton';
 import LateNote from '../components/LateNote';
 import MissedPunch from '../components/MissedPunch';
 import OlderRecords from '../components/OlderRecords';
-import { Button, Card, HandInPunches, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
+import StatusWords from '../components/StatusWords';
+import { Button, Card, HandIn, HandInPunches, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
 import { lateForToday } from '../field/late.ts';
 import { shownHours } from '../field/officehours.ts';
 import { unreadAnswers } from '../field/requests.ts';
 import type { RequestRoute } from '../field/requests.ts';
-import { beganEarlier, breakNeedsAnswer, looksBetween, looksForgotten } from '../field/timeclock.ts';
+import { beganEarlier, breakNeedsAnswer, looksBetween, looksForgotten, notTakenYet } from '../field/timeclock.ts';
 import type { JobRef } from '../field/types.ts';
 import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -36,6 +37,8 @@ interface HomeScreenProps {
   name: string;
   field: Field;
   draftStarted: boolean;
+  /** Without a sign-in: a log was started, and is on this phone, not shown. */
+  logHidden: boolean;
   jobs: Reading<ReadResult<Job>>;
   onReloadJobs: () => void;
   lesson: Reading<ReadResult<Lesson>>;
@@ -72,7 +75,7 @@ const Tile: React.FC<{ icon: LucideIcon; title: string; sub: string; main?: bool
 );
 
 const HomeScreen: React.FC<HomeScreenProps> = ({
-  name, field, draftStarted, jobs, onReloadJobs, lesson, onReloadLesson, weather, onReloadWeather, goals, likelyJob, answersRead, requestRoute, onGo, onAsk, way,
+  name, field, logHidden, draftStarted, jobs, onReloadJobs, lesson, onReloadLesson, weather, onReloadWeather, goals, likelyJob, answersRead, requestRoute, onGo, onAsk, way,
 }) => {
   const { t, format } = useLanguage();
   const signedIn = field.visit === null;
@@ -94,13 +97,20 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
   const unread = unreadAnswers(field.requests, answersRead);
   const oldBreak = breakNeedsAnswer(state, now);
   const unsaved = notSaved(field);
-  const logWaits = state.status !== 'out' || todayHours > 0;
-  const press = (action: 'start' | 'stop' | 'break' | 'resume', job?: JobRef | null) => void field.press(action, job);
+  // One red button at a time. After the clock-out the log comes next, and a second clock-in would be a slip.
+  const logNext = state.status === 'out' && !today && (todayHours > 0 || worked.some((stretch) => stretch.punchedTo >= dayStart(now)));
+  const startLook = logNext ? 'plain' : 'primary';
+  const startClass = logNext ? 'btn-start' : 'btn-huge btn-start';
+  const press = async (action: 'start' | 'stop' | 'break' | 'resume', job?: JobRef | null) => {
+    if (!(await field.press(action, job))) return; // Why not is said above the menu, and moves nothing.
+    document.getElementById('main')?.focus({ preventScroll: true }); // The pressed button is gone.
+    window.scrollTo(0, 0); // To the new status.
+  };
   // The job a tap on "Clock in" starts can change when the day's jobs come in, and a break grows old by itself.
   const held = useShown(field, 'on-today', `${oldBreak}|${state.status === 'out' ? likelyJob?.id ?? '' : ''}`);
 
   const TILES: { icon: LucideIcon; title: TextKey; sub: TextKey; main?: boolean; count?: number; go: () => void }[] = [
-    { icon: ClipboardList, title: draftStarted ? 'home.finishLog' : 'tile.log', sub: today && !draftStarted ? 'tile.logDone' : 'tile.logSub', main: logWaits && !today, go: () => onGo('log') },
+    { icon: ClipboardList, title: draftStarted ? 'home.finishLog' : 'tile.log', sub: today && !draftStarted ? 'tile.logDone' : 'tile.logSub', main: logNext, go: () => onGo('log') },
     { icon: HandHelping, title: 'tile.need', sub: requestRoute === 'none' ? 'tile.notConnectedSub' : 'tile.needSub', count: unread, go: () => onAsk(unread > 0 ? 'mine' : 'need') },
     { icon: Megaphone, title: 'tile.tell', sub: requestRoute === 'none' ? 'tile.notConnectedSub' : 'tile.tellSub', go: () => onAsk('tell') },
     { icon: MessageCircle, title: 'tile.chat', sub: 'tile.chatSub', go: () => onGo('chat') },
@@ -116,7 +126,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
       <section className={`timecard timecard-${unsaved ? 'unsaved' : state.status}${field.settling ? ' settling' : ''}`} aria-label={t('home.clock')} onClickCapture={held}>
         <div className="timecard-top">
           <div className="timecard-state">
-            <p className="timecard-status"><span className="pulse" aria-hidden="true" />{t(unsaved ? 'clock.notSaved' : STATUS_TEXT[state.status])}</p>
+            <StatusWords card word={unsaved ? 'clock.notSaved' : STATUS_TEXT[state.status]} />
             <p className="timecard-job">{unsaved ? `${t(REASON_TEXT[unsaved.reason])}: ${format.dayTime(unsaved.at)}` : state.job ? jobName(state.job) : '\u00a0'}</p>
             <p className="timecard-since">{!unsaved && state.since && state.status !== 'out'
               ? t('clock.since', { time: oldBreak || looksForgotten(state, now) || beganEarlier(state, now) ? format.dayTime(state.since) : format.time(state.since) }) : '\u00a0'}</p>
@@ -124,7 +134,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
           {signedIn && (
             <div className="timecard-hours">
               <p className="timecard-label">{t('home.today')}</p>
-              <p className="timecard-number" aria-label={format.hours(todayHours)}>{asClock(todayHours)}</p>
+              <p className="timecard-number" aria-label={format.hours(todayHours)}><span>{asClock(todayHours)}</span></p>
               <span className="timecard-look">{todayLooks && <LookBadge />}</span>
             </div>
           )}
@@ -132,24 +142,24 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {state.status === 'out' && (likelyJob ? (
           <>
-            <Button look="primary" big className="btn-huge btn-start" onClick={() => press('start', likelyJob)}>
+            <Button look={startLook} big className={startClass} onClick={() => void press('start', likelyJob)}>
               <LogIn size={26} aria-hidden="true" />
               <span className="btn-lines">{t('clock.start')}<small>{likelyJob.title || likelyJob.id}</small></span>
             </Button>
             <Button look="quiet" onClick={() => onGo('clock')}>{t('home.otherJob')} <ChevronRight size={18} aria-hidden="true" /></Button>
           </>
         ) : (
-          <Button look="primary" big className="btn-huge btn-start" onClick={() => onGo('clock')}>
+          <Button look={startLook} big className={startClass} onClick={() => onGo('clock')}>
             <LogIn size={26} aria-hidden="true" /> {t('clock.start')}
           </Button>
         ))}
         {state.status === 'in' && (
           <>
-            <ConfirmButton look="primary" again={t('home.tapAgainOut')} onConfirm={() => press('stop')}>
+            <ConfirmButton look="primary" again={t('home.tapAgainOut')} onConfirm={() => void press('stop')}>
               <LogOut size={24} aria-hidden="true" /> {t('clock.stop')}
             </ConfirmButton>
             <div className="pair">
-              <Button big onClick={() => press('break')}><Coffee size={22} aria-hidden="true" /> {t('clock.takeBreak')}</Button>
+              <Button big onClick={() => void press('break')}><Coffee size={22} aria-hidden="true" /> {t('clock.takeBreak')}</Button>
               <Button big onClick={() => onGo('clock')}><Repeat size={22} aria-hidden="true" /> {t('clock.switch')}</Button>
             </div>
           </>
@@ -158,14 +168,15 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
           ? <Button look="primary" big className="btn-huge" onClick={() => onGo('clock')}>{t('home.openClock')}</Button>
           : (
             <>
-              <Button look="primary" big className="btn-huge" onClick={() => press('resume')}><LogIn size={26} aria-hidden="true" /> {t('clock.resume')}</Button>
-              <ConfirmButton again={t('home.tapAgainOut')} onConfirm={() => press('stop')}><LogOut size={22} aria-hidden="true" /> {t('clock.doneForDay')}</ConfirmButton>
+              <Button look="primary" big className="btn-huge" onClick={() => void press('resume')}><LogIn size={26} aria-hidden="true" /> {t('clock.resume')}</Button>
+              <ConfirmButton again={t('home.tapAgainOut')} onConfirm={() => void press('stop')}><LogOut size={22} aria-hidden="true" /> {t('clock.doneForDay')}</ConfirmButton>
             </>
           ))}
 
         <MissedPunch field={field} />
         {state.status === 'in' && beganEarlier(state, now) && <Button big onClick={() => onGo('clock')}>{t('clock.forgotOut')} <ChevronRight size={18} aria-hidden="true" /></Button>}
         {way}
+        <HandInPunches punches={field.punches} now={now} />
         <ClockNotes field={field} now={now} plain />
         {signedIn && <LateNote late={lateForToday(field.late, now)} />}
 
@@ -179,7 +190,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         {signedIn && Boolean(field.office?.todayHours || field.office?.weekHours) && field.office && (
           <p className="timecard-week">{t('home.officeHours', { today: format.hours(field.office.todayHours ?? 0), week: format.hours(field.office.weekHours ?? 0) })}</p>
         )}
-        <HandInPunches punches={field.punches} now={now} />
+        {notTakenYet(field.punches, now).length === 0 && <HandIn records={field.punches} kind="clock" />}
       </section>
 
       <div className="tiles">
@@ -188,7 +199,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         ))}
       </div>
       {today && <p className="help log-line">{t('home.logToday', { job: jobName(today.form.job) })} <StateBadge state={today.state} /></p>}
-      {!signedIn && <p className="help">{t('unsigned.log')}</p>}
+      {!signedIn && <p className="help">{t(logHidden ? 'log.hidden' : 'unsigned.log')}</p>}
 
       {signedIn && (answered.length > 0 || open.length > 0) && (
         <section className="group">

@@ -1,10 +1,11 @@
-import React from 'react';
-import { CloudOff, Send } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { CircleCheck, CloudOff, Send, Smartphone, TriangleAlert } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
-import { punchText } from '../i18n/record.ts';
+import { REASON_TEXT, punchText, punchesText, wayText } from '../i18n/record.ts';
 import type { LogForm } from '../field/types.ts';
 import { isStarted } from '../field/log.ts';
+import { ANSWER_MS } from '../field/steady.ts';
 import type { Field, Notice } from '../state/useField.ts';
 import { Button, CopyButton, ProblemDetail, STATE_TEXT, problemKey } from './ui';
 
@@ -35,68 +36,83 @@ const NoticeRow: React.FC<{ notice: Notice; onOk: () => void }> = ({ notice, onO
 
 /**
  * The answer to a press on the screens with the clock's buttons. It stands over the page just above the bottom menu, so it
- * is in view wherever the page is scrolled to, and moves no button.
+ * is in view wherever the page is scrolled to, and moves no button. It goes with OK, the next press, or by itself.
  */
-export const PressAnswer: React.FC<{ field: Field }> = ({ field: { notice, clearNotice } }) => (
-  <div className="press-answer" aria-live="polite">
-    {notice && !aboutPlace(notice) && <NoticeRow notice={notice} onOk={clearNotice} />}
-  </div>
-);
+export const PressAnswer: React.FC<{ field: Field }> = ({ field: { said, clearNotice } }) => {
+  const bar = useRef<HTMLDivElement>(null);
+  /** At the end of the page, so the last button there can be scrolled out from under the bar. It stays, so nothing moves when the bar goes. */
+  const [room, setRoom] = useState(0);
+  const answer = said && !aboutPlace(said.notice) ? said : null;
+  useLayoutEffect(() => {
+    if (answer) setRoom((kept) => Math.max(kept, bar.current?.offsetHeight ?? 0));
+  }, [answer]);
+  // Every answer is an object of its own, so the same words said again get their whole time.
+  useEffect(() => {
+    if (!answer) return undefined;
+    const timer = setTimeout(clearNotice, ANSWER_MS);
+    return () => clearTimeout(timer);
+  }, [answer, clearNotice]);
+  return (
+    <div style={{ height: room }}>
+      <div ref={bar} className="press-answer" aria-live="polite">
+        {answer && <NoticeRow notice={answer.notice} onOk={clearNotice} />}
+      </div>
+    </div>
+  );
+};
 
 /**
- * `way`: the screens with the clock's buttons have all of it below them, because every row comes and goes by itself or
+ * `way`: the screens with the clock's buttons have it below them, because every row in it comes and goes by itself or
  * changes its height, and nothing above those buttons may. The answer to a press is not in it: see `PressAnswer`.
+ * `lost`: what a full phone lost is said above those buttons, because no other record of those hours may be left. It is
+ * there when the app opens and goes with the worker's own word, after which no press is taken for a moment.
  */
-export type SyncPart = 'all' | 'way';
+export type SyncPart = 'all' | 'way' | 'lost';
 
-/** What is still on this device, why, and the one thing to press about it. */
-const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignIn: () => void; part?: SyncPart }> = ({
-  field, draft, online, onSignIn, part = 'all',
-}) => {
+/** What is still on this phone, when it is at the office, and the one thing to press about it. */
+const SyncBar: React.FC<{
+  field: Field;
+  draft: LogForm;
+  onSignIn: () => void;
+  /** The screen shows hours the office has not been asked about, so the all-clear is not said over them. */
+  unchecked?: boolean;
+  part?: SyncPart;
+}> = ({ field, draft, onSignIn, unchecked = false, part = 'all' }) => {
   const { t, format } = useLanguage();
-  const { waiting, sending, locating, stoppedBy, notice, unkept } = field;
+  const { way, sending, locating, stoppedBy, said, unkept } = field;
   // Each line says how far the punch got, in the office's own answer or none.
   const lost = unkept.map((punch) => `${punchText(punch, t, format)} - ${t(STATE_TEXT[punch.state === 'needs_place' ? 'waiting' : punch.state])}`).join('\n');
   const allStored = unkept.every((punch) => punch.state === 'stored');
-  const signedIn = field.visit === null;
-  const mustSignIn = signedIn && online && waiting > 0 && stoppedBy?.kind === 'signin';
-  const here = field.onlyHere + Number(isStarted(draft)) + draft.photos.length;
+  const mustSignIn = way.says === 'waiting' && stoppedBy?.kind === 'signin';
+  const allThere = way.says === 'atOffice';
+  const done = allThere && !unchecked;
+  const Icon = done ? CircleCheck : way.says.startsWith('noSignal') ? CloudOff : way.says === 'notStored' ? TriangleAlert : Smartphone;
+  const trouble = way.says === 'waiting' && !sending && stoppedBy;
 
-  let body: React.ReactNode = null;
-  if (locating) {
-    body = <p>{t('sync.locating')}</p>;
-  } else if (!online) {
-    body = (
-      <p>
-        <CloudOff size={18} aria-hidden="true" /> <strong>{t('sync.noSignal')}.</strong>
-        {waiting > 0 && ` ${t('sync.whenSignal')}`}
-      </p>
-    );
-  } else if (sending) {
-    body = <p>{t('sync.sending')}</p>;
-  } else if (mustSignIn) {
-    body = (
-      <>
-        <p>{t('problem.signin')}</p>
-        <Button look="dark" onClick={onSignIn}>{t('sync.signIn')}</Button>
-      </>
-    );
-  } else if (signedIn && waiting > 0) {
-    body = (
-      <>
-        <div>
-          <p>{stoppedBy ? t(problemKey(stoppedBy)) : t('sync.waiting')}</p>
-          {stoppedBy && <ProblemDetail problem={stoppedBy} />}
-        </div>
-        <Button look="dark" onClick={() => void field.send({ ask: true })}>
-          <Send size={18} aria-hidden="true" /> {t('sync.sendNow')}
-        </Button>
-      </>
-    );
-  }
+  // A lost punch has a line of its own, above whatever else there is to say.
+  let line = way.says === 'lost' || (allThere && unchecked) ? '' : wayText(way, t);
+  if (allThere && isStarted(draft)) line = `${line} ${t('way.draft')}`.trim();
+  if (locating) line = t('sync.locating');
+  else if (way.says === 'waiting' && sending) line = `${t('sync.sending')} ${line}`;
+
+  const lostRow = way.lost > 0 && (
+    <div className="sync-row sync-way sync-alert sync-lost">
+      <div>
+        <p><TriangleAlert size={20} aria-hidden="true" /> {t('way.lost', { what: punchesText(way.lost, t) })}</p>
+        <p className="unkept-list">
+          {[
+            ...field.lost.map((punch) => [t(REASON_TEXT[punch.reason]), format.dayTime(punch.at), punch.job].filter(Boolean).join(' - ')),
+            ...(field.lostMore > 0 ? [t('way.lostMore', { what: punchesText(field.lostMore, t) })] : []),
+          ].join('\n')}
+        </p>
+      </div>
+      <Button look="dark" onClick={field.toldOffice}>{t('way.lostTold')}</Button>
+    </div>
+  );
+  if (part === 'lost') return lostRow && <div className="sync sync-tall" aria-live="polite">{lostRow}</div>;
 
   return (
-    <div className={`sync${part === 'way' ? ' sync-below' : ''}`} aria-live="polite">
+    <div className={`sync${part === 'way' ? ' sync-below' : ''}${way.lost > 0 || unkept.length > 0 ? ' sync-tall' : ''}`} aria-live="polite">
       {unkept.length > 0 && (
         <div className={`sync-row ${allStored ? 'sync-note' : 'sync-alert'} sync-unkept`}>
           <div>
@@ -107,14 +123,21 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
           <Button look="dark" onClick={() => void field.keepAgain()}>{t('sync.keepAgain')}</Button>
         </div>
       )}
-      {notice && (part === 'all' || aboutPlace(notice)) && <NoticeRow notice={notice} onOk={field.clearNotice} />}
-      {body && <div className="sync-row">{body}</div>}
-      {here > 0 && (
-        <div className="sync-row sync-here">
-          <p>
-            <strong>{here === 1 ? t('sync.onlyHereOne') : t('sync.onlyHereMany', { count: here })}</strong>
-            {' '}{t(field.lasting === false ? 'sync.mayClear' : 'sync.doNotClear')}
-          </p>
+      {said && (part === 'all' || aboutPlace(said.notice)) && <NoticeRow notice={said.notice} onOk={field.clearNotice} />}
+      {part === 'all' && lostRow}
+      {line && (
+        <div className={`sync-row sync-way${done ? ' sync-done' : ''}`}>
+          <div>
+            <p><Icon size={20} aria-hidden="true" /> {line}</p>
+            {trouble && <p>{t(problemKey(trouble))}</p>}
+            {trouble && <ProblemDetail problem={trouble} />}
+          </div>
+          {mustSignIn && !sending && <Button look="dark" onClick={onSignIn}>{t('sync.signIn')}</Button>}
+          {way.says === 'waiting' && !mustSignIn && !sending && !locating && (
+            <Button look="dark" onClick={() => void field.send({ ask: true })}>
+              <Send size={18} aria-hidden="true" /> {t('sync.sendNow')}
+            </Button>
+          )}
         </div>
       )}
     </div>

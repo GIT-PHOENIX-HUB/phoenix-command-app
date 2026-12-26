@@ -69,7 +69,7 @@ async function walk(browser, { app, gateway, shots, size, lang }) {
     };
     const loaded = () => page.locator('.job-option', { hasText: 'Test Customer Beta' }).first().waitFor();
     const nothingOnItsWay = async () => {
-      await page.waitForFunction(() => !document.querySelector('.sync .sync-row'));
+      await page.locator('.sync-done').waitFor(); // The office has all of it.
       await page.waitForLoadState('networkidle');
     };
     const sent = (count) => async () => {
@@ -100,7 +100,7 @@ async function walk(browser, { app, gateway, shots, size, lang }) {
     await still('Today, back to work is sent', ['clock.stop', 'clock.takeBreak', 'clock.switch'], sent(3));
     await still('Today, no signal and back', ['clock.stop', 'clock.takeBreak', 'clock.switch'], async () => {
       await context.setOffline(true);
-      await page.getByText(t('sync.noSignal')).first().waitFor();
+      await page.getByText(t('way.noSignalNothing')).first().waitFor();
       await context.setOffline(false);
       await nothingOnItsWay();
     });
@@ -121,7 +121,7 @@ async function walk(browser, { app, gateway, shots, size, lang }) {
     await still('Clock, the jobs load below a job used before', ['clock.start'], loaded);
     await page.screenshot({ path: join(shots, `still-${size.name}-${lang}-clock-loaded.png`), fullPage: true });
     await page.goto(app);
-    await page.locator('.timecard .btn-huge').waitFor();
+    await page.locator('.timecard .btn-start').waitFor();
     await still('Today, the jobs load', ['clock.start'], () => page.getByText('Sample rough-in').first().waitFor());
     return moved;
   } finally {
