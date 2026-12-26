@@ -242,6 +242,36 @@ const WALKS = {
     await close();
   },
 
+  // Today offers "Clock in" on the job worked last. Then the day's schedule arrives with one other job, and the same button
+  // would start that one.
+  async 'job-arrives'(make) {
+    const last = { id: 'TEST-0007', title: 'Test Customer Omega' };
+    const stored = [
+      punch({ id: 'before-in', at: ago(30 * HOUR), job: last, state: 'stored', officeId: 'punch-1', place: null }),
+      punch({ id: 'before-out', inId: 'before-in', action: 'out', reason: 'shift_end', at: ago(22 * HOUR), job: last, state: 'stored', officeId: 'punch-2', place: null }),
+    ];
+    const { page, context, open, hold, pass, punchesSent, sent, notTaken, close } = await make({ at: new Date(), stored });
+    const answer = { _readiness: 'live', items: [{ number: JOB_A.id, customer_name: JOB_A.title, description: 'Sample rough-in', status: 'Scheduled' }], _meta: { totalCount: 1 } };
+    await context.route('**/v1/sf/jobs**', async (route) => {
+      await new Promise((done) => { setTimeout(done, 1_500); });
+      await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(answer) });
+    });
+    await open('home');
+    const start = page.locator('.timecard .btn-start');
+    await start.filter({ hasText: last.title }).waitFor();
+    await hold();
+    await start.filter({ hasText: JOB_A.title }).waitFor();
+    await start.tap();
+    await notTaken().waitFor();
+    assert.deepEqual(punchesSent(), [], 'a press aimed at the job worked last started no other job');
+    await pass(SETTLE_MS + 100);
+    await page.locator('.timecard:not(.settling)').waitFor();
+    await start.tap();
+    await sent(1);
+    assert.equal(make.office().state.writes.at(-1).sent.job_id, JOB_A.id, 'a press on purpose, a moment later, starts the job that stands there');
+    await close();
+  },
+
   // This phone says the worker is in. The office has the worker out, and Today goes by the office: "Clock in" stands there.
   async 'office-out'(make) {
     const stored = [punch({ id: 'here-in', at: ago(2 * HOUR), state: 'stored', officeId: 'punch-here', place: null })];
@@ -274,7 +304,7 @@ const WALKS = {
   },
 };
 
-export const PRESS_STEPS = [['office-word'], ['left-open', 'clock'], ['left-open', 'home'], ['refused'], ['full-phone', 'clock'], ['full-phone', 'home'], ['midnight', 'clock'], ['midnight', 'home'], ['office-out']];
+export const PRESS_STEPS = [['job-arrives'], ['office-word'], ['left-open', 'clock'], ['left-open', 'home'], ['refused'], ['full-phone', 'clock'], ['full-phone', 'home'], ['midnight', 'clock'], ['midnight', 'home'], ['office-out']];
 
 /** Every walk at both phone sizes in both languages, `times` over. `steps` names the walks to take. */
 export async function rightButton(browser, { app, gateway, shots, times = 1, slow = 0, steps = null }) {
@@ -284,7 +314,8 @@ export async function rightButton(browser, { app, gateway, shots, times = 1, slo
     for (const [name, screen] of PRESS_STEPS) {
       if (steps && !steps.includes(name)) continue;
       const runs = PRESS_SIZES.flatMap((size) => ['en', 'es'].map(async (lang) => {
-        const make = Object.assign((options) => phone(browser, { app, gateway, shots, size, lang, slow, ...options }), { lang });
+        let made = null;
+        const make = Object.assign(async (options) => { made = await phone(browser, { app, gateway, shots, size, lang, slow, ...options }); return made; }, { lang, office: () => made.office });
         try {
           await WALKS[name](make, screen);
         } catch (error) {

@@ -112,6 +112,11 @@ async function walk(browser, lang, workersFrom) {
   await settle(aside.stored);
   await aside.open();
   await aside.stands(8, true);
+  // The signal goes while "Where I stand" is open: the list is still in hand, but it is no longer the office's word of now.
+  await aside.context.setOffline(true);
+  await aside.says('office.unreached');
+  await aside.page.getByText(t('me.goodCleanClock'), { exact: true }).waitFor({ state: 'detached' });
+  await aside.context.setOffline(false);
   // The same clean day when the office cannot be asked: nobody knows, so nothing is called clean.
   await aside.context.route(`${GATEWAY}/**`, (route) => route.abort());
   await aside.open();
