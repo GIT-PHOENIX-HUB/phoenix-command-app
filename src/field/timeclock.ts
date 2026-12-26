@@ -74,7 +74,15 @@ function stateElsewhere(punches: Punch[], office?: ClockStatus | null): ClockSta
   };
 }
 
-function stateHere(punches: Punch[]): ClockState {
+/**
+ * A punch the office holds at zero hours until a person settles it: one the
+ * worker said was not theirs, or one that went before the worker was asked.
+ * The office starts and ends no shift with it, so neither does the phone.
+ */
+export const heldForOwner = (punch: Punch): boolean => punch.claim === 'not_mine' || punch.claimSent === 'not_asked';
+
+function stateHere(all: Punch[]): ClockState {
+  const punches = all.filter((punch) => !heldForOwner(punch));
   const shift = punches.slice(Math.max(0, lastIndex(punches, (punch) => punch.reason === 'shift_start')));
   const check = shift.some((punch) => punch.state === 'refused');
   const office = saidByOffice(punches);
@@ -97,7 +105,7 @@ export function breakNeedsAnswer(state: ClockState, now: Date): boolean {
 
 /** A person has to look at this punch before anyone is paid from it. */
 export const needsLook = (punch: Punch): boolean => (
-  Boolean(punch.look) || punch.state === 'refused' || punch.officeLook === true || punch.claim === 'not_mine'
+  Boolean(punch.look) || punch.state === 'refused' || punch.officeLook === true || heldForOwner(punch)
 );
 
 /** A punch the office does not have and will not get soon: refused, or sent to a route it lacks. */
@@ -265,7 +273,7 @@ export function stretches(punches: Punch[], now: Date): Stretch[] {
     });
   };
 
-  for (const punch of punches) {
+  for (const punch of punches.filter((each) => !heldForOwner(each))) {
     const at = new Date(punch.at);
     // An "in" on top of an "in", or an "out" with nothing open, has lost its other half.
     if (open) close(open, at, false, needsLook(punch) || punch.action === 'in');

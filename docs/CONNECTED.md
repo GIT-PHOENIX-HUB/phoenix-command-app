@@ -1,8 +1,10 @@
 # What is connected, and what is not
 
-Read from the gateway's code on 2026-12-25: its `main` branch, and its
-field-records branch (`night/field-records`), which is finished and not merged.
-Nothing in this file was checked against the running office system.
+Read from the gateway's code on 2026-12-26: its `main` branch, and its
+field-records work, which is in a draft pull request (branch
+`claude/field-records-ready`, read at `6854fe5`) and not merged. The app's live
+checks were run against that code on one machine. Nothing in this file was
+checked against the running office system.
 
 The app has the same list on the phone, under More, "What is connected". That
 one is not written by hand: each line comes from the last answer the office
@@ -19,11 +21,11 @@ the clock and log screens.
 |---|---|---|---|
 | Clock in, clock out, breaks: `POST /v1/timeclock` | Answers, **stores nothing** | Stored once per `client_id` | "Sent, not stored" or "Stored by the office", as answered |
 | Job switch: `POST /v1/timeclock/switch` | **No route** (404) | Stored, both halves or neither | The switch stays on the phone and is tried again. The punches after it still go. |
-| Punch without a location (`no_location` in place of `lat`, `lng`) | Refused: `lat` is required | **Refused** (400, `lat` missing) | "The office did not take this", with the reason. The punches after it still go. |
-| Mark on a punch added without a sign-in (`without_sign_in`) | Not read | **Not read.** The punch is stored and the mark is dropped. | "The office did not say it kept this mark" |
+| Punch without a location (no `lat`, `lng`; `no_location` says why) | Refused: `lat` is required | Stored, and named `no_place` in the answer. The reason the phone gives is not read. | "No location", and "The office kept this mark" when the answer names it |
+| Mark on a punch added without a sign-in (`without_sign_in`) | Not read | Stored and named back. A punch marked `not_mine` or `not_asked` is held at zero hours and starts or ends no shift until the office settles it. | "The office kept this mark". The phone also starts and ends no shift with such a punch. |
 | Daily log: `POST /v1/dailylog` | Answers, **stores nothing** | Stored once per `client_id` | As answered |
 | Log photo: `POST /v1/dailylog/{log_id}/photos` | **No route** | Stored | Photos stay on the phone until stored |
-| Lead's signature: `POST /v1/dailylog/{log_id}/approve` | Answers "not approved", changes nothing | The same | "The office system did not store the signature. This log is NOT signed." |
+| Lead's signature: `POST /v1/dailylog/{log_id}/approve` | Answers "not approved", changes nothing | Refuses anyone who is not a reviewer, and stores no signature | "The office system did not store the signature. This log is NOT signed." |
 | Voice note of a log: `POST /v1/dailylog/{log_id}/voice` | **No route** | **No route** | The note stays on the phone, and the screen says so |
 | Request or message to the office: `POST /v1/requests` | **No route** | **No route** | "Kept on this phone. Not at the office yet." and "Call or text the office too." |
 | Photo or voice note of a request | **No route** | **No route** | Stays on the phone |
@@ -56,14 +58,10 @@ The request and answer shapes are in `src/api/contracts.ts`,
 1. **Merge the field-records work.** It gives stored punches, job switches,
    logs and photos, reading the clock back, and jobs and files for a worker's
    sign-in.
-2. **A punch without a location.** `POST /v1/timeclock` and
-   `POST /v1/timeclock/switch` take `no_location: "denied" | "unavailable"` in
-   place of `lat` and `lng`, keep the punch, and name `no_location` in the
-   answer's `flags`.
-3. **The mark on a punch added without a sign-in.** The same two routes keep
-   `without_sign_in: "mine" | "not_mine" | "not_asked"` and name
-   `without_sign_in` in the answer's `flags`. A punch marked `not_mine` should
-   count for nothing until a person settles it.
+2. **A punch without a location** and 3. **the mark on a punch added without
+   a sign-in** are both in the field-records work as of `6854fe5`. Still open
+   there: the reason for a missing location (`no_location: "denied" |
+   "unavailable"`) is not read.
 4. **Who this is.** `GET /v1/me` answers `{ id, name, role }` with role `tech`,
    `lead`, `office` or `owner`, from the verified sign-in. Every route below
    must check the role itself.

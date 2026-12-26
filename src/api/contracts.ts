@@ -14,9 +14,9 @@ import type { LogRecord, Punch } from '../field/types.ts';
 export const MAX_CHAT_LENGTH = 4000;
 export const MAX_CHAT_MESSAGES = 200;
 
-/** Sent in place of `lat` and `lng` when the phone gave no location. The gateway does not take this yet. */
+/** Sent in place of `lat` and `lng` when the phone gave no location, to say why. The gateway's newest field-records work keeps such a punch and names it `no_place` in the answer's `flags`. */
 export type NoLocation = 'denied' | 'unavailable';
-/** On a punch added without a sign-in: what the worker said about it after signing in. The gateway does not keep this yet. */
+/** On a punch added without a sign-in: what the worker said about it after signing in. The gateway's newest field-records work keeps it, names `without_sign_in` in the answer's `flags`, and holds `not_mine` and `not_asked` at zero hours. */
 export type WithoutSignIn = 'mine' | 'not_mine' | 'not_asked';
 
 export interface TimePunchBody {

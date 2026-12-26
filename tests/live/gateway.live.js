@@ -169,21 +169,26 @@ test('the office tells a second phone that the worker is clocked in, and since w
   assert.deepEqual([status.known, status.status, status.job, status.inId, status.since], [true, 'in', JOB_A.id, 'status-1', started.at]);
 });
 
-// What the gateway does not do yet. Each of these is expected to fail the day it does, and the app's screens then fill in by themselves.
-test('NOT YET: a punch without a location is refused by the gateway, and the app keeps it and says so', async () => {
+test('a punch without a location is kept, and the office names it "no_place"', async () => {
   const [, , , , , , blind] = workers.map(({ token }) => token);
-  await assert.rejects(gateway.sendPunch(punch({ id: 'blind-1', place: null, noPlace: 'denied' }), blind), problem('invalid', 400));
+  const receipt = await gateway.sendPunch(punch({ id: 'blind-1', place: null, noPlace: 'denied' }), blind);
+  assert.deepEqual([receipt.stored, receipt.flags.includes('no_place')], [true, true]);
 });
 
-test('NOT YET: the mark on a punch added without a sign-in is taken and not named back', async () => {
+test('the mark on a punch added without a sign-in is kept and named back, and one that is "not mine" ends no shift', async () => {
   const [, , , , , , , other] = workers.map(({ token }) => token);
-  const receipt = await gateway.sendPunch(punch({ id: 'mark-1', unsigned: 'visit-1', claim: 'not_mine' }), other);
-  assert.equal(receipt.stored, true);
-  assert.equal(receipt.flags.includes('without_sign_in'), false, 'so the app does not say the office kept the mark');
+  const started = punch({ id: 'mark-0', at: new Date(Date.now() - 3_600_000).toISOString() });
+  assert.equal((await gateway.sendPunch(started, other)).stored, true);
+  const out = punch({ id: 'mark-1', action: 'out', reason: 'shift_end', at: new Date(Date.now() - 60_000).toISOString(), inId: 'mark-0', unsigned: 'visit-1', claim: 'not_mine' });
+  const receipt = await gateway.sendPunch(out, other);
+  assert.deepEqual([receipt.stored, receipt.officeLook, receipt.flags.includes('without_sign_in')], [true, true, true]);
+  const status = await gateway.clockStatus(other);
+  assert.deepEqual([status.status, status.inId], ['in', 'mark-0'], 'the worker is still clocked in');
 });
 
-test('NOT YET: signing a log changes nothing at the gateway, and the app does not call it signed', async () => {
-  assert.equal(await gateway.signLog('log_any', worker), false);
+// What the gateway does not do yet. Each of these is expected to fail the day it does, and the app's screens then fill in by themselves.
+test('NOT YET: a worker cannot sign a log, and nobody\'s signature is stored', async () => {
+  await assert.rejects(gateway.signLog('log_any', worker), problem('refused', 403));
 });
 
 test('NOT YET: requests, answers, voice notes, the inbox, the brief and the role have no route', async () => {

@@ -143,13 +143,13 @@ export function createStandIn({ connected = false } = {}) {
       if (typeof sent.lat !== 'number' && !(all && sent.no_location)) return problem(422, 'VALIDATION_ERROR', 'lat: Field required');
       if (!all) return answer(200, scaffold({ action: sent.action, user: 'sample.tech@example.test' }));
       state.lastPunch = sent;
-      const flags = [sent.no_location ? 'no_location' : '', sent.without_sign_in ? 'without_sign_in' : ''].filter(Boolean);
+      const flags = [typeof sent.lat === 'number' ? '' : 'no_place', sent.without_sign_in ? 'without_sign_in' : ''].filter(Boolean);
       return answer(200, live({ stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags }));
     }
     if (path === '/v1/timeclock/switch' && request.method === 'POST') {
       if (!all) return problem(404, 'NOT_FOUND', 'Not Found');
       state.lastPunch = { ...sent, action: 'in', job_id: sent.to_job_id };
-      return answer(200, live({ stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags: sent.no_location ? ['no_location'] : [] }));
+      return answer(200, live({ stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags: typeof sent.lat === 'number' ? [] : ['no_place'] }));
     }
     if (path === '/v1/dailylog' && request.method === 'POST') {
       if (!sent?.client_id || !sent.job_id) return problem(422, 'VALIDATION_ERROR', 'client_id and job_id are required');

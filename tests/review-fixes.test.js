@@ -11,7 +11,7 @@ import { emptyRequest, requestFrom } from '../src/field/requests.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
 import { PLACE_WAIT_MS, givenUpOnPlace } from '../src/field/place.ts';
 import { sendEverything } from '../src/field/sending.ts';
-import { clockState, freezePunch, namedIn, needsLook, punchFor } from '../src/field/timeclock.ts';
+import { clockState, freezePunch, namedIn, needsLook, punchFor, weekDays } from '../src/field/timeclock.ts';
 import { answerClaim, claimHolds, toConfirm } from '../src/field/unsigned.ts';
 import { JOB_A, JOB_B, PLACE, chainLock, counter, listOf, logForm, logRecord, memoryStorage, punch } from './helpers.js';
 
@@ -65,8 +65,8 @@ test('review 1: a location that never comes stops nothing for longer than the wa
 });
 
 test('review 1: the office says it kept the mark, or the phone does not claim it', () => {
-  const kept = readPunchReceipt({ _readiness: 'live', stored: true, punch_id: 'punch_1', flags: ['no_location'] });
-  assert.deepEqual(kept.flags, ['no_location']);
+  const kept = readPunchReceipt({ _readiness: 'live', stored: true, punch_id: 'punch_1', flags: ['no_place'] });
+  assert.deepEqual(kept.flags, ['no_place']);
   assert.deepEqual(readPunchReceipt({ _readiness: 'live', stored: true, punch_id: 'punch_1' }).flags, []);
 });
 
@@ -286,4 +286,18 @@ test('a log is signed in the name of the worker whose phone copy it is, never a 
   const body = buildDailyLog(logRecord({ form: signedAs(typed, 'Sample Tech') }));
   assert.match(body.flags, /Signed by technician: Sample Tech$/m);
   assert.doesNotMatch(body.flags, /Sample Lead/);
+});
+
+test('a clock-out the worker says was not theirs ends nothing, on the phone as at the office', () => {
+  const punches = [
+    punch({ id: 'in', state: 'stored' }),
+    punch({ id: 'theirs', action: 'out', reason: 'shift_end', at: '2026-12-14T17:00:00.000Z', inId: 'in', unsigned: 'visit-1', claim: 'not_mine' }),
+  ];
+  const state = clockState(punches);
+  assert.deepEqual([state.status, state.inId, state.since], ['in', 'in', '2026-12-14T15:00:00.000Z'], 'the worker is still clocked in');
+  const [monday] = weekDays(punches, new Date('2026-12-14T19:00:00Z'));
+  assert.equal(monday.hours, 4, 'and the hours go on past it');
+  const asked = [punches[0], { ...punches[1], claim: 'mine' }];
+  assert.equal(clockState(asked).status, 'out', 'one the worker says is theirs counts');
+  assert.equal(clockState([punches[0], { ...punches[1], claim: undefined, claimSent: 'not_asked' }]).status, 'in', 'one sent before the worker was asked waits too');
 });

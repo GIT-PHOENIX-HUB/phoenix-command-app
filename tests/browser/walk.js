@@ -16,7 +16,7 @@ const WORDS = {
     signIn: 'Sign in with your work account', jobType: 'Job number or address', clockIn: 'Clock in', clockOut: 'Clock out',
     breakStart: 'Take a break', back: 'Back to work', switchJob: 'Switch job', switchTo: 'Switch to this job',
     nav: { home: 'Today', clock: 'Clock', log: 'Log', more: 'More' }, more: { files: 'Files', team: 'Team', chat: 'Ask Phoenix (chat)' },
-    wasThisYou: 'Was this you?', yesMine: 'Yes, that was me', elsewhere: 'The office has you clocked in from another phone.', markNotSaid: 'You said it was you. The office did not say it kept this mark.',
+    wasThisYou: 'Was this you?', yesMine: 'Yes, that was me', elsewhere: 'The office has you clocked in from another phone.', markKept: 'You said it was you. The office kept this mark.',
     notStored: 'Sent, not stored', waiting: 'Waiting to send', noSignal: 'No signal.', work: 'Work done', crew: 'Crew on the job',
     hours: 'Hours on this job', materials: 'Material used', needed: 'Needed next', techSign: 'I did this work',
     send: 'Send the log', kept: 'Your log is kept on this device.', missing: 'Still needed:',
@@ -31,7 +31,7 @@ const WORDS = {
     signIn: 'Entra con tu cuenta del trabajo', jobType: 'Número o dirección del trabajo', clockIn: 'Marcar entrada', clockOut: 'Marcar salida',
     breakStart: 'Tomar descanso', back: 'Regresar al trabajo', switchJob: 'Cambiar de trabajo', switchTo: 'Cambiar a este trabajo',
     nav: { home: 'Hoy', clock: 'Reloj', log: 'Reporte', more: 'Más' }, more: { files: 'Archivos', team: 'Equipo', chat: 'Pregúntale a Phoenix (chat)' },
-    wasThisYou: '¿Fuiste tú?', yesMine: 'Sí, fui yo', elsewhere: 'La oficina te tiene con entrada marcada desde otro teléfono.', markNotSaid: 'Dijiste que fuiste tú. La oficina no dijo que guardó esta nota.',
+    wasThisYou: '¿Fuiste tú?', yesMine: 'Sí, fui yo', elsewhere: 'La oficina te tiene con entrada marcada desde otro teléfono.', markKept: 'Dijiste que fuiste tú. La oficina guardó esta nota.',
     notStored: 'Mandado, no guardado', waiting: 'Por mandar', noSignal: 'Sin señal.', work: 'Trabajo hecho', crew: 'Cuadrilla en el trabajo',
     hours: 'Horas en este trabajo', materials: 'Material usado', needed: 'Qué hace falta', techSign: 'Yo hice este trabajo',
     send: 'Mandar el reporte', kept: 'Tu reporte está guardado en este aparato.', missing: 'Todavía falta:',
@@ -235,7 +235,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await shoot('was-this-you');
   await button(w.yesMine).click();
   await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 6);
-  await page.getByText(w.markNotSaid).waitFor();
+  await page.getByText(w.markKept).waitFor();
   assert.equal(await page.locator('.unsigned').count(), 0);
   await page.waitForTimeout(1_500);
   const sent = (await writes('/v1/timeclock')).slice(punchesBefore);
