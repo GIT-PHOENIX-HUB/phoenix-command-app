@@ -8,8 +8,8 @@ import type { JobRef, LogForm } from '../field/types.ts';
 export interface DraftState {
   form: LogForm;
   change: (edit: (form: LogForm) => LogForm) => void;
-  /** Gives a log nobody has started today's date and job. Shown, not kept: opening the screen writes no draft. */
-  renew: (date: string, job: JobRef | null) => void;
+  /** Gives a log nobody has started today's date and job, see `renewed`. Shown, not kept: opening the screen writes no draft. */
+  renew: (date: string, job: JobRef | null, open: boolean) => void;
   /** False when this device could not keep the last change. */
   kept: boolean;
   /** What was on this screen when a newer draft from another window took its place. */
@@ -72,9 +72,9 @@ export function useDraft(person: string, visit: string | null, empty: () => LogF
     }
   }, [person, visit, owner, show]);
 
-  const renew = useCallback((date: string, job: JobRef | null) => {
+  const renew = useCallback((date: string, job: JobRef | null, open: boolean) => {
     const { version, form: current, kept: wasKept } = latest.current!;
-    const next = renewed(current, date, job);
+    const next = renewed(current, date, job, open);
     if (next !== current) show(version, next, wasKept);
   }, [show]);
 

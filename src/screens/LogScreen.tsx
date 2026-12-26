@@ -5,7 +5,7 @@ import VoiceDictationButton from '../components/VoiceDictationButton';
 import VoiceNotes from '../components/VoiceNotes';
 import { Button, Card, Choice, CopyButton, Field, HandIn, Message, OnlyHereNote, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob } from '../field/job.ts';
-import { emptyLog, isStarted, jobToday, pick, signedAs, stillNeeded } from '../field/log.ts';
+import { clockedOn, emptyLog, isStarted, jobToday, movedToToday, pick, signedAs, stillNeeded } from '../field/log.ts';
 import type { LogNeed } from '../field/log.ts';
 import { keepPicture, readPhoto } from '../field/photos.ts';
 import { fileCount } from '../field/attachments.ts';
@@ -52,29 +52,38 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
 
+  const today = dayKey(now);
   const set = <K extends keyof LogForm>(key: K, value: LogForm[K]) => onForm((current) => ({ ...current, [key]: value }));
-  const byHand = <K extends 'date' | 'job'>(key: K, value: LogForm[K]) => onForm((current) => pick(current, key, value));
+  const byHand = <K extends 'date' | 'job'>(key: K, value: LogForm[K]) => onForm((current) => pick(current, key, value, today));
   const setItem = (index: number, change: Partial<WorkItem>) => onForm((current) => ({
     ...current,
     items: current.items.map((item, at) => (at === index ? { ...item, ...change } : item)),
   }));
 
   // A log nobody has started is about today and the job of today, unless the worker picked another: when the screen
-  // opens, when the day turns and when the job changes. Not at every change, so a worker who empties the field to type another job is left alone.
-  const today = dayKey(now);
+  // opens and when the job changes. Not at every change, so a worker who empties the field to type another job is left alone.
+  // When the day turns on the open screen the log stays as it is, and the red line says that its date is not today.
   const onNow = useRef<JobRef | null>(null);
   onNow.current = jobToday(field.punches, field.state, now);
   const onNowId = onNow.current?.id ?? '';
   // Before the screen is painted, so yesterday's date is never seen on a log nobody started.
-  useLayoutEffect(() => renew(today, onNow.current), [today, onNowId, renew]);
+  const open = useRef(false);
+  useLayoutEffect(() => {
+    renew(today, onNow.current, open.current);
+    open.current = true;
+  }, [today, onNowId, renew]);
 
   const day = dayFromKey(form.date);
+  const clocked = (date: string) => form.job !== null && clockedOn(field.punches, field.state, date, form.job.id, now);
   // A date that is no date is asked for at the button, with the rest that is missing.
   const notToday = day !== null && form.date !== today && (
     <Message tone="warn">
       <p>{t('log.notToday', { date: format.day(day.toISOString()) })}</p>
-      <Button look="quiet" onClick={() => byHand('date', today)}>{t('log.useToday')}</Button>
+      <Button look="quiet" onClick={() => onForm((current) => movedToToday(current, today, onNow.current, clocked(today)))}>{t('log.useToday')}</Button>
     </Message>
+  );
+  const notClocked = day !== null && form.job?.id.trim() && !clocked(form.date) && (
+    <Message tone="warn">{t('log.notClocked', { date: format.day(day.toISOString()) })}</Message>
   );
   const clockHours = form.job && day
     ? hoursBetween(stretches(field.punches, now), day, dayStart(day, 1), form.job.id.trim())
@@ -107,8 +116,8 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
       if (await field.addLog(ready)) {
         onForm(() => emptyLog({ name: person.name, job: null, now: new Date() }));
         setKept(true);
-        window.scrollTo(0, 0);
       }
+      window.scrollTo(0, 0); // To the word that it is kept, or to the bar that says the phone is full.
     } finally {
       setBusy(false);
     }
@@ -167,6 +176,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
         <Card>
           <h2>{t('job.choose')}</h2>
           <JobPicker value={form.job} onChange={(job) => byHand('job', job)} scheduled={scheduled} recent={recent} />
+          {notClocked}
           <Field label={t('log.date')}>
             {(ids) => <input {...ids} type="date" value={form.date} onChange={(event) => byHand('date', event.target.value)} />}
           </Field>
@@ -294,6 +304,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
           {dictationBlocksSubmit(speaking) && <Message tone="info">{t('voice.finishFirst')}</Message>}
           {recording && <Message tone="info">{t('note.finishFirst')}</Message>}
           {notToday}
+          {notClocked}
           <Button look="primary" big disabled={busy || recording || dictationBlocksSubmit(speaking)} onClick={() => void send()}>
             <Send size={22} aria-hidden="true" /> {t('log.send')}
           </Button>

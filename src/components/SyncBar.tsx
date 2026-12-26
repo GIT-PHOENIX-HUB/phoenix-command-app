@@ -45,7 +45,7 @@ const SyncBar: React.FC<{
   else if (way.says === 'waiting' && sending) line = `${t('sync.sending')} ${line}`;
 
   return (
-    <div className={`sync${way.lost > 0 ? ' sync-tall' : ''}`} aria-live="polite">
+    <div className={`sync${way.lost > 0 || unkept.length > 0 ? ' sync-tall' : ''}`} aria-live="polite">
       {unkept.length > 0 && (
         <div className={`sync-row ${allStored ? 'sync-note' : 'sync-alert'} sync-unkept`}>
           <div>

@@ -22,9 +22,10 @@ test('a date picked by hand stays, and the job the app filled in is still renewe
   assert.deepEqual(dayAndJob(logs.renewed(form, TOMORROW, null)), [YESTERDAY, null], 'after midnight too');
 });
 
-test('a job picked by hand stays, and the date the app filled in is still renewed', () => {
+test('a job picked by hand stays all day, and ends when the date the app filled in moves on', () => {
   const form = { ...blank(), job: JOB_A, byHand: { job: true } };
-  assert.deepEqual(dayAndJob(logs.renewed(form, TOMORROW, JOB_B)), [TOMORROW, JOB_A.id]);
+  assert.deepEqual(dayAndJob(logs.renewed(form, TODAY, JOB_B)), [TODAY, JOB_A.id]);
+  assert.deepEqual(dayAndJob(logs.renewed(form, TOMORROW, JOB_B)), [TOMORROW, JOB_B.id]);
   const emptied = { ...form, job: null };
   assert.equal(logs.renewed(emptied, TODAY, JOB_B).job, null, 'a job the worker took out is not put back');
 });
