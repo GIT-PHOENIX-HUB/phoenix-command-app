@@ -822,7 +822,12 @@ const PARTS = {
     const { context, faults, t, open, tab, button, line, shot } = await phone(browser, standIn, view, { seed: { [PUNCHES]: before } });
     let page;
     const free = async (name) => {
-      await button(name).evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      // The answer to a press may lie over the lower part of the screen, and then the worker scrolls on until the button is free.
+      await button(name).evaluate((element) => {
+        element.scrollIntoView({ block: 'center' });
+        const answer = document.querySelector('.press-answer .sync-row');
+        if (answer) window.scrollBy(0, Math.max(0, element.getBoundingClientRect().bottom + 8 - answer.getBoundingClientRect().top));
+      });
       await page.waitForTimeout(100);
       const box = await inView(button(name));
       assert.equal(box.seen, true, `${view.label}: "${name}" can be seen whole, at ${box.top} to ${box.bottom}`);
@@ -864,6 +869,7 @@ const PARTS = {
       // Still full: "try to keep it again" says so, with one more red line.
       await button(t('sync.keepAgain')).tap();
       await page.getByText(t('sync.deviceFull')).waitFor();
+      await shot(`${view.label}-held-6-answer`);
       for (const name of ['clock.takeBreak', 'clock.switch', 'clock.stop']) await free(t(name));
       await shot(`${view.label}-held-6`);
       await tapTwice(page, t('clock.stop'), t('home.tapAgainOut'));
