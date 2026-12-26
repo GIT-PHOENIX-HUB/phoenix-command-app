@@ -64,7 +64,7 @@ test('signing out counts what is unsent and what is only on this device', () => 
   const punches = ['needs_place', 'waiting', 'refused', 'received', 'stored', 'local'].map((state) => punch({ id: state, state }));
   const logs = [logRecord({ state: 'received' }), logRecord({ id: 'log-2', state: 'waiting', form: logForm({ photos: [] }) })];
   assert.deepEqual(leaving(punches, logs, empty), {
-    unsentPunches: 3, unsentLogs: 1, notKeptPunches: 1, notKeptLogs: 1, draft: false, photos: 1,
+    unsentPunches: 3, unsentLogs: 1, notKeptPunches: 1, notKeptLogs: 1, draft: false, photos: 1, voice: 0, requests: 0,
   });
   assert.equal(leaving([], [], logForm()).draft, true);
 });

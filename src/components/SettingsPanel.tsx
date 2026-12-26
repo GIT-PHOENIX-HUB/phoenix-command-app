@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { leaving, onlyHere } from '../field/leaving.ts';
 import { isStarted } from '../field/log.ts';
+import type { RequestRecord } from '../field/requests.ts';
 import type { LogForm, LogRecord, Punch } from '../field/types.ts';
 import { useLanguage } from '../i18n/LanguageContext';
 import { logText, punchText } from '../i18n/record.ts';
@@ -15,13 +16,14 @@ interface SettingsPanelProps {
   onDisplay: (display: Display) => void;
   punches: Punch[];
   logs: LogRecord[];
+  requests: RequestRecord[];
   form: LogForm;
   onSignOut: () => void;
   onClose: () => void;
 }
 
 const SettingsPanel: React.FC<SettingsPanelProps> = ({
-  name, signedIn, display, onDisplay, punches, logs, form, onSignOut, onClose,
+  name, signedIn, display, onDisplay, punches, logs, requests, form, onSignOut, onClose,
 }) => {
   const { t, lang, setLang } = useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -37,7 +39,7 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </Button>
       </div>
       {asking ? (
-        <Leaving signedIn={signedIn} punches={punches} logs={logs} form={form} onSignOut={onSignOut} onStay={() => setAsking(false)} />
+        <Leaving signedIn={signedIn} punches={punches} logs={logs} requests={requests} form={form} onSignOut={onSignOut} onStay={() => setAsking(false)} />
       ) : (
         <>
           <Choice
@@ -70,11 +72,11 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({
 };
 
 /** Says what the office does not have before the records are shut. */
-const Leaving: React.FC<Pick<SettingsPanelProps, 'signedIn' | 'punches' | 'logs' | 'form' | 'onSignOut'> & { onStay: () => void }> = ({
-  signedIn, punches, logs, form, onSignOut, onStay,
+const Leaving: React.FC<Pick<SettingsPanelProps, 'signedIn' | 'punches' | 'logs' | 'requests' | 'form' | 'onSignOut'> & { onStay: () => void }> = ({
+  signedIn, punches, logs, requests, form, onSignOut, onStay,
 }) => {
   const { t, format } = useLanguage();
-  const left = leaving(punches, logs, form);
+  const left = leaving(punches, logs, form, requests);
   const unsent = left.unsentPunches + left.unsentLogs;
   const notKept = left.notKeptPunches + left.notKeptLogs;
   const here = onlyHere(left) > 0;
@@ -95,6 +97,8 @@ const Leaving: React.FC<Pick<SettingsPanelProps, 'signedIn' | 'punches' | 'logs'
             {notKept > 0 && <li><strong>{t('leave.notKept')}</strong> {t('leave.counts', { punches: left.notKeptPunches, logs: left.notKeptLogs })}</li>}
             {left.draft && <li><strong>{t('leave.draft')}</strong></li>}
             {left.photos > 0 && <li><strong>{t('leave.photos')}</strong> {left.photos}</li>}
+            {left.voice > 0 && <li><strong>{t('leave.voice')}</strong> {left.voice}</li>}
+            {left.requests > 0 && <li><strong>{t('leave.requests')}</strong> {left.requests}</li>}
           </ul>
           <CopyButton text={copy}>{t('leave.copy')}</CopyButton>
         </>

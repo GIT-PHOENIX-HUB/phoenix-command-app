@@ -12,7 +12,9 @@ export const PLACE_WAIT_MS = 20_000;
 export function givenUpOnPlace(punches: Punch[], now: Date, why?: NoPlace): Punch[] {
   return punches.map((punch) => {
     if (punch.state !== 'needs_place') return punch;
-    if (!why && now.getTime() - Date.parse(punch.at) < PLACE_WAIT_MS) return punch;
+    // A punch whose time is still to come was made by a clock that was wrong. It has waited an unknown time, so it goes.
+    const waited = now.getTime() - Date.parse(punch.at);
+    if (!why && waited >= 0 && waited < PLACE_WAIT_MS) return punch;
     return { ...punch, state: 'waiting' as const, noPlace: why ?? 'unavailable' };
   });
 }

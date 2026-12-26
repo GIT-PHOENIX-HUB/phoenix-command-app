@@ -4,13 +4,16 @@ import test from 'node:test';
 
 import { buildDailyLog, buildJobSwitch, buildTimePunch, readClockStatus, readPunchReceipt } from '../src/api/contracts.ts';
 import { GatewayProblem } from '../src/api/errors.ts';
+import { leaving, onlyHere } from '../src/field/leaving.ts';
 import { emptyLog, stillNeeded } from '../src/field/log.ts';
+import { offlineOwner, openFor } from '../src/field/owner.ts';
+import { emptyRequest, requestFrom } from '../src/field/requests.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
 import { PLACE_WAIT_MS, givenUpOnPlace } from '../src/field/place.ts';
 import { sendEverything } from '../src/field/sending.ts';
 import { clockState, freezePunch, namedIn, needsLook, punchFor } from '../src/field/timeclock.ts';
 import { answerClaim, claimHolds, toConfirm } from '../src/field/unsigned.ts';
-import { JOB_A, JOB_B, PLACE, chainLock, counter, listOf, logForm, logRecord, punch } from './helpers.js';
+import { JOB_A, JOB_B, PLACE, chainLock, counter, listOf, logForm, logRecord, memoryStorage, punch } from './helpers.js';
 
 const STORED = { stored: true, officeId: 'office-1', keptAt: null, receivedAt: null, officeLook: false, flags: [] };
 const fail = (kind, more = {}) => new GatewayProblem({ kind, ...more });
@@ -239,4 +242,34 @@ test('review 6: an answer that is not live decides nothing', () => {
 test('a clock-out goes on naming a refused clock-in, so the office sees what it was meant to end', () => {
   const punches = [punch({ id: 'in', state: 'refused', problem: fail('invalid').problem }), punch({ id: 'out', action: 'out', reason: 'shift_end', inId: 'in' })];
   assert.deepEqual(namedIn(punches[1], punches), { inId: 'in', skipped: false });
+});
+
+// ── found in review of this work ─────────────────────────────────────────────
+
+test('a punch made while the phone clock was ahead does not wait for a location for ever', () => {
+  const ahead = punch({ id: 'a', place: null, state: 'needs_place', at: '2026-12-14T18:00:00.000Z' });
+  const [given] = givenUpOnPlace([ahead], new Date('2026-12-14T15:00:00Z'));
+  assert.deepEqual([given.state, given.noPlace], ['waiting', 'unavailable']);
+});
+
+test('signing out counts voice notes and requests that are only on this phone', () => {
+  const note = { id: 'v-1', seconds: 4, lang: 'en' };
+  const stored = { state: 'stored', officeId: 'office-1' };
+  const request = { ...requestFrom({ ...emptyRequest('material', JOB_A), category: 'wire', voice: [note], photos: [{ id: 'p-1', name: 'a.jpg' }] }, 'r-1', new Date(), 'en'), ...stored };
+  const log = logRecord({ ...stored, form: logForm({ photos: [], voice: [note] }) });
+  const left = leaving([], [log], null, [request]);
+  assert.deepEqual([left.voice, left.photos, left.requests], [2, 1, 0], 'the records are at the office and their files are not');
+  assert.equal(onlyHere(left), 3);
+  const sent = { 'v-1': { state: 'stored', officeId: 'voice-1', problem: null } };
+  assert.equal(leaving([], [{ ...log, voiceSends: sent }], null, [{ ...request, voiceSends: sent }]).voice, 0);
+  assert.equal(leaving([], [], null, [{ ...request, state: 'waiting' }]).requests, 1);
+  assert.equal(leaving([], [], logForm({ photos: [], voice: [note] })).voice, 1, 'and the note on a log still being written');
+});
+
+test('a phone too full to write both never goes on naming the worker before this one', () => {
+  const storage = memoryStorage();
+  openFor(storage, { id: 'tenant/first', name: 'Sample Tech' });
+  const full = { ...storage, getItem: storage.getItem, setItem: (key, value) => { if (key.startsWith('phoenix-door:')) throw new Error('full'); storage.setItem(key, value); } };
+  openFor(full, { id: 'tenant/second', name: 'Sample Helper' });
+  assert.equal(offlineOwner(storage).id, 'tenant/second');
 });

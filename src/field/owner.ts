@@ -42,9 +42,10 @@ export function lastSignedOut(storage: KeyValue): boolean {
 /** Only for a worker who has just proved who they are. */
 export function openFor(storage: KeyValue, { id, name }: Owner): void {
   try {
+    // The name first: if only one of the two fits, the device must not go on naming the worker before this one.
+    storage.setItem(LAST_KEY, JSON.stringify({ id, name }));
     // As long as 'shut', so a full device can always take the sign-out.
     storage.setItem(DOOR_KEY + id, 'open');
-    storage.setItem(LAST_KEY, JSON.stringify({ id, name }));
   } catch {
     // A full device: the worker is signed in, but cannot come back without a signal.
   }

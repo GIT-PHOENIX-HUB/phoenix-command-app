@@ -416,7 +416,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     toConfirm: visit === null ? toConfirm(keptPunches) : [],
     claim,
     office: visit === null ? office : null,
-    onlyHere: onlyHere(leaving(punches, shown, null)) + olderCount(older) + mine.filter((request) => request.state !== 'stored').length,
+    onlyHere: onlyHere(leaving(punches, shown, null, mine)) + olderCount(older),
     lasting,
     sending,
     locating,

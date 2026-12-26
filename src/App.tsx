@@ -250,6 +250,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
           onDisplay={display[1]}
           punches={field.punches}
           logs={field.logs}
+          requests={field.requests}
           form={draft.form}
           onSignOut={() => void auth.signOut()}
           onClose={() => setSettings(false)}
