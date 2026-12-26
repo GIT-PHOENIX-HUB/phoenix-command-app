@@ -4,6 +4,7 @@
  * the office's own answer stored every record and every file.
  */
 import type { RequestRecord } from './requests.ts';
+import { mondayOf } from './timeclock.ts';
 import type { LogRecord, PhotoSend, Punch, Sendable, SendState } from './types.ts';
 
 export interface Counts {
@@ -42,10 +43,19 @@ const pileOfFile = (record: Sendable, send: PhotoSend | undefined): Pile | null 
   record.state === 'stored' ? PILE[send?.state ?? 'waiting'] : PILE[record.state]
 );
 
-export function whereItIs({ punches, logs, requests }: Records): Whereabouts {
+/**
+ * "I went back to work and did not punch" is never sent: the phone knows a
+ * punch is missing and the office does not. It is said for as long as the
+ * clock still shows its week.
+ */
+const knownMissing = (punch: Punch, now: Date): boolean => (
+  punch.state === 'local' && punch.look === 'missed' && new Date(punch.at) >= mondayOf(now, 1)
+);
+
+export function whereItIs({ punches, logs, requests }: Records, now = new Date()): Whereabouts {
   const found: Whereabouts = { waiting: none(), notStored: none(), atOffice: none() };
   const put = (pile: Pile | null, kind: keyof Counts) => { if (pile) found[pile][kind] += 1; };
-  for (const punch of punches) put(PILE[punch.state], 'punches');
+  for (const punch of punches) put(knownMissing(punch, now) ? 'notStored' : PILE[punch.state], 'punches');
   for (const [kind, records] of [['logs', logs], ['requests', requests]] as const) {
     for (const record of records) {
       put(PILE[record.state], kind);
@@ -61,6 +71,10 @@ export type WaySays =
   /** With a signal: nothing goes until the worker signs in, or answers "Was this you?". */
   | 'signIn' | 'answer'
   | 'waiting' | 'notStored' | 'atOffice'
+  /** A full phone did not keep a punch, and the app closed before the office had it. */
+  | 'lost'
+  /** Records with no proven owner are on this phone and were never sent. See older.ts. */
+  | 'older'
   | 'nothing';
 
 export interface Way {
@@ -70,19 +84,26 @@ export interface Way {
 
 const any = (counts: Counts) => Object.values(counts).some((count) => count > 0);
 
-export function wayToOffice({ online, signedIn, asks, ...records }: Records & {
+export function wayToOffice({ online, signedIn, asks, lost = 0, older = 0, now = new Date(), ...records }: Records & {
   online: boolean;
   signedIn: boolean;
   /** The worker has not said yet whether some of these are theirs. */
   asks: boolean;
+  /** Punches a full phone lost. See lost.ts. */
+  lost?: number;
+  /** Records of an older app that are never sent. */
+  older?: number;
+  now?: Date;
 }): Way {
-  const { waiting, notStored, atOffice } = whereItIs(records);
+  const { waiting, notStored, atOffice } = whereItIs(records, now);
   if (any(waiting)) {
     const says = online ? (!signedIn ? 'signIn' : asks ? 'answer' : 'waiting') : signedIn ? 'noSignal' : 'noSignalSignIn';
     return { says, counts: waiting };
   }
+  if (lost > 0) return { says: 'lost', counts: { ...none(), punches: lost } };
   if (!online) return { says: 'noSignalNothing', counts: waiting };
   if (!signedIn) return { says: 'nothing', counts: waiting };
   if (any(notStored)) return { says: 'notStored', counts: notStored };
+  if (older > 0) return { says: 'older', counts: none() };
   return { says: any(atOffice) ? 'atOffice' : 'nothing', counts: atOffice };
 }

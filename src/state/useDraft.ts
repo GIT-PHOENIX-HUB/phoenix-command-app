@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { draftKey, readDraft, saveDraft } from '../field/draft.ts';
-import { isStarted } from '../field/log.ts';
+import { isStarted, renewed } from '../field/log.ts';
 import { hiddenLog, isParkedKey, openParked, openPlace, parkedLogs, parkedOwner } from '../field/parked.ts';
 import type { Parked } from '../field/parked.ts';
-import type { LogForm } from '../field/types.ts';
+import type { JobRef, LogForm } from '../field/types.ts';
 
 export interface DraftState {
   form: LogForm;
   change: (edit: (form: LogForm) => LogForm) => void;
+  /** Gives a log nobody has started today's date and job. Shown, not kept: opening the screen writes no draft. */
+  renew: (date: string, job: JobRef | null) => void;
   /** False when this device could not keep the last change. */
   kept: boolean;
   /** What was on this screen when a newer draft from another window took its place. */
@@ -70,6 +72,12 @@ export function useDraft(person: string, visit: string | null, empty: () => LogF
     }
   }, [person, visit, owner, show]);
 
+  const renew = useCallback((date: string, job: JobRef | null) => {
+    const { version, form: current, kept: wasKept } = latest.current!;
+    const next = renewed(current, date, job);
+    if (next !== current) show(version, next, wasKept);
+  }, [show]);
+
   const catchUp = useCallback(() => {
     const { version, form: current, kept: wasKept } = latest.current!;
     const newest = readDraft(localStorage, owner, current);
@@ -101,6 +109,7 @@ export function useDraft(person: string, visit: string | null, empty: () => LogF
   return {
     form,
     change,
+    renew,
     kept,
     replaced,
     clearReplaced: () => setReplaced(null),

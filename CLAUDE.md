@@ -18,6 +18,7 @@ npm run build              # fails fast when a setting is missing or wrong
 npm run verify:production  # checks dist/: security policy, routes, no test data
 npm run test:screens       # every screen in a browser, with made-up data
 npm run test:whole-day     # one working day without a signal, small phones, both languages, large text
+npm run test:day-fixes     # the log's date and job over several days, "Choose a job first.", and when the green line may show
 ```
 
 Node 22.18 or newer: the tests import the TypeScript files directly.

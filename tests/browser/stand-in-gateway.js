@@ -101,6 +101,8 @@ export function createStandIn({ connected = false } = {}) {
     requests: sampleRequests(), logs: sampleLogs(),
     /** The made-up worker's last punch, for reading the clock back. */
     lastPunch: null,
+    /** How far the office's clock is ahead of this machine's, for a walk that moves the phone's clock to another day. */
+    ahead: 0,
   };
 
   const server = createServer(async (request, response) => {
@@ -144,7 +146,7 @@ export function createStandIn({ connected = false } = {}) {
     }
 
     if (!signedIn) return problem(401, 'UNAUTHORIZED', 'Sign in');
-    const now = new Date().toISOString();
+    const now = new Date(Date.now() + state.ahead).toISOString();
     const scaffold = (body) => ({ _readiness: 'scaffold', _scaffold: true, ...body });
     const { connected: all } = state;
     if (path === '/v1/timeclock' && request.method === 'POST') {
@@ -253,7 +255,7 @@ export function createStandIn({ connected = false } = {}) {
       answer: { stored: true, punch_id: officeId, punched_at: at, received_at: at, flags: officeFlags, on_hold: false },
     }),
     /** Forgets what earlier walks sent. */
-    reset: () => Object.assign(state, { writes: [], punches: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner' }),
+    reset: () => Object.assign(state, { writes: [], punches: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner', ahead: 0 }),
     listen: (port) => new Promise((resolve) => { server.listen(port, '127.0.0.1', () => resolve(server.address().port)); }),
     close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
   };

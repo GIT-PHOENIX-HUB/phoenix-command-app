@@ -5,14 +5,14 @@ import VoiceDictationButton from '../components/VoiceDictationButton';
 import VoiceNotes from '../components/VoiceNotes';
 import { Button, Card, Choice, CopyButton, Field, HandIn, Message, OnlyHereNote, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob } from '../field/job.ts';
-import { emptyLog, isStarted, signedAs, stillNeeded } from '../field/log.ts';
+import { emptyLog, isStarted, jobToday, signedAs, stillNeeded } from '../field/log.ts';
 import type { LogNeed } from '../field/log.ts';
 import { keepPicture, readPhoto } from '../field/photos.ts';
 import { fileCount } from '../field/attachments.ts';
 import { photoCount } from '../field/photosending.ts';
 import { hoursBetween, stretches } from '../field/timeclock.ts';
 import type { JobRef, LogForm, LogRecord, PhotoRef, WorkItem } from '../field/types.ts';
-import { dayFromKey, dayStart } from '../field/worktime.ts';
+import { dayFromKey, dayKey, dayStart } from '../field/worktime.ts';
 import { dictationBlocksSubmit, dictationButtonIsDisabled } from '../hooks/voiceDictationPolicy';
 import type { Person } from '../hooks/useAuth';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -42,7 +42,7 @@ interface LogScreenProps {
 }
 
 const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, recent }) => {
-  const { form, change: onForm } = draft;
+  const { form, change: onForm, renew } = draft;
   const { t, format } = useLanguage();
   const now = useNow(60_000);
   const [speaking, setSpeaking] = useState<SpokenField | null>(null);
@@ -58,17 +58,22 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
     items: current.items.map((item, at) => (at === index ? { ...item, ...change } : item)),
   }));
 
-  // A log nobody has started is about the job the worker is on now.
-  const onNow = field.state.job;
-  const filled = useRef(false);
-  useEffect(() => {
-    // Once, so a worker who empties the field to type another job is left alone.
-    if (filled.current || !onNow) return;
-    filled.current = true;
-    if (!isStarted(form) && !form.job) onForm((current) => (current.job || isStarted(current) ? current : { ...current, job: onNow }));
-  }, [onNow, form, onForm]);
+  // A log nobody has started is about today and the job of today: when the screen opens, when the day turns
+  // and when the job changes. Not at every change, so a worker who empties the field to type another job is left alone.
+  const today = dayKey(now);
+  const onNow = useRef<JobRef | null>(null);
+  onNow.current = jobToday(field.punches, field.state, now);
+  const onNowId = onNow.current?.id ?? '';
+  useEffect(() => renew(today, onNow.current), [today, onNowId, renew]);
 
   const day = dayFromKey(form.date);
+  const otherDay = isStarted(form) && form.date !== today;
+  const notToday = otherDay && (
+    <Message tone="warn">
+      <p>{t('log.notToday', { date: day ? format.day(day.toISOString()) : form.date })}</p>
+      <Button look="quiet" onClick={() => set('date', today)}>{t('log.useToday')}</Button>
+    </Message>
+  );
   const clockHours = form.job && day
     ? hoursBetween(stretches(field.punches, now), day, dayStart(day, 1), form.job.id.trim())
     : 0;
@@ -126,6 +131,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
     <div className="screen log">
       <h1>{t('log.title')}</h1>
       {draft.hidden && <Message tone="info">{t('log.hidden')}</Message>}
+      {notToday}
       {isStarted(form) && draft.kept && <p className="help">{t('log.saved')}</p>}
       {!draft.kept && (
         <Message tone="warn">
@@ -285,6 +291,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
           )}
           {dictationBlocksSubmit(speaking) && <Message tone="info">{t('voice.finishFirst')}</Message>}
           {recording && <Message tone="info">{t('note.finishFirst')}</Message>}
+          {notToday}
           <Button look="primary" big disabled={busy || recording || dictationBlocksSubmit(speaking)} onClick={() => void send()}>
             <Send size={22} aria-hidden="true" /> {t('log.send')}
           </Button>

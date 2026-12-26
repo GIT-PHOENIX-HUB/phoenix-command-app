@@ -155,8 +155,9 @@ main { display: block; }
 .unsigned .btn { flex: none; }
 .older { display: grid; gap: .4rem; justify-items: start; border-top: 1px solid var(--line-soft); margin-top: .7rem; padding-top: .7rem; overflow-wrap: anywhere; }
 .photo-count { font-weight: 500; }
-.sync-unkept { flex-wrap: wrap; }
-.sync-unkept > div:first-child { flex: 1 1 100%; }
+.sync-unkept, .sync-lost { flex-wrap: wrap; }
+.sync-unkept > div:first-child, .sync-lost > div:first-child { flex: 1 1 100%; }
+.job-missing:focus { outline: none; }
 .unkept-list { white-space: pre-line; overflow-wrap: anywhere; }
 
 /* Pieces */

@@ -1,6 +1,7 @@
 /** The daily log form: its empty state and what it still needs. */
+import { isNote } from './timeclock.ts';
 import { dayKey } from './worktime.ts';
-import type { JobRef, LogForm, LogRecord } from './types.ts';
+import type { JobRef, LogForm, LogRecord, Punch } from './types.ts';
 
 export function emptyLog({ name, job, now }: { name: string; job: JobRef | null; now: Date }): LogForm {
   return {
@@ -27,6 +28,24 @@ export function isStarted(form: LogForm): boolean {
     || form.needed.trim() || form.photos.length || form.voice?.length
     || form.techSigned || form.items.some((item) => item.task.trim()),
   );
+}
+
+/**
+ * A log nobody has started is about today and the job of today, whatever day it
+ * was opened on first. A started one is the worker's and comes back as it is.
+ */
+export function renewed(form: LogForm, date: string, job: JobRef | null): LogForm {
+  if (isStarted(form)) return form;
+  if (form.date === date && (form.job?.id ?? null) === (job?.id ?? null)) return form;
+  return { ...form, date, job };
+}
+
+/** The job a new log is about: the one being worked on, or the one the worker clocked out of today. */
+export function jobToday(punches: Punch[], state: { job: JobRef | null }, now: Date): JobRef | null {
+  if (state.job) return state.job;
+  const last = punches.filter((punch) => !isNote(punch)).at(-1);
+  if (!last?.job || last.claim === 'not_mine') return null;
+  return dayKey(new Date(last.at)) === dayKey(now) ? last.job : null;
 }
 
 /** The log as it is sent: signed in the name of the worker whose phone copy it is, whatever an older draft held. */

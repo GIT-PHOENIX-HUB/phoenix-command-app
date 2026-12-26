@@ -7,6 +7,8 @@ import type { Notice } from '../field/clockwork.ts';
 import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
 import type { LatePunch } from '../field/late.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
+import { forgetLost, keepRoom, lostPunches, noteLost } from '../field/lost.ts';
+import type { LostPunch } from '../field/lost.ts';
 import { logRecordFrom } from '../field/log.ts';
 import { nothingGoes, sendWaiting } from '../field/outbox.ts';
 import type { OutboxResult } from '../field/outbox.ts';
@@ -43,6 +45,10 @@ export interface Field {
   /** Punches this device had no room for. They are sent like the others, and are gone from here when the app closes. */
   unkept: Punch[];
   keepAgain: () => Promise<void>;
+  /** Punches a full phone did not keep before the app was closed. Nobody has them now. */
+  lost: LostPunch[];
+  /** The worker has told the office about them. */
+  toldOffice: () => void;
   logs: LogRecord[];
   requests: RequestRecord[];
   waiting: number;
@@ -394,8 +400,32 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const mine = useMemo(() => (visit === null ? requests : []), [requests, visit]);
   const { punches } = view;
   const asked = visit === null ? logsToConfirm(logs) : [];
+
+  // What is only in the open app is written down, so the phone can still say so after it was closed.
+  const lostBefore = useRef<LostPunch[] | null>(null);
+  lostBefore.current ??= lostPunches(localStorage, id);
+  useEffect(() => keepRoom(localStorage), []);
+  const [lost, setLost] = useState(lostBefore.current);
+  const onlyInApp = view.unkept.filter((punch) => punch.state !== 'stored');
+  const inAppNow = useRef(onlyInApp);
+  inAppNow.current = onlyInApp;
+  const inAppIds = onlyInApp.map((punch) => punch.id).join('|');
+  const noted = useRef('');
+  useEffect(() => {
+    if (noted.current === inAppIds) return;
+    noted.current = inAppIds;
+    noteLost(localStorage, id, inAppNow.current, lostBefore.current ?? []);
+  }, [inAppIds, id]);
+  const toldOffice = () => {
+    lostBefore.current = [];
+    if (inAppNow.current.length > 0) noteLost(localStorage, id, inAppNow.current);
+    else forgetLost(localStorage, id);
+    setLost([]);
+  };
+
   const way = wayToOffice({
     punches: punchList.read(), logs, requests, online, signedIn, asks: view.toConfirm.length + asked.length > 0,
+    lost: lost.length, older: olderCount(older),
   });
 
   return {
@@ -404,6 +434,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     punches,
     unkept: view.unkept,
     keepAgain,
+    lost,
+    toldOffice,
     logs: shown,
     requests: mine,
     waiting: [...punches, ...shown, ...mine].filter(isWaiting).length,

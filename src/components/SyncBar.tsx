@@ -2,7 +2,7 @@ import React from 'react';
 import { CircleCheck, CloudOff, Send, Smartphone, TriangleAlert } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
-import { punchText, wayText } from '../i18n/record.ts';
+import { REASON_TEXT, punchText, wayText } from '../i18n/record.ts';
 import type { LogForm } from '../field/types.ts';
 import { isStarted } from '../field/log.ts';
 import type { Field, Notice } from '../state/useField.ts';
@@ -20,19 +20,27 @@ const NOTICE_TEXT: Record<Notice, TextKey> = {
 };
 
 /** What is still on this phone, when it is at the office, and the one thing to press about it. */
-const SyncBar: React.FC<{ field: Field; draft: LogForm; onSignIn: () => void }> = ({ field, draft, onSignIn }) => {
+const SyncBar: React.FC<{
+  field: Field;
+  draft: LogForm;
+  onSignIn: () => void;
+  /** The screen shows hours the office has not been asked about, so the all-clear is not said over them. */
+  unchecked?: boolean;
+}> = ({ field, draft, onSignIn, unchecked = false }) => {
   const { t, format } = useLanguage();
   const { way, sending, locating, stoppedBy, notice, unkept } = field;
   // Each line says how far the punch got, in the office's own answer or none.
   const lost = unkept.map((punch) => `${punchText(punch, t, format)} - ${t(STATE_TEXT[punch.state === 'needs_place' ? 'waiting' : punch.state])}`).join('\n');
   const allStored = unkept.every((punch) => punch.state === 'stored');
   const mustSignIn = way.says === 'waiting' && stoppedBy?.kind === 'signin';
-  const done = way.says === 'atOffice';
-  const Icon = done ? CircleCheck : way.says.startsWith('noSignal') ? CloudOff : way.says === 'notStored' ? TriangleAlert : Smartphone;
+  const allThere = way.says === 'atOffice';
+  const done = allThere && !unchecked;
+  const gone = way.says === 'lost';
+  const Icon = done ? CircleCheck : way.says.startsWith('noSignal') ? CloudOff : way.says === 'notStored' || gone ? TriangleAlert : Smartphone;
   const trouble = way.says === 'waiting' && !sending && stoppedBy;
 
-  let line = wayText(way, t);
-  if (done && isStarted(draft)) line += ` ${t('way.draft')}`;
+  let line = allThere && unchecked ? '' : wayText(way, t);
+  if (allThere && isStarted(draft)) line = `${line} ${t('way.draft')}`.trim();
   if (locating) line = t('sync.locating');
   else if (way.says === 'waiting' && sending) line = `${t('sync.sending')} ${line}`;
 
@@ -55,12 +63,18 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; onSignIn: () => void }> 
         </div>
       )}
       {line && (
-        <div className={`sync-row sync-way${done ? ' sync-done' : ''}`}>
+        <div className={`sync-row sync-way${done ? ' sync-done' : ''}${gone ? ' sync-alert sync-lost' : ''}`}>
           <div>
             <p><Icon size={20} aria-hidden="true" /> {line}</p>
+            {gone && (
+              <p className="unkept-list">
+                {field.lost.map((punch) => [t(REASON_TEXT[punch.reason]), format.dayTime(punch.at), punch.job].filter(Boolean).join(' - ')).join('\n')}
+              </p>
+            )}
             {trouble && <p>{t(problemKey(trouble))}</p>}
             {trouble && <ProblemDetail problem={trouble} />}
           </div>
+          {gone && <Button look="dark" onClick={field.toldOffice}>{t('way.lostTold')}</Button>}
           {mustSignIn && !sending && <Button look="dark" onClick={onSignIn}>{t('sync.signIn')}</Button>}
           {way.says === 'waiting' && !mustSignIn && !sending && !locating && (
             <Button look="dark" onClick={() => void field.send({ ask: true })}>

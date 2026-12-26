@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { Check } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { JobRef } from '../field/types.ts';
@@ -8,13 +8,23 @@ interface JobPickerProps {
   onChange: (job: JobRef | null) => void;
   scheduled: JobRef[];
   recent: JobRef[];
-  /** Said right at the field, and the field is where the worker goes next. */
-  missing?: boolean;
+  /**
+   * How often the worker has pressed on without a job, 0 for never. Each press says so right at the field,
+   * brings the field and the words into view from wherever the button was, and takes a screen reader there.
+   */
+  missing?: number;
 }
 
-const JobPicker: React.FC<JobPickerProps> = ({ value, onChange, scheduled, recent, missing = false }) => {
+const JobPicker: React.FC<JobPickerProps> = ({ value, onChange, scheduled, recent, missing = 0 }) => {
   const { t } = useLanguage();
   const id = useId();
+  const field = useRef<HTMLDivElement>(null);
+  const words = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!missing) return;
+    field.current?.scrollIntoView({ block: 'center' });
+    words.current?.focus({ preventScroll: true });
+  }, [missing]);
   const scheduledIds = new Set(scheduled.map((job) => job.id));
   const groups = [
     { label: t('job.scheduled'), jobs: scheduled },
@@ -23,7 +33,7 @@ const JobPicker: React.FC<JobPickerProps> = ({ value, onChange, scheduled, recen
 
   return (
     <div className="job-picker">
-      <div className="field">
+      <div className="field" ref={field}>
         <div className="field-head"><label htmlFor={id}>{t('job.type')}</label></div>
         <input
           id={id}
@@ -31,7 +41,7 @@ const JobPicker: React.FC<JobPickerProps> = ({ value, onChange, scheduled, recen
           autoComplete="off"
           enterKeyHint="done"
           maxLength={100}
-          aria-invalid={missing}
+          aria-invalid={missing > 0}
           aria-describedby={missing ? `${id}-missing` : undefined}
           value={value?.id ?? ''}
           onChange={(event) => {
@@ -39,7 +49,7 @@ const JobPicker: React.FC<JobPickerProps> = ({ value, onChange, scheduled, recen
             onChange(typed.trim() ? { id: typed, title: '' } : null);
           }}
         />
-        {missing && <p id={`${id}-missing`} className="look-line" role="alert">{t('clock.rule.job_needed')}</p>}
+        {missing > 0 && <p id={`${id}-missing`} ref={words} tabIndex={-1} className="look-line job-missing" role="alert">{t('clock.rule.job_needed')}</p>}
       </div>
       {groups.map((group) => (
         <div key={group.label} role="group" aria-label={group.label}>

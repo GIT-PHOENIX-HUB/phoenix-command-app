@@ -28,6 +28,8 @@ const WAY_TEXT: Record<Exclude<WaySays, 'nothing'>, TextKey> = {
   waiting: 'way.waiting',
   notStored: 'way.notStored',
   atOffice: 'way.atOffice',
+  lost: 'way.lost',
+  older: 'way.older',
 };
 
 /** Records counted in words: "3 punches, 1 log". */

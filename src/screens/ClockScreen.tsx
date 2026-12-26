@@ -101,11 +101,13 @@ const PickerTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
 interface ClockScreenProps {
   field: Field;
+  /** Told whether last week is on the screen: its hours are the phone's own. */
+  onLastWeek?: (shown: boolean) => void;
   scheduled: JobRef[];
   recent: JobRef[];
 }
 
-const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) => {
+const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent, onLastWeek }) => {
   const { t, format } = useLanguage();
   const now = useNow(5_000);
   const { state } = field;
@@ -116,9 +118,14 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
 
   /** 0 is this week, and the clock works. 1 is last week, to look at only. */
   const [back, setBack] = useState<0 | 1>(0);
-  const [noJob, setNoJob] = useState(false);
+  /** How often the worker pressed on without a job. */
+  const [noJob, setNoJob] = useState(0);
 
   const last = back === 1;
+  useEffect(() => {
+    onLastWeek?.(last);
+    return () => onLastWeek?.(false);
+  }, [last, onLastWeek]);
   const days = weekDays(field.punches, now, back);
   const monday = mondayOf(now, back);
   const week = weekPunches(field.punches, now, back).reverse();
@@ -137,7 +144,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
       setMoving(false);
       setFresh(false);
       setJob(null);
-      setNoJob(false);
+      setNoJob(0);
       document.getElementById('main')?.focus({ preventScroll: true }); // The pressed button is gone.
     }
     window.scrollTo(0, 0); // The new status is the answer to the press, or the words on why there is none.
@@ -145,7 +152,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
   /** Always open to press: a pale button that does nothing says nothing. */
   const withJob = (action: ClockAction) => {
     if (chosen) void press(action, chosen);
-    else setNoJob(true);
+    else setNoJob((times) => times + 1);
   };
 
   const lastDates = t('clock.lastWeekDates', { first: format.dayMonth(monday), last: format.dayMonth(dayStart(monday, 6)) });
@@ -155,7 +162,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
     ...(signedIn ? [`${t('clock.total')}: ${format.hours(total)}${looks ? ` (${t('look.badge')})` : ''}`] : []),
   ].join('\n');
 
-  const picker = <JobPicker value={job} onChange={(next) => { setJob(next); setNoJob(false); }} scheduled={scheduled} recent={recent} missing={noJob} />;
+  const picker = <JobPicker value={job} onChange={(next) => { setJob(next); setNoJob(0); }} scheduled={scheduled} recent={recent} missing={noJob} />;
   const chosen = cleanJob(job);
 
   return (
@@ -185,7 +192,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
               <Button look="primary" big onClick={() => withJob('restart')}>
                 <Sunrise size={22} aria-hidden="true" /> {t('clock.restart')}
               </Button>
-              <Button big onClick={() => { setFresh(false); setJob(null); setNoJob(false); }}>{t('clock.cancel')}</Button>
+              <Button big onClick={() => { setFresh(false); setJob(null); setNoJob(0); }}>{t('clock.cancel')}</Button>
             </>
           )}
 
@@ -200,7 +207,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
               >
                 <Repeat size={22} aria-hidden="true" /> {t('clock.switchTo')}
               </Button>
-              <Button big onClick={() => { setMoving(false); setJob(null); setNoJob(false); }}>{t('clock.cancel')}</Button>
+              <Button big onClick={() => { setMoving(false); setJob(null); setNoJob(0); }}>{t('clock.cancel')}</Button>
             </>
           )}
 
@@ -271,6 +278,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
           )}
           {lastHasOne && <p className="late-line"><Clock size={16} aria-hidden="true" /> {t('late.lastWeek')}</p>}
           {signedIn && <Card title={last ? lastDates : t('clock.week')}>
+            {last && <Message tone="warn">{t('clock.lastWeekOwn')}</Message>}
             <ol className="week">
               {days.map((day) => ({ ...day, late: lateOnDay(late, day.date).length > 0 })).map((day) => (
                 <li key={day.date.toISOString()} className={`${day.today ? 'today' : day.ahead ? 'ahead' : ''}${day.late ? ' late' : ''}`.trim()}>
@@ -288,7 +296,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
             </ol>
             {looks > 0 && <Message tone="warn">{t('look.help')}</Message>}
             <LateNote late={late} />
-            <p className="help">{t('home.countedHere')}</p>
+            {!last && <p className="help">{t('home.countedHere')}</p>}
           </Card>}
 
           <Card title={t(!signedIn ? 'unsigned.punches' : last ? 'clock.punchesLast' : 'clock.punches')}>
