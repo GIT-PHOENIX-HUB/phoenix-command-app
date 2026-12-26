@@ -7,7 +7,7 @@ import {
 } from '../src/api/proposed-requests.ts';
 import { fileCount, sendAttachments, sendsToRetry } from '../src/field/attachments.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
-import { emptyRequest, requestFrom, requestNeeds, stepOf, unreadAnswers, withAnswers } from '../src/field/requests.ts';
+import { emptyRequest, requestFrom, requestNeeds, requestRoute, stepOf, unreadAnswers, withAnswers } from '../src/field/requests.ts';
 import { translate } from '../src/i18n/text.ts';
 import { briefToSpeech, composeBrief, inboxOrder } from '../src/office/brief.ts';
 import { JOB_A, chainLock, listOf } from './helpers.js';
@@ -234,4 +234,15 @@ test('"try again" sends every file that is not at the office, voice notes too, a
   });
   assert.deepEqual(Object.values(again).map((each) => [each.state, each.problem]), [['stored', null], ['waiting', null], ['waiting', null]]);
   assert.equal(sendsToRetry(undefined), undefined);
+});
+
+test('whether the office can take a request is known before the form is filled in', () => {
+  const noRoute = new GatewayProblem({ kind: 'missing', status: 404 }).problem;
+  assert.equal(requestRoute([], noRoute), 'none', 'the office answered that it has no such route');
+  assert.equal(requestRoute([], 'answered'), 'open');
+  assert.equal(requestRoute([], null), 'unknown', 'nothing asked yet, so nothing is claimed');
+  assert.equal(requestRoute([], new GatewayProblem({ kind: 'offline' }).problem), 'unknown', 'no signal says nothing about the office');
+  assert.equal(requestRoute([record({ state: 'waiting', problem: noRoute })], null), 'none', 'an earlier request already met the missing route');
+  assert.equal(requestRoute([record({ state: 'stored', officeId: 'request_1' })], noRoute), 'none', 'the newest answer counts');
+  assert.equal(requestRoute([record({ state: 'stored', officeId: 'request_1' })], null), 'open');
 });

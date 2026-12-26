@@ -8,6 +8,7 @@ import OlderRecords from '../components/OlderRecords';
 import { Button, Card, HandIn, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
 import { unreadAnswers } from '../field/requests.ts';
+import type { RequestRoute } from '../field/requests.ts';
 import { breakNeedsAnswer, hoursBetween, looksBetween, looksForgotten, stretches } from '../field/timeclock.ts';
 import type { JobRef } from '../field/types.ts';
 import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
@@ -38,6 +39,8 @@ interface HomeScreenProps {
   /** The job a tap on "Clock in" starts, when there is an obvious one. */
   likelyJob: JobRef | null;
   answersRead: string;
+  /** Whether the office can take a request. The tiles say so when it cannot. */
+  requestRoute: RequestRoute;
   onGo: (screen: Screen) => void;
   onAsk: (view: AskView) => void;
 }
@@ -60,7 +63,7 @@ const Tile: React.FC<{ icon: LucideIcon; title: string; sub: string; main?: bool
 );
 
 const HomeScreen: React.FC<HomeScreenProps> = ({
-  name, field, draftStarted, jobs, onReloadJobs, lesson, onReloadLesson, weather, onReloadWeather, goals, likelyJob, answersRead, onGo, onAsk,
+  name, field, draftStarted, jobs, onReloadJobs, lesson, onReloadLesson, weather, onReloadWeather, goals, likelyJob, answersRead, requestRoute, onGo, onAsk,
 }) => {
   const { t, format } = useLanguage();
   const signedIn = field.visit === null;
@@ -83,8 +86,8 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const TILES: { icon: LucideIcon; title: TextKey; sub: TextKey; main?: boolean; count?: number; go: () => void }[] = [
     { icon: ClipboardList, title: draftStarted ? 'home.finishLog' : 'tile.log', sub: today && !draftStarted ? 'tile.logDone' : 'tile.logSub', main: logWaits && !today, go: () => onGo('log') },
-    { icon: HandHelping, title: 'tile.need', sub: 'tile.needSub', count: unread, go: () => onAsk(unread > 0 ? 'mine' : 'need') },
-    { icon: Megaphone, title: 'tile.tell', sub: 'tile.tellSub', go: () => onAsk('tell') },
+    { icon: HandHelping, title: 'tile.need', sub: requestRoute === 'none' ? 'tile.notConnectedSub' : 'tile.needSub', count: unread, go: () => onAsk(unread > 0 ? 'mine' : 'need') },
+    { icon: Megaphone, title: 'tile.tell', sub: requestRoute === 'none' ? 'tile.notConnectedSub' : 'tile.tellSub', go: () => onAsk('tell') },
     { icon: MessageCircle, title: 'tile.chat', sub: 'tile.chatSub', go: () => onGo('chat') },
   ];
 

@@ -8,7 +8,7 @@ import { fileCount } from '../field/attachments.ts';
 import { cleanJob, jobName } from '../field/job.ts';
 import { keepPhoto } from '../field/photos.ts';
 import { CATEGORIES, MAX_QTY, URGENCIES, requestNeeds, stepOf } from '../field/requests.ts';
-import type { RequestKind, RequestNeed, RequestRecord, Urgency } from '../field/requests.ts';
+import type { RequestKind, RequestNeed, RequestRecord, RequestRoute, Urgency } from '../field/requests.ts';
 import type { JobRef, PhotoRef } from '../field/types.ts';
 import type { Person } from '../hooks/useAuth';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -32,12 +32,14 @@ interface AskScreenProps {
   field: FieldState;
   draft: RequestDraft;
   view: AskView;
+  /** Whether the office can take a request at all. Said before the form, not after it. */
+  route: RequestRoute;
   onView: (view: AskView) => void;
   scheduled: JobRef[];
   recent: JobRef[];
 }
 
-const AskScreen: React.FC<AskScreenProps> = ({ person, field, draft, view, onView, scheduled, recent }) => {
+const AskScreen: React.FC<AskScreenProps> = ({ person, field, draft, view, route, onView, scheduled, recent }) => {
   const { t, lang } = useLanguage();
   const { form, change } = draft;
   const [needs, setNeeds] = useState<RequestNeed[]>([]);
@@ -118,6 +120,7 @@ const AskScreen: React.FC<AskScreenProps> = ({ person, field, draft, view, onVie
 
       {view !== 'mine' && kindFits && (
         <>
+          {route === 'none' && <Message tone="warn">{t('ask.noRouteFirst')}</Message>}
           {!draft.kept && <Message tone="warn">{t('ask.notKept')}</Message>}
           {!office && (
             <Choice<RequestKind>

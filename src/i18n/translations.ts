@@ -702,6 +702,8 @@ export const en = {
   "state.held": "Held, not sent",
   "look.held": "You said this punch was not yours. It was not sent and does not count. Tell the office.",
   "sync.unkeptStored": "This phone is full and could not keep this. It went straight to the office, and the office said it stored it. Free some space on the phone.",
+  "ask.noRouteFirst": "Not connected yet. The office system cannot take requests from this app, so the office will NOT see what you write here. Call or text the office. What you write is kept on this phone and goes by itself the day the office can take it.",
+  "tile.notConnectedSub": "Not connected yet: call the office",
 } as const;
 
 export type TextKey = keyof typeof en;
@@ -1406,4 +1408,6 @@ export const es: Record<TextKey, string> = {
   "state.held": "Detenida, no mandada",
   "look.held": "Dijiste que esta marca no fue tuya. No se mandó y no cuenta. Avisa a la oficina.",
   "sync.unkeptStored": "El teléfono está lleno y no pudo guardar esto. Se mandó directo a la oficina, y la oficina dijo que lo guardó. Libera espacio en el teléfono.",
+  "ask.noRouteFirst": "Todavía no está conectado. El sistema de la oficina no recibe pedidos de esta app, así que la oficina NO va a ver lo que escribas aquí. Llama o manda un mensaje a la oficina. Lo que escribas se guarda en este teléfono y se manda solo el día que la oficina pueda recibirlo.",
+  "tile.notConnectedSub": "Todavía sin conexión: llama a la oficina",
 };

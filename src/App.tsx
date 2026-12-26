@@ -40,7 +40,7 @@ import type { Display } from './state/browser.ts';
 import { useDraft } from './state/useDraft.ts';
 import { useField } from './state/useField.ts';
 import { useRequestDraft } from './state/useRequestDraft.ts';
-import { unreadAnswers } from './field/requests.ts';
+import { requestRoute, unreadAnswers } from './field/requests.ts';
 
 const Entry: React.FC = () => {
   const { t } = useLanguage();
@@ -142,6 +142,9 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
   // The office says who may see its screens. Until it does, nobody is told they are an owner or a lead.
   const [me] = useReading(async () => gateway.me(await getToken()), [person.id, signedIn]);
   const role = me.status === 'ready' && me.data.known ? me.data.items[0]?.role ?? null : null;
+  // Asked when the app opens, so a worker is told before writing a request that the office cannot take one.
+  const [requestsAsked] = useReading(async () => { await gateway.myAnswers(await getToken()); }, [person.id, signedIn]);
+  const route = requestRoute(field.requests, requestsAsked.status === 'problem' ? requestsAsked.problem : requestsAsked.status === 'ready' ? 'answered' : null);
   const goals = useGoals(person.id);
   const requestDraft = useRequestDraft(person.id);
   const [askView, setAskView] = useState<AskView>('need');
@@ -203,6 +206,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
             goals={signedIn ? goals.rows : []}
             likelyJob={signedIn ? likelyJob : null}
             answersRead={answersRead}
+            requestRoute={signedIn ? route : 'unknown'}
             onGo={go}
             onAsk={ask}
           />
@@ -218,7 +222,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
           />
         )}
         {screen === 'ask' && (signedIn
-          ? <AskScreen person={person} field={field} draft={requestDraft} view={askView} onView={setAskView} scheduled={scheduled} recent={recent} />
+          ? <AskScreen person={person} field={field} draft={requestDraft} view={askView} route={route} onView={setAskView} scheduled={scheduled} recent={recent} />
           : <SignInFirst title={t('ask.needTitle')} />)}
         {screen === 'more' && <MoreScreen role={role} onGo={go} onSettings={() => setSettings(true)} />}
         {screen === 'inbox' && (signedIn ? <InboxScreen getToken={getToken} /> : <SignInFirst title={t('inbox.title')} />)}

@@ -1,4 +1,5 @@
 /** "I need…" and "Tell the office": kept on the phone first, sent once, and shown with the office's answer. */
+import type { Problem } from '../api/errors.ts';
 import type { JobRef, PhotoRef, PhotoSend, Sendable, VoiceRef } from './types.ts';
 
 export type RequestKind = 'material' | 'help' | 'office';
@@ -116,3 +117,22 @@ export function stepOf(request: RequestRecord): Step {
 export const unreadAnswers = (requests: RequestRecord[], readUpTo: string): number => (
   requests.filter((request) => request.answer && request.answer.at > readUpTo).length
 );
+
+/**
+ *  - `open`: the office answered on the requests route, or stored a request from this phone.
+ *  - `none`: the office answered that it has no such route. A request written now stays on the phone.
+ *  - `unknown`: no answer yet. Nothing is claimed either way.
+ */
+export type RequestRoute = 'open' | 'none' | 'unknown';
+
+/**
+ * Whether the office can take a request, so the worker is told before filling
+ * in the form. `asked` is what the office just answered on the requests route:
+ * a problem, `'answered'`, or null when it has not answered yet.
+ */
+export function requestRoute(requests: RequestRecord[], asked: Problem | 'answered' | null): RequestRoute {
+  if (asked === 'answered') return 'open';
+  if (asked?.kind === 'missing') return 'none';
+  if (requests.some((request) => request.state === 'waiting' && request.problem?.kind === 'missing')) return 'none';
+  return requests.some((request) => request.state === 'stored') ? 'open' : 'unknown';
+}
