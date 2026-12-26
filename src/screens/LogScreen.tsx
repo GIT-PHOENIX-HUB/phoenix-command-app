@@ -361,6 +361,7 @@ const PastLog: React.FC<{ log: LogRecord; signedIn: boolean; onSendAgain: () => 
       {voice.total > 0 && (
         <p className="help">{t('ask.voiceAtOffice', { count: voice.atOffice, total: voice.total })}{voice.noRoute > 0 && ` ${t('ask.filesNoRoute')}`}</p>
       )}
+      {voice.stuck > 0 && photos.stuck === 0 && <Button look="quiet" onClick={onSendAgain}>{t('problem.retry')}</Button>}
       {log.officeLook && <p className="look-line">{t('look.office')}</p>}
       {log.state === 'refused' && log.problem && (
         <div className="refused">

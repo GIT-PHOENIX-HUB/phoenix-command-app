@@ -5,7 +5,7 @@ import { GatewayProblem } from '../src/api/errors.ts';
 import {
   buildAnswer, buildRequest, readAnswerReceipt, readBrief, readInbox, readLogsToSign, readMe, readMyAnswers, readRequestReceipt, readSignReceipt,
 } from '../src/api/proposed-requests.ts';
-import { fileCount, sendAttachments } from '../src/field/attachments.ts';
+import { fileCount, sendAttachments, sendsToRetry } from '../src/field/attachments.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
 import { emptyRequest, requestFrom, requestNeeds, stepOf, unreadAnswers, withAnswers } from '../src/field/requests.ts';
 import { translate } from '../src/i18n/text.ts';
@@ -223,4 +223,15 @@ test('a long shift and an open request are called out', () => {
     'Sample Tech at Test Customer Alpha needs: Wire or cable. Open for 2 hours.',
     'Sample Tech has been on the clock more than 13 hours.',
   ]);
+});
+
+test('"try again" sends every file that is not at the office, voice notes too, and leaves a stored one alone', () => {
+  const problem = { kind: 'invalid' };
+  const again = sendsToRetry({
+    a: { state: 'stored', officeId: 'voice_1', problem: null },
+    b: { state: 'refused', officeId: '', problem },
+    c: { state: 'received', officeId: '', problem: null },
+  });
+  assert.deepEqual(Object.values(again).map((each) => [each.state, each.problem]), [['stored', null], ['waiting', null], ['waiting', null]]);
+  assert.equal(sendsToRetry(undefined), undefined);
 });

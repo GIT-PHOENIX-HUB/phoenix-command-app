@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { gateway } from '../api/gateway.ts';
 import type { Problem } from '../api/errors.ts';
 import { clockWatch } from '../field/clockwatch.ts';
-import { sendAttachments } from '../field/attachments.ts';
+import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
 import { logRecordFrom } from '../field/log.ts';
 import { nothingGoes, sendWaiting } from '../field/outbox.ts';
@@ -18,7 +18,7 @@ import { sendEverything } from '../field/sending.ts';
 import { DeviceFullError, deviceLock, recordList } from '../field/store.ts';
 import { ClockRuleError, THAWED, freezePunch, markAhead, punchFor } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
-import type { Claim, JobRef, LogForm, LogRecord, Punch, Sendable } from '../field/types.ts';
+import type { Claim, JobRef, LogForm, LogRecord, PhotoSend, Punch, Sendable } from '../field/types.ts';
 import { CLAIM_WAIT_MS, answerClaim, shownLogs, shownPunches, shownState, toConfirm } from '../field/unsigned.ts';
 import type { ClockStatus, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
@@ -325,13 +325,12 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       record.id === id && record.state === 'refused' ? { ...record, state: 'waiting' as const, problem: null } : record
     ));
     await punchList.update(reset);
-    await requestList.update(reset);
-    await logList.update((all) => reset(all).map((log) => (log.id === id && log.photoSends ? {
-      ...log,
-      photoSends: Object.fromEntries(Object.entries(log.photoSends).map(([photo, sent]) => (
-        [photo, sent.state === 'stored' ? sent : { ...sent, state: 'waiting' as const, problem: null }]
-      ))),
-    } : log)));
+    // The photos and the voice notes of that record go again too.
+    const files = <T extends { id: string; photoSends?: Record<string, PhotoSend>; voiceSends?: Record<string, PhotoSend> }>(record: T): T => (
+      record.id === id ? { ...record, photoSends: sendsToRetry(record.photoSends), voiceSends: sendsToRetry(record.voiceSends) } : record
+    );
+    await requestList.update((all) => reset(all).map(files));
+    await logList.update((all) => reset(all).map(files));
     reload();
     await send({ ask: true });
   }, [punchList, logList, requestList, reload, send]);

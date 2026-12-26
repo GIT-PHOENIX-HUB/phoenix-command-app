@@ -260,6 +260,7 @@ export const MyRequest: React.FC<{ request: RequestRecord; onSendAgain?: () => v
           {voice.noRoute + photos.noRoute > 0 && ` ${t('ask.filesNoRoute')}`}
         </p>
       )}
+      {step !== 'refused' && voice.stuck + photos.stuck > 0 && onSendAgain && <Button look="quiet" onClick={onSendAgain}>{t('problem.retry')}</Button>}
       {answer && (answer.reply || answer.decision) && (
         <div className="answer">
           <p className="answer-by">{`${answer.by || t('ask.theOffice')} · ${format.dayTime(answer.at)}`}</p>

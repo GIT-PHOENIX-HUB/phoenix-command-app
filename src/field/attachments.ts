@@ -72,6 +72,11 @@ export function sendAttachments<T extends Sendable, F extends { id: string }>(op
   });
 }
 
+/** For "try again": every file that is not at the office goes back to waiting. One the office stored is left alone. */
+export const sendsToRetry = (sends: Sends | undefined): Sends | undefined => (sends && Object.fromEntries(
+  Object.entries(sends).map(([id, sent]) => [id, sent.state === 'stored' ? sent : { ...sent, state: 'waiting' as const, problem: null }]),
+));
+
 export interface FileCount {
   atOffice: number;
   total: number;
