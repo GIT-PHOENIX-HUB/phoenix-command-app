@@ -86,3 +86,20 @@ export async function copyText(text: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Resolves when the app leaves the screen: pocketed, switched away from, or closed. `stop` ends the watch. */
+export function leftScreen(): { left: Promise<void>; stop: () => void } {
+  let stop = () => undefined as void;
+  const left = new Promise<void>((resolve) => {
+    const onChange = () => { if (document.visibilityState === 'hidden') resolve(); };
+    const onHide = () => resolve();
+    document.addEventListener('visibilitychange', onChange);
+    window.addEventListener('pagehide', onHide);
+    stop = () => {
+      document.removeEventListener('visibilitychange', onChange);
+      window.removeEventListener('pagehide', onHide);
+    };
+    if (document.visibilityState === 'hidden') resolve();
+  });
+  return { left, stop };
+}

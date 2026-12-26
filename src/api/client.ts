@@ -104,12 +104,14 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
 
   async function request(
     path: string,
-    { method = 'GET', body, picture, token, timeoutMs = REQUEST_TIMEOUT_MS }: {
+    { method = 'GET', body, picture, token, timeoutMs = REQUEST_TIMEOUT_MS, outlive = false }: {
       method?: 'GET' | 'POST';
       body?: unknown;
       picture?: { blob: Blob; type: string };
       token?: string;
       timeoutMs?: number;
+      /** The request goes on when the app is closed while it is in the air. Only for a small body. */
+      outlive?: boolean;
     } = {},
   ): Promise<any> {
     if (!online()) throw new GatewayProblem({ kind: 'offline' });
@@ -121,6 +123,7 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
         response = await send(`${base}${path}`, {
           method,
           cache: 'no-store',
+          ...(outlive ? { keepalive: true } : {}),
           headers: {
             Accept: 'application/json',
             ...(body === undefined && !picture ? {} : { 'Content-Type': picture?.type ?? 'application/json' }),
@@ -159,8 +162,8 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
   return {
     async sendPunch(punch, token) {
       const answer = punch.action === 'switch'
-        ? await request('/v1/timeclock/switch', { method: 'POST', body: buildJobSwitch(punch), token })
-        : await request('/v1/timeclock', { method: 'POST', body: buildTimePunch(punch), token });
+        ? await request('/v1/timeclock/switch', { method: 'POST', body: buildJobSwitch(punch), token, outlive: true })
+        : await request('/v1/timeclock', { method: 'POST', body: buildTimePunch(punch), token, outlive: true });
       return readPunchReceipt(answer);
     },
     async sendLog(log, token) {

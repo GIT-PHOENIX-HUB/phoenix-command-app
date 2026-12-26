@@ -3,7 +3,7 @@ import { access, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { writeShell } from '../build/offline-shell.js';
-import { findPlace } from '../src/field/place.ts';
+import { quickPlace } from '../src/field/place.ts';
 import { addressOf, screenFrom } from '../src/navigation.ts';
 import { TEST_IDENTITY_MARK } from './browser/identity.js';
 
@@ -99,24 +99,20 @@ const geolocation = (...answers) => {
   };
 };
 
-test('a location is read once when it is exact', async () => {
+test('a location is read once, with no second round', async () => {
   const source = geolocation(position);
-  assert.deepEqual(await findPlace(source), { place: { lat: 33.45, lng: -112.07, accuracy: 12, at: '2026-12-15T14:00:00.000Z' } });
+  assert.deepEqual(await quickPlace(source), { place: { lat: 33.45, lng: -112.07, accuracy: 12, at: '2026-12-15T14:00:00.000Z' } });
   assert.equal(source.asked.length, 1);
-});
-
-test('indoors it falls back to a rough location', async () => {
-  const source = geolocation({ code: 3 }, position);
-  assert.ok('place' in await findPlace(source));
-  assert.equal(source.asked[1].enableHighAccuracy, false);
 });
 
 test('a refused or missing location is said, never made up', async () => {
   const refused = geolocation({ code: 1 });
-  assert.deepEqual(await findPlace(refused), { failed: 'denied' });
+  assert.deepEqual(await quickPlace(refused), { failed: 'denied' });
   assert.equal(refused.asked.length, 1);
-  assert.deepEqual(await findPlace(geolocation({ code: 3 }, { code: 2 })), { failed: 'failed' });
-  assert.deepEqual(await findPlace(undefined), { failed: 'failed' });
+  const timedOut = geolocation({ code: 3 });
+  assert.deepEqual(await quickPlace(timedOut), { failed: 'failed' });
+  assert.equal(timedOut.asked.length, 1);
+  assert.deepEqual(await quickPlace(undefined), { failed: 'failed' });
 });
 
 test('no address is written into the app as a fallback', async () => {

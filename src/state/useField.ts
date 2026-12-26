@@ -11,7 +11,7 @@ import { olderCount, olderRecords } from '../field/older.ts';
 import type { Older } from '../field/older.ts';
 import { sendPhotos } from '../field/photosending.ts';
 import { photoForOffice, readPhoto } from '../field/photos.ts';
-import { findPlace, givenUpOnPlace } from '../field/place.ts';
+import { givenUpOnPlace, quickPlace, warmPlace } from '../field/place.ts';
 import { requestFrom, withAnswers } from '../field/requests.ts';
 import type { RequestForm, RequestRecord } from '../field/requests.ts';
 import { sendEverything } from '../field/sending.ts';
@@ -22,6 +22,7 @@ import type { Claim, JobRef, LogForm, LogRecord, PhotoSend, Punch, Sendable } fr
 import { CLAIM_WAIT_MS, answerClaim, answerPunches, heldPunches, releaseHeld, shownLogs, shownPunches, shownState, toConfirm } from '../field/unsigned.ts';
 import type { ClockStatus, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
+import { leftScreen } from './browser.ts';
 
 const RETRY_MS = 60_000;
 const CLOCK_CHECK_MS = 15_000;
@@ -101,6 +102,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const [logs, setLogs] = useState<LogRecord[]>(() => logList.read());
   const [sending, setSending] = useState(false);
   const [locating, setLocating] = useState(false);
+  const locatingNow = useRef(false);
   const [stoppedBy, setStoppedBy] = useState<Problem | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -195,9 +197,9 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
 
   const send = useCallback(async ({ ask = false }: { ask?: boolean } = {}) => {
     try {
-      // A punch never waits for a location longer than place.ts allows.
-      if (punchList.read().some((punch) => punch.state === 'needs_place')) {
-        await punchList.update((all) => givenUpOnPlace(all, new Date()));
+      // Only the window that is reading the location right now may hold a punch for it, and place.ts says how long.
+      if (!locatingNow.current && punchList.read().some((punch) => punch.state === 'needs_place')) {
+        await punchList.update((all) => givenUpOnPlace(all, new Date(), 'unavailable'));
       }
       const waits = punchList.read().some((punch) => punch.state === 'waiting')
         || [...logList.read(), ...requestList.read()].some((record) => record.state === 'waiting');
@@ -222,9 +224,12 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   sendRef.current = send;
 
   const locate = useCallback(async () => {
+    if (locatingNow.current) return;
+    locatingNow.current = true;
     setLocating(true);
+    const screen = leftScreen();
     try {
-      const result = await findPlace(navigator.geolocation);
+      const result = await quickPlace(navigator.geolocation, { left: screen.left });
       if ('failed' in result) {
         // The punch goes anyway, marked "no location". The notice only says so.
         setNotice(result.failed === 'denied' ? 'place_denied' : 'place_failed');
@@ -240,6 +245,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       if (!(error instanceof DeviceFullError)) throw error;
       setNotice('device_full');
     } finally {
+      screen.stop();
+      locatingNow.current = false;
       setLocating(false);
     }
     await send();
@@ -368,6 +375,14 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       clearInterval(timer);
     };
   }, [online, signedIn, reload, send]);
+
+  // So the reading at the next punch is there at once.
+  useEffect(() => {
+    const warm = () => { if (document.visibilityState === 'visible') void warmPlace(navigator.geolocation, navigator.permissions); };
+    warm();
+    document.addEventListener('visibilitychange', warm);
+    return () => document.removeEventListener('visibilitychange', warm);
+  }, []);
 
   // Another open tab changed a list.
   useEffect(() => {

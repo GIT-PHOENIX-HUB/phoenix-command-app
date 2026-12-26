@@ -2,7 +2,7 @@
 import type { NoPlace, Place, Punch } from './types.ts';
 
 /** How long a punch may wait for the phone to say where it is. After that it goes without. */
-export const PLACE_WAIT_MS = 20_000;
+export const PLACE_WAIT_MS = 2_000;
 
 /**
  * Punches that stop waiting for a location and go to the office marked "no
@@ -24,12 +24,25 @@ export const waitsForPlace = (punches: Punch[], now: Date): boolean => givenUpOn
 export type PlaceResult = { place: Place } | { failed: 'denied' | 'failed' };
 
 const PERMISSION_DENIED = 1;
+/** A reading this old is still where the worker is standing. */
+const RECENT_MS = 120_000;
 
-export async function findPlace(geolocation: Geolocation | undefined): Promise<PlaceResult> {
-  if (!geolocation) return { failed: 'failed' };
-  const ask = (options: PositionOptions) => new Promise<PlaceResult>((resolve) => {
+/**
+ * Where the phone is, from one question that ends within the wait. A recent
+ * reading is taken at once. `left` ends the wait early: a punch does not wait
+ * for a location once the app has left the screen.
+ */
+export function quickPlace(
+  geolocation: Pick<Geolocation, 'getCurrentPosition'> | undefined,
+  { waitMs = PLACE_WAIT_MS, left }: { waitMs?: number; left?: Promise<unknown> } = {},
+): Promise<PlaceResult> {
+  if (!geolocation) return Promise.resolve({ failed: 'failed' });
+  return new Promise<PlaceResult>((resolve) => {
+    const timer = setTimeout(() => resolve({ failed: 'failed' }), waitMs);
+    const done = (result: PlaceResult) => { clearTimeout(timer); resolve(result); };
+    void left?.then(() => done({ failed: 'failed' }));
     geolocation.getCurrentPosition(
-      ({ coords, timestamp }) => resolve({
+      ({ coords, timestamp }) => done({
         place: {
           lat: coords.latitude,
           lng: coords.longitude,
@@ -37,13 +50,26 @@ export async function findPlace(geolocation: Geolocation | undefined): Promise<P
           at: new Date(timestamp).toISOString(),
         },
       }),
-      (error) => resolve({ failed: error.code === PERMISSION_DENIED ? 'denied' : 'failed' }),
-      options,
+      (error) => done({ failed: error.code === PERMISSION_DENIED ? 'denied' : 'failed' }),
+      { enableHighAccuracy: false, timeout: waitMs, maximumAge: RECENT_MS },
     );
   });
+}
 
-  const exact = await ask({ enableHighAccuracy: true, timeout: 8_000, maximumAge: 30_000 });
-  if ('place' in exact || exact.failed === 'denied') return exact;
-  // Indoors a satellite fix often times out where cell towers and Wi-Fi still answer.
-  return ask({ enableHighAccuracy: false, timeout: 8_000, maximumAge: 120_000 });
+/**
+ * Starts a reading ahead of the punch, so the one at the punch is there at
+ * once. Only when the worker has already allowed location: the app never asks
+ * for it before a punch is pressed.
+ */
+export async function warmPlace(
+  geolocation: Pick<Geolocation, 'getCurrentPosition'> | undefined,
+  permissions: { query(what: { name: 'geolocation' }): Promise<{ state: string }> } | undefined,
+): Promise<void> {
+  if (!geolocation || !permissions) return;
+  try {
+    if ((await permissions.query({ name: 'geolocation' })).state !== 'granted') return;
+    geolocation.getCurrentPosition(() => undefined, () => undefined, { enableHighAccuracy: true, timeout: 15_000, maximumAge: 30_000 });
+  } catch {
+    // A browser that cannot say whether location is allowed. The punch asks for it.
+  }
 }
