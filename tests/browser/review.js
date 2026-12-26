@@ -126,10 +126,15 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale, o
     // The office now keeps punches. Its record of the worker's own clock-in shows that it keeps the mark, and the held punch goes.
     standIn.state.connected = true;
     await other.goto(`${app}/?screen=clock`);
-    // The held punch goes by itself now, the screen changes, and for a second after that no button takes a press.
-    await other.getByRole('button', { name: t('state.sendAgain'), exact: true }).waitFor();
-    await other.locator('.settling').waitFor({ state: 'detached' });
-    await other.getByRole('button', { name: t('state.sendAgain'), exact: true }).tap();
+    // The held punch goes by itself now, the screen changes, and for a second after that no button takes a press. A press
+    // in that second is answered with words, and the worker presses again.
+    const again = other.getByRole('button', { name: t('state.sendAgain'), exact: true });
+    await again.tap();
+    await other.waitForTimeout(300);
+    if (await other.getByText(t('clock.notTaken'), { exact: true }).count() > 0) {
+      await other.locator('.settling').waitFor({ state: 'detached' });
+      await again.tap();
+    }
     await other.getByText(`${t('mark.unsignedNotMine')} ${t('mark.kept')}`).waitFor();
     await other.getByRole('heading', { name: t('held.title') }).waitFor({ state: 'detached' });
     const sent = punchesSent().filter((write) => write.sent.action === 'out');

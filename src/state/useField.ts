@@ -277,9 +277,10 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   }, [clock, reload, send]);
 
   const taken = useCallback(() => {
-    if (guard.taken(performance.now())) return true;
-    setNotice('not_taken');
-    return false;
+    const may = guard.taken(performance.now());
+    // The words about a press that was not taken go with the next one that is.
+    setNotice((current) => (may ? (current === 'not_taken' ? null : current) : 'not_taken'));
+    return may;
   }, [guard]);
 
   const press = useCallback(async (action: ClockAction, job: JobRef | null = null) => {

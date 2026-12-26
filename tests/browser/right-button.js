@@ -59,11 +59,11 @@ async function phone(browser, { app, gateway, shots, size, lang, slow = 0, store
   /** The place of a button on the page, whatever the page is scrolled to, read in one look so that no scrolling falls between. */
   const placeOf = (locator) => locator.evaluate((element) => {
     const box = element.getBoundingClientRect();
-    return { top: Math.round(box.top + window.scrollY), height: Math.round(box.height), x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    return { top: box.top + window.scrollY, height: box.height, x: box.left + box.width / 2, y: box.top + box.height / 2 };
   });
   const placesOf = async (keys) => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await placeOf(button(key))])));
   const punchesSent = () => office.state.writes.filter((write) => write.path.startsWith('/v1/timeclock')).map((write) => write.sent.reason ?? write.sent.action);
-  const tops = (found) => Object.fromEntries(Object.entries(found).map(([key, { top, height }]) => [t(key), `${top}/${height}`]));
+  const moved = (before, after) => Object.keys(before).filter((key) => !same(before[key], after[key])).map((key) => `"${t(key)}" from ${before[key].top}/${before[key].height} to ${after[key].top}/${after[key].height}`);
   return {
     t, office, page, context, button, placeOf, placesOf, delay,
     open: async (screen) => {
@@ -72,7 +72,7 @@ async function phone(browser, { app, gateway, shots, size, lang, slow = 0, store
       await page.locator('main#main').waitFor();
     },
     /** The buttons named are where they were, and as high. */
-    still: async (before, when) => assert.deepEqual(tops(await placesOf(Object.keys(before))), tops(before), `${size.name} ${lang}, ${when}: the buttons kept their places`),
+    still: async (before, when) => assert.deepEqual(moved(before, await placesOf(Object.keys(before))), [], `${size.name} ${lang}, ${when}: the buttons kept their places`),
     /** A finger put down on a place, whatever stands there now. */
     tapAt: ({ x, y }) => page.touchscreen.tap(x, y),
     /** Stops the page's clock, so the second after a change lasts until `pass`. */
@@ -94,8 +94,12 @@ async function phone(browser, { app, gateway, shots, size, lang, slow = 0, store
   };
 }
 
-/** Where something stands on the page and how high it is, without where it is on the glass. */
-const box = ({ top, height }) => ({ top, height });
+/**
+ * Two places on the page are one. A button that begins on half a pixel is drawn a pixel higher or lower once the page is
+ * scrolled, so one pixel is no move. Every move this test was written for is nine pixels or more.
+ */
+const NO_MOVE = 1.5;
+const same = (one, other) => Math.abs(one.top - other.top) < NO_MOVE && Math.abs(one.height - other.height) < NO_MOVE;
 const ago = (ms, from = Date.now()) => new Date(from - ms).toISOString();
 const elsewhere = (since) => ({ status: 'in', since, job_id: JOB_A.id, in_client_id: 'on-another-phone' });
 const CLOCK_BUTTONS = ['clock.takeBreak', 'clock.switch', 'clock.stop'];
@@ -117,7 +121,7 @@ const WALKS = {
     await button('clock.takeBreak').tap();
     await notTaken().waitFor();
     assert.deepEqual(punchesSent(), [], 'the press that was aimed at a job stopped no hours');
-    assert.deepEqual(box(await placeOf(page.locator('.face'))), box(face), 'what stands above the buttons is where it was, and as high');
+    assert.ok(same(await placeOf(page.locator('.face')), face), 'what stands above the buttons is where it was, and as high');
     assert.equal(await page.locator('.clock-card.settling').count(), 1, 'the buttons show that they take no press yet');
     await pass(SETTLE_MS + 100);
     await page.locator('.clock-card:not(.settling)').waitFor();
@@ -143,7 +147,7 @@ const WALKS = {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await page.getByText(t('clock.leftOpen', { time: '|' }).split('|')[0].trim(), { exact: false }).first().waitFor();
     await page.waitForTimeout(PAUSE_MS);
-    assert.equal(before['home.tapAgainOut'].top, aimed.top, 'the armed button is where "Clock out" was');
+    assert.ok(Math.abs(before['home.tapAgainOut'].top - aimed.top) < NO_MOVE, 'the armed button begins where "Clock out" did');
     await still(before, `${screen}, a shift left open is named`);
     await tapAt(aimed);
     assert.deepEqual(await sent(1), ['shift_end'], 'the second tap was the clock-out, and no break');
@@ -165,8 +169,8 @@ const WALKS = {
     const face = await first.placeOf(first.page.locator('.face'));
     await first.page.locator('.hand-in .message-warn').waitFor();
     await first.still({ 'clock.takeBreak': before['clock.takeBreak'], 'clock.switch': before['clock.switch'], 'clock.stop': before['clock.stop'] }, 'a refused clock-in');
-    assert.equal((await first.placeOf(first.button('missed.open'))).top, before['missed.open'].top, 'and so did "A break or a punch is missing"');
-    assert.deepEqual(box(await first.placeOf(first.page.locator('.face'))), box(face), 'what stands above the buttons is where it was, and as high');
+    assert.ok(Math.abs((await first.placeOf(first.button('missed.open'))).top - before['missed.open'].top) < NO_MOVE, 'and so did "A break or a punch is missing"');
+    assert.ok(same(await first.placeOf(first.page.locator('.face')), face), 'what stands above the buttons is where it was, and as high');
     await first.close();
 
     // The office refuses a break: it has the worker clocked out. Other buttons stand there now, and take no press at first.
@@ -189,7 +193,7 @@ const WALKS = {
     await notTaken().waitFor();
     assert.equal(await page.getByText(t('missed.title'), { exact: true }).count(), 0, 'the press opened nothing');
     assert.deepEqual(punchesSent(), ['break_start'], 'and sent nothing');
-    assert.deepEqual(box(await placeOf(page.locator('.face'))), box(above), 'what stands above the buttons is where it was, and as high');
+    assert.ok(same(await placeOf(page.locator('.face')), above), 'what stands above the buttons is where it was, and as high');
     await pass(SETTLE_MS + 100);
     await page.locator('.clock-card:not(.settling)').waitFor();
     await button('missed.open').tap();
@@ -216,7 +220,7 @@ const WALKS = {
     await page.locator('.sync-unkept.sync-note').waitFor();
     await page.locator(screen === 'home' ? '.timecard-in' : '.face-in').waitFor();
     await still(before, `${screen}, the office has the punch of a full phone`);
-    assert.deepEqual(box(await placeOf(page.locator(top))), box(above), 'what stands above the buttons is where it was, and as high');
+    assert.ok(same(await placeOf(page.locator(top)), above), 'what stands above the buttons is where it was, and as high');
     const bar = await placeOf(page.locator('.sync-unkept'));
     assert.ok(bar.top > before['clock.stop'].top && bar.top > before['clock.takeBreak'].top, 'the words about the full phone stand below the buttons');
     await close();
@@ -238,7 +242,7 @@ const WALKS = {
     await button('clock.forgotOut').waitFor();
     await shot(`midnight-${screen}`);
     await still(before, `${screen}, midnight in a night shift`);
-    assert.deepEqual(box(await placeOf(page.locator(top))), box(above), 'what stands above the buttons is where it was, and as high');
+    assert.ok(same(await placeOf(page.locator(top)), above), 'what stands above the buttons is where it was, and as high');
     await close();
   },
 
@@ -294,7 +298,7 @@ const WALKS = {
     await notTaken().waitFor();
     assert.equal(await page.locator('.timecard').count(), 1, 'and opened no other screen');
     assert.deepEqual(punchesSent(), [], 'a press aimed at "Take a break" clocked nobody in');
-    assert.deepEqual(box(await placeOf(page.locator('.timecard-top'))), box(above), 'what stands above the buttons is where it was, and as high');
+    assert.ok(same(await placeOf(page.locator('.timecard-top')), above), 'what stands above the buttons is where it was, and as high');
     await pass(SETTLE_MS + 100);
     await page.locator('.timecard:not(.settling)').waitFor();
     await start.tap();
@@ -320,6 +324,7 @@ export async function rightButton(browser, { app, gateway, shots, times = 1, slo
           await WALKS[name](make, screen);
         } catch (error) {
           failed.push(`${name}${screen ? ` ${screen}` : ''}, ${size.name} ${lang}, turn ${turn + 1}: ${error.message.split('\n').slice(0, 12).join('\n')}`);
+          await made?.page.screenshot({ path: join(shots, `press-failed-${name}-${size.name}-${lang}.png`) }).catch(() => undefined);
         }
       }));
       await Promise.all(runs);
