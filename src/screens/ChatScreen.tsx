@@ -5,7 +5,10 @@ import type { ChatTurn } from '../api/contracts.ts';
 import { problemFrom } from '../api/errors.ts';
 import type { Problem } from '../api/errors.ts';
 import { gateway } from '../api/gateway.ts';
+import SpeakButton from '../components/SpeakButton';
+import VoiceDictationButton from '../components/VoiceDictationButton';
 import { Button, Message, ProblemDetail, problemKey } from '../components/ui';
+import { useSpeaker } from '../hooks/useSpeaker.ts';
 import { useLanguage } from '../i18n/LanguageContext';
 
 export interface Conversation {
@@ -51,9 +54,12 @@ export function useConversation(): Conversation {
 }
 
 const ChatScreen: React.FC<{ conversation: Conversation }> = ({ conversation }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { turns, asking, problem } = conversation;
   const [question, setQuestion] = useState('');
+  const [dictating, setDictating] = useState(false);
+  const speaker = useSpeaker(lang);
+  const lastAnswer = turns.at(-1)?.role === 'assistant' ? turns.length - 1 : -1;
   const end = useRef<HTMLDivElement>(null);
   const tooLong = question.trim().length > MAX_CHAT_LENGTH;
 
@@ -62,7 +68,8 @@ const ChatScreen: React.FC<{ conversation: Conversation }> = ({ conversation }) 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const text = question.trim();
-    if (!text || tooLong || asking) return;
+    if (!text || tooLong || asking || dictating) return;
+    speaker.stop();
     conversation.ask(text);
     setQuestion('');
   };
@@ -73,10 +80,13 @@ const ChatScreen: React.FC<{ conversation: Conversation }> = ({ conversation }) 
       <div className="chat-log" role="log" aria-live="polite">
         <p className="turn turn-assistant"><strong>Phoenix</strong>{t('chat.greeting')}</p>
         {turns.map((turn, index) => (
-          <p key={index} className={`turn turn-${turn.role}`}>
-            <strong>{turn.role === 'user' ? t('chat.you') : 'Phoenix'}</strong>
-            {turn.content}
-          </p>
+          <React.Fragment key={index}>
+            <p className={`turn turn-${turn.role}`}>
+              <strong>{turn.role === 'user' ? t('chat.you') : 'Phoenix'}</strong>
+              {turn.content}
+            </p>
+            {index === lastAnswer && <SpeakButton speaker={speaker} name={`answer-${index}`} text={turn.content} />}
+          </React.Fragment>
         ))}
         {asking && <p className="turn turn-assistant help">{t('chat.thinking')}</p>}
         {problem && (
@@ -97,9 +107,17 @@ const ChatScreen: React.FC<{ conversation: Conversation }> = ({ conversation }) 
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
         />
-        <Button type="submit" look="primary" aria-label={t('chat.send')} disabled={!question.trim() || tooLong || asking}>
+        <Button type="submit" look="primary" aria-label={t('chat.send')} disabled={!question.trim() || tooLong || asking || dictating}>
           <Send size={22} aria-hidden="true" />
         </Button>
+        <div className="chat-voice">
+          <VoiceDictationButton
+            field={t('chat.input')}
+            onText={(heard) => setQuestion((written) => (written && !/\s$/.test(written) ? `${written} ${heard}` : written + heard))}
+            disabled={asking}
+            onActiveChange={setDictating}
+          />
+        </div>
         {tooLong && <p className="voice-failure" role="alert">{t('chat.tooLong', { max: MAX_CHAT_LENGTH })}</p>}
       </form>
     </div>

@@ -3,6 +3,7 @@ import { ClipboardList, Clock, Folder, Home, Languages, MessageCircle, Settings,
 import type { LucideIcon } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
+import { tabOf } from '../navigation.ts';
 import type { Screen } from '../navigation.ts';
 import { Button } from './ui';
 
@@ -70,7 +71,7 @@ export const Shell: React.FC<ShellProps> = ({ screen, onGo, onSettings, unsigned
             key={target}
             type="button"
             className="tab"
-            aria-current={screen === target ? 'page' : undefined}
+            aria-current={tabOf(screen) === target ? 'page' : undefined}
             onClick={() => onGo(target)}
           >
             <Icon size={24} aria-hidden="true" />

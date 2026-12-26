@@ -1,9 +1,11 @@
 import React, { useId, useState } from 'react';
 import { AlertTriangle, Copy, RotateCw } from 'lucide-react';
+import type { ReadResult } from '../api/contracts.ts';
 import type { Problem, ProblemKind } from '../api/errors.ts';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
 import { copyText } from '../state/browser.ts';
+import type { Reading } from '../state/browser.ts';
 import { officeKeeps } from '../field/leaving.ts';
 import type { Sendable, SendState } from '../field/types.ts';
 
@@ -159,3 +161,34 @@ export const ReadProblem: React.FC<{ problem: Problem; onRetry: () => void }> = 
     </div>
   );
 };
+
+/** True when the gateway has no such route, or answered without live data behind it. */
+export function isNotConnected<T>(reading: Reading<ReadResult<T>>): boolean {
+  return (reading.status === 'problem' && reading.problem.kind === 'missing')
+    || (reading.status === 'ready' && !reading.data.known);
+}
+
+/** Said in place of data the office does not send yet. Nothing is shown in its place. */
+export const NotConnected: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { t } = useLanguage();
+  return (
+    <div className="not-connected" role="status">
+      <p><strong>{t('connect.not')}</strong></p>
+      <p>{children}</p>
+    </div>
+  );
+};
+
+/** One read from the office, in each of the states it can be in. `children` is drawn only for a live answer. */
+export function Reads<T>({ reading, onRetry, loading, notConnected, children }: {
+  reading: Reading<ReadResult<T>>;
+  onRetry: () => void;
+  loading: string;
+  notConnected: string;
+  children: (result: ReadResult<T>) => React.ReactNode;
+}) {
+  if (reading.status === 'loading') return <p className="help">{loading}</p>;
+  if (isNotConnected(reading)) return <NotConnected>{notConnected}</NotConnected>;
+  if (reading.status === 'problem') return <ReadProblem problem={reading.problem} onRetry={onRetry} />;
+  return <>{children(reading.data)}</>;
+}

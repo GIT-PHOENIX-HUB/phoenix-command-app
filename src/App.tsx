@@ -18,7 +18,12 @@ import ChatScreen, { useConversation } from './screens/ChatScreen';
 import ClockScreen from './screens/ClockScreen';
 import FilesScreen from './screens/FilesScreen';
 import HomeScreen from './screens/HomeScreen';
+import LearnScreen from './screens/LearnScreen';
 import LogScreen from './screens/LogScreen';
+import MeScreen, { useGoals } from './screens/MeScreen';
+import NotesScreen from './screens/NotesScreen';
+import OfficeScreen from './screens/OfficeScreen';
+import PrivateScreen from './screens/PrivateScreen';
 import SignInScreen from './screens/SignInScreen';
 import TeamScreen from './screens/TeamScreen';
 import { useDisplay, useNow, useOnline, useReading } from './state/browser.ts';
@@ -120,6 +125,10 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
 
   const { getToken } = auth;
   const [jobs, reloadJobs] = useReading(async () => gateway.jobs(today, await getToken()), [today, person.id, signedIn]);
+  // Routes the gateway does not have yet. Each screen says "not connected" until it does.
+  const [lesson, reloadLesson] = useReading(async () => gateway.lesson(today, await getToken()), [today, person.id, signedIn]);
+  const [weather, reloadWeather] = useReading(async () => gateway.weather(today, await getToken()), [today, person.id, signedIn]);
+  const goals = useGoals(person.id);
   const scheduled = useMemo<JobRef[]>(() => (
     jobs.status === 'ready' ? jobs.data.items.map(({ id, title }) => ({ id, title })) : []
   ), [jobs]);
@@ -156,7 +165,19 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
         bar={<SyncBar field={field} draft={draft.form} online={online} onSignIn={() => void signInToSend()} />}
       >
         {screen === 'home' && (
-          <HomeScreen name={person.name} field={field} draftStarted={isStarted(draft.form) || draft.parked.length > 0} jobs={jobs} onReloadJobs={reloadJobs} onGo={go} />
+          <HomeScreen
+            name={person.name}
+            field={field}
+            draftStarted={isStarted(draft.form) || draft.parked.length > 0}
+            jobs={jobs}
+            onReloadJobs={reloadJobs}
+            lesson={lesson}
+            onReloadLesson={reloadLesson}
+            weather={weather}
+            onReloadWeather={reloadWeather}
+            goals={signedIn ? goals.rows : []}
+            onGo={go}
+          />
         )}
         {screen === 'clock' && <ClockScreen field={field} scheduled={scheduled} recent={recent} />}
         {screen === 'log' && (
@@ -171,6 +192,21 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
         {screen === 'files' && (signedIn ? <FilesScreen getToken={getToken} /> : <SignInFirst title={t('files.title')} />)}
         {screen === 'team' && (signedIn ? <TeamScreen getToken={getToken} /> : <SignInFirst title={t('team.title')} />)}
         {screen === 'chat' && (signedIn ? <ChatScreen conversation={conversation} /> : <SignInFirst title={t('chat.title')} />)}
+        {screen === 'learn' && (signedIn
+          ? <LearnScreen person={person} getToken={getToken} lesson={lesson} onReload={reloadLesson} onAsk={(question) => { conversation.ask(question); go('chat'); }} />
+          : <SignInFirst title={t('learn.title')} />)}
+        {screen === 'me' && (signedIn
+          ? <MeScreen person={person} field={field} goals={goals} getToken={getToken} />
+          : <SignInFirst title={t('me.title')} />)}
+        {screen === 'notes' && (signedIn
+          ? <NotesScreen person={person} current={field.state.job} scheduled={scheduled} recent={recent} />
+          : <SignInFirst title={t('notes.title')} />)}
+        {screen === 'private' && (signedIn
+          ? <PrivateScreen person={person} online={online} />
+          : <SignInFirst title={t('private.title')} />)}
+        {screen === 'office' && (signedIn
+          ? <OfficeScreen person={person} getToken={getToken} />
+          : <SignInFirst title={t('desk.title')} />)}
       </Shell>
       {settings && (
         <SettingsPanel
