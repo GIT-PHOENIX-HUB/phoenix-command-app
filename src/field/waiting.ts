@@ -80,11 +80,13 @@ export type WaySays =
 export interface Way {
   says: WaySays;
   counts: Counts;
+  /** Punches a full phone lost. They are said whatever else waits. */
+  lost: number;
 }
 
 const any = (counts: Counts) => Object.values(counts).some((count) => count > 0);
 
-export function wayToOffice({ online, signedIn, asks, lost = 0, older = 0, now = new Date(), ...records }: Records & {
+type Whole = Records & {
   online: boolean;
   signedIn: boolean;
   /** The worker has not said yet whether some of these are theirs. */
@@ -94,17 +96,24 @@ export function wayToOffice({ online, signedIn, asks, lost = 0, older = 0, now =
   /** Records of an older app that are never sent. */
   older?: number;
   now?: Date;
-}): Way {
+};
+
+function lineOf({ online, signedIn, asks, lost = 0, older = 0, now = new Date(), ...records }: Whole): Omit<Way, 'lost'> {
   const { waiting, notStored, atOffice } = whereItIs(records, now);
   if (any(waiting)) {
     const says = online ? (!signedIn ? 'signIn' : asks ? 'answer' : 'waiting') : signedIn ? 'noSignal' : 'noSignalSignIn';
     return { says, counts: waiting };
   }
-  // Without a sign-in nothing is told about earlier records, a lost one included.
-  if (lost > 0 && signedIn) return { says: 'lost', counts: { ...none(), punches: lost } };
+  if (lost > 0) return { says: 'lost', counts: { ...none(), punches: lost } };
   if (!online) return { says: 'noSignalNothing', counts: waiting };
   if (!signedIn) return { says: 'nothing', counts: waiting };
   if (any(notStored)) return { says: 'notStored', counts: notStored };
   if (older > 0) return { says: 'older', counts: none() };
   return { says: any(atOffice) ? 'atOffice' : 'nothing', counts: atOffice };
+}
+
+export function wayToOffice({ signedIn, lost = 0, ...rest }: Whole): Way {
+  // Without a sign-in nothing is told about earlier records, a lost one included.
+  const told = signedIn ? lost : 0;
+  return { ...lineOf({ ...rest, signedIn, lost: told }), lost: told };
 }

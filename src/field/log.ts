@@ -18,6 +18,7 @@ export function emptyLog({ name, job, now }: { name: string; job: JobRef | null;
     photos: [],
     techName: name,
     techSigned: false,
+    byHand: {},
   };
 }
 
@@ -30,14 +31,20 @@ export function isStarted(form: LogForm): boolean {
   );
 }
 
+/** The worker picks the date or the job, or takes it out. */
+export const pick = <K extends 'date' | 'job'>(form: LogForm, key: K, value: LogForm[K]): LogForm => (
+  { ...form, [key]: value, byHand: { ...form.byHand, [key]: true } }
+);
+
 /**
  * A log nobody has started is about today and the job of today, whatever day it
- * was opened on first. A started one is the worker's and comes back as it is.
+ * was opened on first, except for what the worker picked by hand. A started one
+ * is the worker's and comes back as it is.
  */
 export function renewed(form: LogForm, date: string, job: JobRef | null): LogForm {
   if (isStarted(form)) return form;
-  if (form.date === date && (form.job?.id ?? null) === (job?.id ?? null)) return form;
-  return { ...form, date, job };
+  const next = { ...form, date: form.byHand?.date ? form.date : date, job: form.byHand?.job ? form.job : job };
+  return form.date === next.date && (form.job?.id ?? null) === (next.job?.id ?? null) ? form : next;
 }
 
 /** The job a new log is about: the one being worked on, or the one the worker clocked out of today. */
@@ -66,7 +73,7 @@ export function stillNeeded(form: LogForm): LogNeed[] {
   return needs.filter(([, missing]) => missing).map(([need]) => need);
 }
 
-export function logRecordFrom(form: LogForm, id: string, now: Date): LogRecord {
+export function logRecordFrom({ byHand: _, ...form }: LogForm, id: string, now: Date): LogRecord {
   return {
     id,
     writtenAt: now.toISOString(),

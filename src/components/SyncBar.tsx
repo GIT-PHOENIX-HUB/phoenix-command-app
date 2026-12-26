@@ -2,7 +2,7 @@ import React from 'react';
 import { CircleCheck, CloudOff, Send, Smartphone, TriangleAlert } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
-import { REASON_TEXT, punchText, wayText } from '../i18n/record.ts';
+import { REASON_TEXT, punchText, punchesText, wayText } from '../i18n/record.ts';
 import type { LogForm } from '../field/types.ts';
 import { isStarted } from '../field/log.ts';
 import type { Field, Notice } from '../state/useField.ts';
@@ -35,17 +35,17 @@ const SyncBar: React.FC<{
   const mustSignIn = way.says === 'waiting' && stoppedBy?.kind === 'signin';
   const allThere = way.says === 'atOffice';
   const done = allThere && !unchecked;
-  const gone = way.says === 'lost';
-  const Icon = done ? CircleCheck : way.says.startsWith('noSignal') ? CloudOff : way.says === 'notStored' || gone ? TriangleAlert : Smartphone;
+  const Icon = done ? CircleCheck : way.says.startsWith('noSignal') ? CloudOff : way.says === 'notStored' ? TriangleAlert : Smartphone;
   const trouble = way.says === 'waiting' && !sending && stoppedBy;
 
-  let line = allThere && unchecked ? '' : wayText(way, t);
+  // A lost punch has a line of its own, above whatever else there is to say.
+  let line = way.says === 'lost' || (allThere && unchecked) ? '' : wayText(way, t);
   if (allThere && isStarted(draft)) line = `${line} ${t('way.draft')}`.trim();
   if (locating) line = t('sync.locating');
   else if (way.says === 'waiting' && sending) line = `${t('sync.sending')} ${line}`;
 
   return (
-    <div className="sync" aria-live="polite">
+    <div className={`sync${way.lost > 0 ? ' sync-tall' : ''}`} aria-live="polite">
       {unkept.length > 0 && (
         <div className={`sync-row ${allStored ? 'sync-note' : 'sync-alert'} sync-unkept`}>
           <div>
@@ -62,19 +62,27 @@ const SyncBar: React.FC<{
           <Button look="quiet" onClick={field.clearNotice}>{t('sync.ok')}</Button>
         </div>
       )}
+      {way.lost > 0 && (
+        <div className="sync-row sync-way sync-alert sync-lost">
+          <div>
+            <p><TriangleAlert size={20} aria-hidden="true" /> {t('way.lost', { what: punchesText(way.lost, t) })}</p>
+            <p className="unkept-list">
+              {[
+                ...field.lost.map((punch) => [t(REASON_TEXT[punch.reason]), format.dayTime(punch.at), punch.job].filter(Boolean).join(' - ')),
+                ...(field.lostMore > 0 ? [t('way.lostMore', { what: punchesText(field.lostMore, t) })] : []),
+              ].join('\n')}
+            </p>
+          </div>
+          <Button look="dark" onClick={field.toldOffice}>{t('way.lostTold')}</Button>
+        </div>
+      )}
       {line && (
-        <div className={`sync-row sync-way${done ? ' sync-done' : ''}${gone ? ' sync-alert sync-lost' : ''}`}>
+        <div className={`sync-row sync-way${done ? ' sync-done' : ''}`}>
           <div>
             <p><Icon size={20} aria-hidden="true" /> {line}</p>
-            {gone && (
-              <p className="unkept-list">
-                {field.lost.map((punch) => [t(REASON_TEXT[punch.reason]), format.dayTime(punch.at), punch.job].filter(Boolean).join(' - ')).join('\n')}
-              </p>
-            )}
             {trouble && <p>{t(problemKey(trouble))}</p>}
             {trouble && <ProblemDetail problem={trouble} />}
           </div>
-          {gone && <Button look="dark" onClick={field.toldOffice}>{t('way.lostTold')}</Button>}
           {mustSignIn && !sending && <Button look="dark" onClick={onSignIn}>{t('sync.signIn')}</Button>}
           {way.says === 'waiting' && !mustSignIn && !sending && !locating && (
             <Button look="dark" onClick={() => void field.send({ ask: true })}>

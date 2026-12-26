@@ -23,21 +23,36 @@ const isLost = (value: unknown): value is LostPunch => (
   && ['id', 'at', 'reason', 'job'].every((name) => typeof (value as Record<string, unknown>)[name] === 'string')
 );
 
-export function lostPunches(storage: Pick<KeyValue, 'getItem'>, person: string): LostPunch[] {
+/** Punches in the note that it had no room to name. The first element of the note, when there are any. */
+interface Unnamed {
+  /** Lost by an earlier opening of the app than the last punch in the note. */
+  before?: number;
+  /** Held by the same open app as the last punch in the note. */
+  beside?: number;
+  /** The id of that last punch, when not even it could be named. */
+  of?: string;
+}
+
+function readNote(storage: Pick<KeyValue, 'getItem'>, person: string): { punches: LostPunch[]; unnamed: Unnamed } {
   try {
     const saved: unknown = JSON.parse(storage.getItem(`${LOST_KEY}${person}`) ?? '[]');
-    return Array.isArray(saved) ? saved.filter(isLost) : [];
+    if (!Array.isArray(saved)) return { punches: [], unnamed: {} };
+    const unnamed: unknown = saved.find((each) => typeof each === 'object' && each !== null && !isLost(each));
+    return { punches: saved.filter(isLost), unnamed: unnamed ?? {} };
   } catch {
-    return [];
+    return { punches: [], unnamed: {} };
   }
 }
 
-/**
- * Writes down the punches that are only in the open app right now: not kept by
- * the phone and not stored by the office, after the ones an earlier opening of
- * the app lost. With neither, the note is taken away.
- * A phone with no room even for this says nothing more than it did.
- */
+export const lostPunches = (storage: Pick<KeyValue, 'getItem'>, person: string): LostPunch[] => readNote(storage, person).punches;
+
+/** How many more were lost than `lostPunches` names, leaving out the ones that belong to the punches in `held`. */
+export function lostMore(storage: Pick<KeyValue, 'getItem'>, person: string, held: ReadonlySet<string>): number {
+  const { punches, unnamed: { before = 0, beside = 0, of } } = readNote(storage, person);
+  const last = punches.at(-1)?.id ?? of;
+  return before + (last !== undefined && held.has(last) ? 0 : beside);
+}
+
 /**
  * Room kept back for the note, because the phone is full at the very moment the
  * note is needed. Less than a punch takes, so giving it up never changes
@@ -57,28 +72,51 @@ export function keepRoom(storage: KeyValue): void {
   }
 }
 
-export function noteLost(storage: Notes, person: string, onlyInApp: Punch[], earlier: LostPunch[] = []): void {
+/**
+ * Writes down the punches that are only in the open app right now: not kept by
+ * the phone and not stored by the office, after the ones an earlier opening of
+ * the app lost (`earlier`, and `moreBefore` without names). With none, the note
+ * is taken away. Where the names of all do not fit, the oldest are only counted,
+ * so the note never says too few.
+ * A phone with no room even for a count says nothing more than it did.
+ */
+export function noteLost(storage: Notes, person: string, onlyInApp: Punch[], earlier: LostPunch[] = [], moreBefore = 0): void {
   const now = onlyInApp.map(({ id, at, reason, job }): LostPunch => ({ id, at, reason, job: (job?.id ?? '').slice(0, JOB_LENGTH) }));
-  const all = [...earlier.filter((lost) => !now.some((punch) => punch.id === lost.id)), ...now];
+  const old = earlier.filter((lost) => !now.some((punch) => punch.id === lost.id));
+  const all = [...old, ...now];
   const key = `${LOST_KEY}${person}`;
+  /** The note with the oldest `unnamed` of them only counted. */
+  const note = (unnamed: number): string => {
+    const before = moreBefore + Math.min(unnamed, old.length);
+    const beside = Math.max(0, unnamed - old.length);
+    const counted: Unnamed = {
+      ...(before ? { before } : {}),
+      ...(beside ? { beside } : {}),
+      ...(beside && unnamed === all.length ? { of: all[all.length - 1].id } : {}),
+    };
+    return JSON.stringify([...(before || beside ? [counted] : []), ...all.slice(unnamed)]);
+  };
   try {
-    if (all.length === 0) {
+    if (all.length + moreBefore === 0) {
       storage.removeItem(key);
       keepRoom(storage);
       return;
     }
     try {
-      storage.setItem(key, JSON.stringify(all));
+      storage.setItem(key, note(0));
+      return;
     } catch {
       storage.removeItem(ROOM_KEY);
-      // The room holds one punch for certain. The newest is the one nobody has been told about.
+    }
+    for (let unnamed = 0; unnamed <= all.length; unnamed += 1) {
       try {
-        storage.setItem(key, JSON.stringify(all));
+        storage.setItem(key, note(unnamed));
+        return;
       } catch {
-        storage.setItem(key, JSON.stringify(all.slice(-1)));
+        // One name less.
       }
     }
   } catch {
-    // No room for the note either.
+    // This browser lets nothing be written at all.
   }
 }

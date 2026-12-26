@@ -1,6 +1,7 @@
 // What the check of the whole day found, on the screen: a log that nobody started always opens on today and on the
 // job of today, "Choose a job first." comes into view, and the green line is not shown over a punch the phone knows is
-// missing, over a punch a full phone lost, over records that were never sent, or over last week's own hours.
+// missing, over a punch a full phone lost, over records that were never sent, or over last week's own hours. A date or
+// job picked by hand stays, and a full phone says how many punches it lost, also while another punch waits.
 // In English and Spanish, 360 and 390 pixels wide, with normal text and both kinds of large text.
 //
 //   node tests/browser/day-fixes.js                                  all of them
@@ -279,6 +280,101 @@ const PARTS = {
     }
   },
 
+  // 1b. A date or job the worker picked by hand stays, also with nothing else written. The rest is still renewed.
+  picked: async (browser, standIn, view) => {
+    const start = dayStart(new Date()).getTime() + 9 * HOUR;
+    standIn.state.ahead = start - Date.now();
+    const days = [-1, 0, 1, 2].map((more) => dayKey(new Date(start + more * DAY)));
+    const [yesterday, today, tomorrow] = days;
+    const { context, faults, t, format, open, tab, button, later, shot } = await phone(browser, standIn, view, { start });
+    let page;
+    const shows = async (day, onJob, when) => {
+      await page.waitForFunction(([wantDay, wantJob]) => document.querySelector('input[type=date]')?.value === wantDay
+        && document.querySelector('.job-picker input')?.value === wantJob, [day, onJob], { timeout: 4_000 }).catch(() => undefined);
+      // Whatever the app changes, it changes in the moment after the screen is there.
+      await page.waitForTimeout(200);
+      assert.deepEqual([await page.locator('input[type=date]').inputValue(), await page.getByLabel(t('job.type')).inputValue()], [day, onJob], `${view.label}: ${when}`);
+    };
+    const said = (day) => page.getByText(t('log.notToday', { date: format.day(new Date(`${day}T18:00:00Z`).toISOString()) }));
+    const away = async () => { await tab('nav.clock', 'clock.title'); await tab('nav.log', 'log.title'); };
+    const reopen = async () => { await page.goto(APP); await page.locator('.timecard').waitFor(); await tab('nav.log', 'log.title'); };
+    const switchTo = async (id) => {
+      await tab('nav.clock', 'clock.title');
+      await later(REST_MS);
+      await button(t('clock.switch')).tap();
+      await page.getByLabel(t('job.type')).fill(id);
+      await button(t('clock.switchTo')).tap();
+      await page.locator('.face-job', { hasText: id }).waitFor();
+      await tab('nav.log', 'log.title');
+    };
+    try {
+      await open();
+      page = context.pages().at(-1);
+      await tab('nav.clock', 'clock.title');
+      await page.getByLabel(t('job.type')).fill('TEST-1001');
+      await button(t('clock.start')).tap();
+      await page.locator('.face-in').waitFor();
+      await switchTo('TEST-1002');
+      await shows(today, 'TEST-1002', 'what the app fills in');
+
+      // Only the date: the job goes on following the clock.
+      await page.locator('input[type=date]').fill(yesterday);
+      await away();
+      await shows(yesterday, 'TEST-1002', 'a picked date after a look at the clock');
+      assert.equal(await said(yesterday).count(), 2, `${view.label}: and the screen says it is not today`);
+      await switchTo('TEST-1003');
+      await shows(yesterday, 'TEST-1003', 'a picked date after a job switch, with the new job');
+
+      // The job too: nothing is the app's any more.
+      await page.getByLabel(t('job.type')).fill('TEST-1001');
+      await away();
+      await shows(yesterday, 'TEST-1001', 'both picked, after a look at the clock');
+      await reopen();
+      await shows(yesterday, 'TEST-1001', 'both picked, after the app was closed and opened');
+      await switchTo('TEST-1002');
+      await shows(yesterday, 'TEST-1001', 'both picked, after a job switch');
+      await later(DAY);
+      await shows(yesterday, 'TEST-1001', 'both picked, with Log left open over midnight');
+      await reopen();
+      await shows(yesterday, 'TEST-1001', 'both picked, opened the next day');
+      assert.equal(await said(yesterday).count(), 2);
+      await shot(`${view.label}-log-picked-by-hand`);
+
+      // Written and sent, the office gets the day and the job the worker picked. The next log is the app's again.
+      await page.getByLabel(t('log.work'), { exact: true }).fill('Sample words about the day.');
+      await page.getByLabel(t('log.hours'), { exact: true }).fill('8');
+      await page.getByLabel(t('log.techSign')).check();
+      await button(t('log.send')).tap();
+      await page.locator('.message .badge-stored').waitFor({ timeout: 10_000 + 40 * SLOW_MS });
+      const sent = standIn.state.writes.filter((write) => write.path === '/v1/dailylog').map((write) => write.sent);
+      assert.deepEqual(sent.map((each) => [each.log_date, each.job_id]), [[yesterday, 'TEST-1001']], `${view.label}: the office got what the worker picked`);
+      await away();
+      await shows(tomorrow, 'TEST-1002', 'the log after a sent one starts clean');
+
+      // Only the job: the date goes on following the day.
+      await page.getByLabel(t('job.type')).fill('TEST-1001');
+      await later(DAY);
+      await shows(days[3], 'TEST-1001', 'a picked job over midnight, with the new day');
+      assert.equal(await page.getByText(t('log.useToday')).count(), 0, `${view.label}: and nothing is said about today's date`);
+
+      // A log an earlier version of the app kept has no marks. It loses nothing.
+      await page.evaluate(([key, form]) => {
+        const kept = JSON.parse(localStorage.getItem(key));
+        delete kept.form.byHand;
+        localStorage.setItem(key, JSON.stringify({ version: kept.version + 1, form: { ...kept.form, ...form } }));
+      }, [DRAFT, { date: yesterday, job: { id: 'TEST-1003', title: '' } }]);
+      await reopen();
+      await shows(yesterday, 'TEST-1003', 'a log kept before there were marks');
+      assert.equal(await said(yesterday).count(), 2);
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await shot(`${view.label}-picked-stopped-here`).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
+    }
+  },
+
   // 2. "Clock in" with no job chosen: the field and the words come into view, and a screen reader goes there.
   job: async (browser, standIn, view) => {
     const monday = dayStart(weekStart(new Date()), -7);
@@ -439,7 +535,94 @@ const PARTS = {
     }
   },
 
-  // 4b. Records an older app kept under a username are never sent. The green line does not stand over them.
+  // 4b. A phone that is really full, its room for punches used up, loses three punches. It says three, and goes on saying
+  // so while another punch waits. The office may have them, so the phone does not say that it does not.
+  several: async (browser, standIn, view) => {
+    const before = lastWeek();
+    for (const each of before) standIn.keep(each);
+    const { context, faults, t, format, open, tab, button, line, kept, shot } = await phone(browser, standIn, view, { seed: { [PUNCHES]: before } });
+    const three = t('count.punchMany', { count: 3 });
+    const NOT_KNOWN = { en: /may not have this/, es: /Puede que la oficina no tenga eso/ }[view.lang];
+    let page;
+    /** One press, and the phone says it could not keep it. Not a tap: on a small phone that says so with large text, the button is far down. */
+    const press = async (count, name) => {
+      await button(name).evaluate((element) => element.click());
+      await page.waitForFunction((want) => document.querySelector('.sync-unkept .unkept-list')?.textContent.split('\n').length === want, count);
+      await page.waitForTimeout(REST_MS);
+    };
+    try {
+      await open();
+      page = context.pages().at(-1);
+      await line('atOffice');
+      await tab('nav.clock', 'clock.title');
+      await page.evaluate(() => {
+        localStorage.setItem('phoenix-reserve', '');
+        let count = 0;
+        for (let size = 1 << 20; size >= 1; size >>= 1) {
+          try {
+            for (;;) { localStorage.setItem(`filler-${count}`, 'x'.repeat(size)); count += 1; }
+          } catch {
+            // No room for this much. A smaller piece may still fit.
+          }
+        }
+      });
+      // The office stores the first one, but its answer never reaches the phone.
+      const stored = new Promise((done) => {
+        void context.route(`${GATEWAY}/v1/timeclock`, async (route) => {
+          if (route.request().method() === 'POST') { await route.fetch().catch(() => undefined); done(); }
+          await route.abort().catch(() => undefined);
+        });
+      });
+      await page.getByLabel(t('job.type')).fill('TEST-1001');
+      await press(1, t('clock.start'));
+      await stored;
+      await context.setOffline(true);
+      await press(2, t('clock.takeBreak'));
+      await press(3, t('clock.resume'));
+      // The app dies.
+      await page.close();
+      await context.unroute(`${GATEWAY}/v1/timeclock`);
+      await context.setOffline(false);
+      await open();
+      page = context.pages().at(-1);
+      await line('lost', three);
+      const lost = page.locator('.sync-lost');
+      const words = await lost.innerText();
+      assert.match(words, NOT_KNOWN, `${view.label}: the office stored one of them, and the phone cannot know`);
+      assert.doesNotMatch(words, /does NOT have|NO tiene/);
+      const named = JSON.parse(await kept(`phoenix-lost:${PERSON}`)).filter((each) => each.id);
+      assert.ok(named.length >= 1 && named.length < 3, `${view.label}: this phone had no room to name all three`);
+      await page.locator('.sync-lost', { hasText: format.dayTime(named.at(-1).at) }).waitFor();
+      const unnamed = 3 - named.length;
+      await page.locator('.sync-lost', { hasText: t('way.lostMore', { what: t(unnamed === 1 ? 'count.punchOne' : 'count.punchMany', { count: unnamed }) }) }).waitFor();
+      await shot(`${view.label}-several-lost`);
+
+      // Another punch, kept this time, waits for a signal. Both are said.
+      await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('filler-')) localStorage.removeItem(key); });
+      await context.setOffline(true);
+      await tab('nav.clock', 'clock.title');
+      await tapTwice(page, t('clock.stop'), t('home.tapAgainOut'));
+      await page.locator('.face-out').waitFor();
+      await line('noSignal', t('count.punchOne', { count: 1 }));
+      await line('lost', three);
+      const [top, bar, tabs] = await page.evaluate(() => ['.sync-lost', '.sync', '.tabs'].map((name) => document.querySelector(name).getBoundingClientRect()).map((box) => box.toJSON()));
+      assert.ok(top.height > 0 && top.top < tabs.top, `${view.label}: the lost ones are on the screen, at ${top.top} to ${top.bottom} in ${bar.top} to ${bar.bottom}`);
+      await shot(`${view.label}-lost-and-waiting`);
+      await context.setOffline(false);
+      await page.locator('.sync-way', { hasText: t('way.noSignal', { what: t('count.punchOne', { count: 1 }) }) }).waitFor({ state: 'detached' });
+      await line('lost', three);
+      await button(t('way.lostTold')).tap();
+      await lost.waitFor({ state: 'detached' });
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await shot(`${view.label}-several-stopped-here`).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
+    }
+  },
+
+  // 4c. Records an older app kept under a username are never sent. The green line does not stand over them.
   older: async (browser, standIn, view) => {
     const before = lastWeek();
     for (const each of before) standIn.keep(each);

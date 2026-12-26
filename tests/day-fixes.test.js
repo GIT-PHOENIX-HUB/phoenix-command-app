@@ -156,8 +156,8 @@ test('records from an older app that were never sent are not under "the office h
 test('the new lines read as sentences in both languages', () => {
   const none = { punches: 0, logs: 0, requests: 0, photos: 0, voice: 0 };
   const say = (lang, line) => wayText(line, (key, values) => translate(lang, key, values));
-  assert.equal(say('en', { says: 'lost', counts: { ...none, punches: 2 } }), 'This phone was full and lost 2 punches. The office does NOT have this. Tell the office your times.');
-  assert.equal(say('es', { says: 'lost', counts: { ...none, punches: 1 } }), 'Este teléfono estaba lleno y perdió 1 marca. La oficina NO tiene eso. Dile tus horas a la oficina.');
+  assert.equal(say('en', { says: 'lost', counts: { ...none, punches: 2 } }), 'This phone was full and lost 2 punches. The office may not have this. Tell the office your times.');
+  assert.equal(say('es', { says: 'lost', counts: { ...none, punches: 1 } }), 'Este teléfono estaba lleno y perdió 1 marca. Puede que la oficina no tenga eso. Dile tus horas a la oficina.');
   assert.match(say('en', { says: 'older', counts: none }), /never sent/);
   assert.match(say('es', { says: 'older', counts: none }), /nunca se mandaron/);
 });

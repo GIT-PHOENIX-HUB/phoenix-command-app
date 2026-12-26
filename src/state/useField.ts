@@ -7,7 +7,7 @@ import type { Notice } from '../field/clockwork.ts';
 import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
 import type { LatePunch } from '../field/late.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
-import { keepRoom, lostPunches, noteLost } from '../field/lost.ts';
+import { keepRoom, lostMore, lostPunches, noteLost } from '../field/lost.ts';
 import type { LostPunch } from '../field/lost.ts';
 import { logRecordFrom } from '../field/log.ts';
 import { nothingGoes, sendWaiting } from '../field/outbox.ts';
@@ -45,8 +45,10 @@ export interface Field {
   /** Punches this device had no room for. They are sent like the others, and are gone from here when the app closes. */
   unkept: Punch[];
   keepAgain: () => Promise<void>;
-  /** Punches a full phone did not keep before the app was closed. Nobody has them now. */
+  /** Punches a full phone did not keep before the app was closed. The office may have one whose answer never came. */
   lost: LostPunch[];
+  /** How many more it lost, without room for their times. */
+  lostMore: number;
   /** The worker has told the office about them. */
   toldOffice: () => void;
   logs: LogRecord[];
@@ -416,9 +418,14 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     if (noted.current === inAppIds) return;
     noted.current = inAppIds;
     for (const punch of inAppNow.current) heldHere.current.add(punch.id);
-    noteLost(localStorage, id, inAppNow.current, lostPunches(localStorage, id).filter((punch) => !heldHere.current.has(punch.id)));
+    noteLost(
+      localStorage, id, inAppNow.current,
+      lostPunches(localStorage, id).filter((punch) => !heldHere.current.has(punch.id)), lostMore(localStorage, id, heldHere.current),
+    );
   });
-  const lost = signedIn ? lostPunches(localStorage, id).filter((punch) => !heldHere.current.has(punch.id) && !onlyInApp.some((held) => held.id === punch.id)) : [];
+  const notLost = new Set([...heldHere.current, ...onlyInApp.map((punch) => punch.id)]);
+  const lost = signedIn ? lostPunches(localStorage, id).filter((punch) => !notLost.has(punch.id)) : [];
+  const more = signedIn ? lostMore(localStorage, id, notLost) : 0;
   const toldOffice = () => {
     noteLost(localStorage, id, inAppNow.current);
     redraw();
@@ -426,7 +433,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
 
   const way = wayToOffice({
     punches: punchList.read(), logs, requests, online, signedIn, asks: view.toConfirm.length + asked.length > 0,
-    lost: lost.length, older: olderCount(older),
+    lost: lost.length + more, older: olderCount(older),
   });
 
   return {
@@ -436,6 +443,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     unkept: view.unkept,
     keepAgain,
     lost,
+    lostMore: more,
     toldOffice,
     logs: shown,
     requests: mine,

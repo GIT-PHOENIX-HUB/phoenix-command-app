@@ -40,8 +40,11 @@ export const countText = (counts: Counts, t: Translate): string => (
     .join(', ')
 );
 
+/** Punches counted in words. */
+export const punchesText = (count: number, t: Translate): string => t(count === 1 ? 'count.punchOne' : 'count.punchMany', { count });
+
 /** The one line about what waits. Empty when there is nothing to say. */
-export const wayText = ({ says, counts }: Way, t: Translate): string => (
+export const wayText = ({ says, counts }: Pick<Way, 'says' | 'counts'>, t: Translate): string => (
   says === 'nothing' ? '' : t(WAY_TEXT[says], { what: countText(counts, t) })
 );
 
