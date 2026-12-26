@@ -75,7 +75,7 @@ const Entry: React.FC = () => {
   }, []);
 
   const signIn = async () => {
-    const done = await auth.signIn({ prove: lastSignedOut(localStorage) });
+    const done = await auth.signIn();
     lookAgain();
     return done;
   };

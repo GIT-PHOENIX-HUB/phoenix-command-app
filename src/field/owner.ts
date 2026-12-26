@@ -33,7 +33,7 @@ export function offlineOwner(storage: KeyValue): Owner | null {
   }
 }
 
-/** True when the last worker here signed out, so whoever comes next has to prove who they are. */
+/** True when the last worker here signed out, so nobody is offered to go on without signing in. */
 export function lastSignedOut(storage: KeyValue): boolean {
   const last = storage.getItem(LAST_KEY);
   return last !== null && offlineOwner(storage) === null;

@@ -43,6 +43,7 @@ const SignInScreen: React.FC<SignInScreenProps> = ({ online, lastPerson, shut, o
         <Button look="primary" big disabled={busy || !online} onClick={() => void signIn()}>
           {busy ? t('app.signingIn') : t('app.signIn')}
         </Button>
+        <p className="sign-in-help">{t('app.signInAsks')}</p>
         {!lastPerson && (shut || failed || !online) && <p className="sign-in-help">{t('app.cannotSignIn')}</p>}
         {/* Always offered: a phone often says it is online when nothing gets through. */}
         {lastPerson && (

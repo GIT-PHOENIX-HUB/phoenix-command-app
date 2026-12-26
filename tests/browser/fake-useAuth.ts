@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { GatewayProblem } from '../../src/api/errors.ts';
+import { signInWith } from '../../src/auth/signin.ts';
 import { openFor } from '../../src/field/owner.ts';
 import type { Auth } from '../../src/hooks/useAuth';
 import { TEST_IDENTITY_MARK, testPerson } from './identity.js';
@@ -15,6 +16,17 @@ const change = (value: string) => {
   listeners.forEach((listener) => listener());
 };
 
+/** Stands in for Microsoft: it lets the worker in, and writes down whether the app asked for the password. */
+const microsoft = {
+  loginPopup: async ({ prompt }: { prompt: string }) => {
+    const asked = JSON.parse(sessionStorage.getItem('phoenix-test-sign-ins') ?? '[]');
+    sessionStorage.setItem('phoenix-test-sign-ins', JSON.stringify([...asked, prompt]));
+    openFor(localStorage, PERSON);
+    change('yes');
+  },
+  loginRedirect: async () => undefined,
+};
+
 export function useAuth(): Auth {
   const signedIn = useSyncExternalStore(
     (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
@@ -23,7 +35,7 @@ export function useAuth(): Auth {
   return {
     ready: true,
     person: signedIn ? PERSON : null,
-    signIn: async () => { openFor(localStorage, PERSON); change('yes'); return true; },
+    signIn: () => signInWith(microsoft, { scopes: [] }),
     signOut: async () => { change('no'); },
     getToken: async ({ owner = PERSON.id } = {}) => {
       if (!signedIn || owner !== PERSON.id) throw new GatewayProblem({ kind: 'signin' });

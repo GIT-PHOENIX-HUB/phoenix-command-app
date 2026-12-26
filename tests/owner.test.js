@@ -21,7 +21,7 @@ test('a worker who signed out is shut out until they sign in again', () => {
   shutFor(storage, ONE);
   assert.equal(offlineOwner(storage), null);
   assert.equal(isShut(storage, ONE.id), true);
-  assert.equal(lastSignedOut(storage), true, 'the next sign-in asks for the password');
+  assert.equal(lastSignedOut(storage), true);
   openFor(storage, ONE);
   assert.deepEqual(offlineOwner(storage), ONE);
 });

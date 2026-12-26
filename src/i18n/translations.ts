@@ -692,6 +692,7 @@ export const en = {
   "link.never": "The app says \"stored\" only when the office system answered that it stored the record. Until every line above that you rely on says so, hand in your hours and logs the usual way too.",
   "leave.voice": "Voice notes not at the office:",
   "leave.requests": "Requests the office has not stored:",
+  "app.signInAsks": "Sign-in always asks for your password on this screen.",
 } as const;
 
 export type TextKey = keyof typeof en;
@@ -1386,4 +1387,5 @@ export const es: Record<TextKey, string> = {
   "link.never": "La app dice \"guardado\" solo cuando el sistema de la oficina contestó que guardó el registro. Mientras los renglones de arriba que te importan no lo digan, entrega también tus horas y reportes como siempre.",
   "leave.voice": "Notas de voz que no están en la oficina:",
   "leave.requests": "Pedidos que la oficina no ha guardado:",
+  "app.signInAsks": "Aquí siempre se pide tu contraseña para entrar.",
 };
