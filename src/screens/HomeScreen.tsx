@@ -1,12 +1,16 @@
 import React from 'react';
-import { BookOpen, Building2, ChevronRight, Lock, NotebookPen, TrendingUp } from 'lucide-react';
+import { ChevronRight, ClipboardList, Coffee, HandHelping, LogIn, LogOut, MessageCircle, Megaphone, Repeat } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { Job, ReadResult } from '../api/contracts.ts';
 import type { Weather } from '../api/proposed.ts';
+import ConfirmButton from '../components/ConfirmButton';
+import ConfirmPunches from '../components/ConfirmPunches';
 import OlderRecords from '../components/OlderRecords';
 import { Button, Card, HandIn, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
-import { hoursBetween, looksBetween, stretches } from '../field/timeclock.ts';
+import { unreadAnswers } from '../field/requests.ts';
+import { breakNeedsAnswer, hoursBetween, looksBetween, looksForgotten, stretches } from '../field/timeclock.ts';
+import type { JobRef } from '../field/types.ts';
 import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
@@ -17,7 +21,9 @@ import type { Screen } from '../navigation.ts';
 import { useNow } from '../state/browser.ts';
 import type { Reading } from '../state/browser.ts';
 import type { Field } from '../state/useField.ts';
-import { ClockFace } from './ClockScreen';
+import { MyRequest } from './AskScreen';
+import type { AskView } from './AskScreen';
+import { STATUS_TEXT } from './ClockScreen';
 
 interface HomeScreenProps {
   name: string;
@@ -30,59 +36,148 @@ interface HomeScreenProps {
   weather: Reading<ReadResult<Weather>>;
   onReloadWeather: () => void;
   goals: Goal[];
+  /** The job a tap on "Clock in" starts, when there is an obvious one. */
+  likelyJob: JobRef | null;
+  answersRead: string;
   onGo: (screen: Screen) => void;
+  onAsk: (view: AskView) => void;
 }
 
-const MORE: { screen: Screen; text: TextKey; icon: LucideIcon }[] = [
-  { screen: 'learn', text: 'learn.title', icon: BookOpen },
-  { screen: 'me', text: 'me.title', icon: TrendingUp },
-  { screen: 'notes', text: 'notes.title', icon: NotebookPen },
-  { screen: 'private', text: 'more.private', icon: Lock },
-  { screen: 'office', text: 'desk.title', icon: Building2 },
-];
+const Tile: React.FC<{ icon: LucideIcon; title: string; sub: string; main?: boolean; count?: number; onClick: () => void }> = ({
+  icon: Icon, title, sub, main = false, count = 0, onClick,
+}) => (
+  <button type="button" className={`tile${main ? ' tile-main' : ''}`} onClick={onClick}>
+    <Icon size={30} aria-hidden="true" />
+    <strong>{title}</strong>
+    <span>{sub}</span>
+    {count > 0 && <span className="tile-count">{count}</span>}
+  </button>
+);
 
 const HomeScreen: React.FC<HomeScreenProps> = ({
-  name, field, draftStarted, jobs, onReloadJobs, lesson, onReloadLesson, weather, onReloadWeather, goals, onGo,
+  name, field, draftStarted, jobs, onReloadJobs, lesson, onReloadLesson, weather, onReloadWeather, goals, likelyJob, answersRead, onGo, onAsk,
 }) => {
   const { t, format } = useLanguage();
   const signedIn = field.visit === null;
   const now = useNow(15_000);
+  const { state } = field;
   const worked = stretches(field.punches, now);
-  const total = (from: Date) => (
-    <dd>{format.hours(hoursBetween(worked, from, now))} {looksBetween(worked, from, dayStart(now, 1)) > 0 && <LookBadge />}</dd>
-  );
+  const todayHours = hoursBetween(worked, dayStart(now), now);
+  const weekHours = hoursBetween(worked, weekStart(now), now);
+  const todayLooks = looksBetween(worked, dayStart(now), dayStart(now, 1)) > 0;
+  const weekLooks = looksBetween(worked, weekStart(now), dayStart(now, 1)) > 0;
   const today = field.logs.filter((log) => log.form.date === dayKey(now)).at(-1);
   const mine = goalsFor(goals, dayKey(now));
   const degrees = (value: number | null) => (value === null ? '' : `${Math.round(value)} °F`);
+  const answered = field.requests.filter((request) => request.answer).sort((a, b) => b.answer!.at.localeCompare(a.answer!.at));
+  const open = field.requests.filter((request) => request.answer?.progress !== 'done');
+  const unread = unreadAnswers(field.requests, answersRead);
+  const oldBreak = breakNeedsAnswer(state, now);
+  const logWaits = state.status !== 'out' || todayHours > 0;
+  const press = (action: 'start' | 'stop' | 'break' | 'resume', job?: JobRef | null) => void field.press(action, job);
+
+  const TILES: { icon: LucideIcon; title: TextKey; sub: TextKey; main?: boolean; count?: number; go: () => void }[] = [
+    { icon: ClipboardList, title: draftStarted ? 'home.finishLog' : 'tile.log', sub: today && !draftStarted ? 'tile.logDone' : 'tile.logSub', main: logWaits && !today, go: () => onGo('log') },
+    { icon: HandHelping, title: 'tile.need', sub: 'tile.needSub', count: unread, go: () => onAsk(unread > 0 ? 'mine' : 'need') },
+    { icon: Megaphone, title: 'tile.tell', sub: 'tile.tellSub', go: () => onAsk('tell') },
+    { icon: MessageCircle, title: 'tile.chat', sub: 'tile.chatSub', go: () => onGo('chat') },
+  ];
 
   return (
-    <div className="screen">
-      <h1>{t('home.hello', { name: name.split(/[\s@]/)[0] })}</h1>
-      <p className="date">{format.day(now)}</p>
-      <div className="columns">
-        <div>
-          <Card title={t('home.clock')}>
-            <ClockFace state={field.state} />
-            {signedIn && (<>
-            <dl className="totals">
-              <div><dt>{t('home.today')}</dt>{total(dayStart(now))}</div>
-              <div><dt>{t('home.week')}</dt>{total(weekStart(now))}</div>
-            </dl>
-            <p className="help">{t('home.countedHere')}</p>
-            </>)}
-            <HandIn records={field.punches} kind="clock" />
-            <Button look="primary" big onClick={() => onGo('clock')}>{t('home.openClock')}</Button>
-          </Card>
-          <Card title={t('home.log')} aside={today && <StateBadge state={today.state} />}>
-            <p>
-              {draftStarted ? t('home.logDraft')
-                : today ? t('home.logToday', { job: jobName(today.form.job) })
-                  : t(signedIn ? 'home.logNone' : 'unsigned.log')}
-            </p>
-            <Button big onClick={() => onGo('log')}>{draftStarted ? t('home.finishLog') : t('home.writeLog')}</Button>
-          </Card>
+    <div className="screen home">
+      <header className="hello">
+        <h1>{t('home.hello', { name: name.split(/[\s@]/)[0] })}</h1>
+        <p className="date">{format.day(now)}</p>
+      </header>
+
+      <ConfirmPunches field={field} />
+
+      <section className={`timecard timecard-${state.status}`} aria-label={t('home.clock')}>
+        <div className="timecard-top">
+          <div className="timecard-state">
+            <p className="timecard-status"><span className="pulse" aria-hidden="true" />{t(STATUS_TEXT[state.status])}</p>
+            {state.job && <p className="timecard-job">{jobName(state.job)}</p>}
+            {state.since && state.status !== 'out' && (
+              <p className="timecard-since">{t('clock.since', { time: oldBreak || looksForgotten(state, now) ? format.dayTime(state.since) : format.time(state.since) })}</p>
+            )}
+          </div>
+          {signedIn && (
+            <div className="timecard-hours">
+              <p className="timecard-label">{t('home.today')}</p>
+              <p className="timecard-number">{format.hours(todayHours)}</p>
+              {todayLooks && <LookBadge />}
+            </div>
+          )}
         </div>
-        {signedIn && <Card title={t('home.jobs')}>
+        {state.elsewhere && <p className="timecard-note">{t('clock.elsewhere')}</p>}
+        {state.check && <p className="timecard-note">{t('clock.check')}</p>}
+        {looksForgotten(state, now) && <p className="timecard-note">{t('clock.forgotten', { time: format.dayTime(state.since!) })}</p>}
+
+        {state.status === 'out' && (likelyJob ? (
+          <>
+            <Button look="primary" big className="btn-huge" onClick={() => press('start', likelyJob)}>
+              <LogIn size={26} aria-hidden="true" />
+              <span className="btn-lines">{t('clock.start')}<small>{likelyJob.title || likelyJob.id}</small></span>
+            </Button>
+            <Button look="quiet" onClick={() => onGo('clock')}>{t('home.otherJob')} <ChevronRight size={18} aria-hidden="true" /></Button>
+          </>
+        ) : (
+          <Button look="primary" big className="btn-huge" onClick={() => onGo('clock')}>
+            <LogIn size={26} aria-hidden="true" /> {t('clock.start')}
+          </Button>
+        ))}
+        {state.status === 'in' && (
+          <>
+            <ConfirmButton look="primary" again={t('home.tapAgainOut')} onConfirm={() => press('stop')}>
+              <LogOut size={24} aria-hidden="true" /> {t('clock.stop')}
+            </ConfirmButton>
+            <div className="pair">
+              <Button big onClick={() => press('break')}><Coffee size={22} aria-hidden="true" /> {t('clock.takeBreak')}</Button>
+              <Button big onClick={() => onGo('clock')}><Repeat size={22} aria-hidden="true" /> {t('clock.switch')}</Button>
+            </div>
+          </>
+        )}
+        {state.status === 'break' && (oldBreak
+          ? <Button look="primary" big className="btn-huge" onClick={() => onGo('clock')}>{t('home.openClock')}</Button>
+          : (
+            <>
+              <Button look="primary" big className="btn-huge" onClick={() => press('resume')}><LogIn size={26} aria-hidden="true" /> {t('clock.resume')}</Button>
+              <ConfirmButton again={t('home.tapAgainOut')} onConfirm={() => press('stop')}><LogOut size={22} aria-hidden="true" /> {t('clock.doneForDay')}</ConfirmButton>
+            </>
+          ))}
+
+        {signedIn && (
+          <p className="timecard-week">
+            {t('home.week')}: <strong>{format.hours(weekHours)}</strong> {weekLooks && <LookBadge />}
+            <span>{t('home.countedHere')}</span>
+          </p>
+        )}
+        {signedIn && field.office?.todayHours !== null && field.office?.todayHours !== undefined && (
+          <p className="timecard-week">{t('home.officeHours', { today: format.hours(field.office.todayHours), week: format.hours(field.office.weekHours ?? 0) })}</p>
+        )}
+        <HandIn records={field.punches} kind="clock" />
+      </section>
+
+      <div className="tiles">
+        {TILES.map(({ icon, title, sub, main, count, go }) => (
+          <Tile key={title} icon={icon} title={t(title)} sub={t(sub)} main={main} count={count} onClick={go} />
+        ))}
+      </div>
+      {today && <p className="help log-line">{t('home.logToday', { job: jobName(today.form.job) })} <StateBadge state={today.state} /></p>}
+      {!signedIn && <p className="help">{t('unsigned.log')}</p>}
+
+      {signedIn && (answered.length > 0 || open.length > 0) && (
+        <section className="group">
+          <div className="group-head">
+            <h2>{t(answered.length ? 'home.answers' : 'home.requests')}</h2>
+            <Button look="quiet" onClick={() => onAsk('mine')}>{t('home.allRequests', { count: field.requests.length })} <ChevronRight size={18} aria-hidden="true" /></Button>
+          </div>
+          {(answered.length ? answered : open).slice(0, 2).map((request) => <MyRequest key={request.id} request={request} />)}
+        </section>
+      )}
+
+      {signedIn && (
+        <Card title={t('home.jobs')}>
           {jobs.status === 'loading' && <p className="help">{t('home.jobsLoading')}</p>}
           {jobs.status === 'problem' && <ReadProblem problem={jobs.problem} onRetry={onReloadJobs} />}
           {jobs.status === 'ready' && !jobs.data.known && <p>{t('home.jobsUnknown')}</p>}
@@ -101,63 +196,51 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
           {jobs.status === 'ready' && jobs.data.known && jobs.data.total > jobs.data.items.length && (
             <p className="help">{t('home.jobsMore', { shown: jobs.data.items.length, total: jobs.data.total })}</p>
           )}
-        </Card>}
-        {signedIn && (
-          <Card title={t('morning.title')}>
-            <div className="morning">
-              <p className="group-label">{t('morning.weather')}</p>
-              <Reads reading={weather} onRetry={onReloadWeather} loading={t('morning.weatherLoading')} notConnected={t('morning.weatherNotConnected')}>
-                {(result) => {
-                  const found = result.items[0];
-                  if (!found) return <p>{t('morning.weatherNone')}</p>;
-                  const range = found.high !== null && found.low !== null
-                    ? t('weather.range', { low: degrees(found.low), high: degrees(found.high) }) : '';
-                  return (
-                    <>
-                      <p><strong>{found.summary}</strong></p>
-                      <p className="help">{[
-                        found.place,
-                        found.atStart === null ? '' : t('weather.atStart', { degrees: degrees(found.atStart) }),
-                        range,
-                      ].filter(Boolean).join(' · ')}</p>
-                      {found.alerts.map((alert) => <p key={alert} className="look-line">{alert}</p>)}
-                      {found.readAt && <p className="help">{t('weather.readAt', { time: format.dayTime(found.readAt) })}</p>}
-                    </>
-                  );
-                }}
-              </Reads>
-            </div>
-            <div className="morning">
-              <p className="group-label">{t('morning.lesson')}</p>
-              <Reads reading={lesson} onRetry={onReloadLesson} loading={t('learn.loading')} notConnected={t('learn.notConnected')}>
-                {(result) => (result.items[0]
-                  ? <p><strong>{result.items[0].title}</strong></p>
-                  : <p>{t('learn.noneToday')}</p>)}
-              </Reads>
-              <Button onClick={() => onGo('learn')}>{t('morning.openLesson')}</Button>
-            </div>
-            <div className="morning">
-              <p className="group-label">{t('goals.title')}</p>
-              <p>{mine.length === 0 ? t('goals.none') : t('morning.goals', { met: mine.filter((goal) => goal.done).length, set: mine.length })}</p>
-              <Button onClick={() => onGo('me')}>{t(mine.length === 0 ? 'morning.setGoals' : 'morning.openGoals')}</Button>
-            </div>
-          </Card>
-        )}
-        <Card title={t('more.title')}>
-          <ul className="more">
-            {MORE.map(({ screen, text, icon: Icon }) => (
-              <li key={screen}>
-                <button type="button" onClick={() => onGo(screen)}>
-                  <Icon size={22} aria-hidden="true" />
-                  <span className="file-name">{t(text)}</span>
-                  <ChevronRight size={20} aria-hidden="true" />
-                </button>
-              </li>
-            ))}
-          </ul>
         </Card>
-        <OlderRecords older={field.older} />
-      </div>
+      )}
+
+      {signedIn && (
+        <Card title={t('morning.title')}>
+          <div className="morning">
+            <p className="group-label">{t('morning.weather')}</p>
+            <Reads reading={weather} onRetry={onReloadWeather} loading={t('morning.weatherLoading')} notConnected={t('morning.weatherNotConnected')}>
+              {(result) => {
+                const found = result.items[0];
+                if (!found) return <p>{t('morning.weatherNone')}</p>;
+                const range = found.high !== null && found.low !== null
+                  ? t('weather.range', { low: degrees(found.low), high: degrees(found.high) }) : '';
+                return (
+                  <>
+                    <p><strong>{found.summary}</strong></p>
+                    <p className="help">{[
+                      found.place,
+                      found.atStart === null ? '' : t('weather.atStart', { degrees: degrees(found.atStart) }),
+                      range,
+                    ].filter(Boolean).join(' · ')}</p>
+                    {found.alerts.map((alert) => <p key={alert} className="look-line">{alert}</p>)}
+                    {found.readAt && <p className="help">{t('weather.readAt', { time: format.dayTime(found.readAt) })}</p>}
+                  </>
+                );
+              }}
+            </Reads>
+          </div>
+          <div className="morning">
+            <p className="group-label">{t('morning.lesson')}</p>
+            <Reads reading={lesson} onRetry={onReloadLesson} loading={t('learn.loading')} notConnected={t('learn.notConnected')}>
+              {(result) => (result.items[0]
+                ? <p><strong>{result.items[0].title}</strong></p>
+                : <p>{t('learn.noneToday')}</p>)}
+            </Reads>
+            <Button onClick={() => onGo('learn')}>{t('morning.openLesson')}</Button>
+          </div>
+          <div className="morning">
+            <p className="group-label">{t('goals.title')}</p>
+            <p>{mine.length === 0 ? t('goals.none') : t('morning.goals', { met: mine.filter((goal) => goal.done).length, set: mine.length })}</p>
+            <Button onClick={() => onGo('me')}>{t(mine.length === 0 ? 'morning.setGoals' : 'morning.openGoals')}</Button>
+          </div>
+        </Card>
+      )}
+      <OlderRecords older={field.older} />
     </div>
   );
 };

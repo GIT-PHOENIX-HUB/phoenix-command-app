@@ -5,7 +5,7 @@ import { GatewayProblem } from '../src/api/errors.ts';
 import { problemFromResponse } from '../src/api/errors.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
 import { buildTimePunch } from '../src/api/contracts.ts';
-import { clockState, freezeLook, heldPunches, needsLook, weekDays } from '../src/field/timeclock.ts';
+import { THAWED, clockState, freezePunch, needsLook, weekDays } from '../src/field/timeclock.ts';
 import { DeviceFullError, leaseLock, recordList } from '../src/field/store.ts';
 import { chainLock, listOf, memoryStorage, punch } from './helpers.js';
 
@@ -64,18 +64,18 @@ test('a received punch is not sent again by itself', async () => {
   assert.equal(calls.length, 1);
 });
 
-test('punches go in order and stop at the first one that cannot go', async () => {
+test('punches go in order, and with no signal the run stops at the first one', async () => {
   const { list, calls, run } = outbox(
     [punch({ id: 'a' }), punch({ id: 'b', action: 'out' }), punch({ id: 'c' })],
-    async (record) => { if (record.id === 'b') throw fail('down'); return STORED; },
+    async (record) => { if (record.id === 'b') throw fail('offline'); return STORED; },
   );
   const result = await run();
   assert.deepEqual(calls.map(([id]) => id), ['a', 'b']);
-  assert.equal(result.stoppedBy.kind, 'down');
+  assert.equal(result.stoppedBy.kind, 'offline');
   assert.deepEqual(list.read().map((p) => p.state), ['stored', 'waiting', 'waiting']);
 });
 
-test('a punch that needs a location holds the ones after it', async () => {
+test('a punch whose location is still being read is waited for, for as long as place.ts allows', async () => {
   const { calls, run } = outbox(
     [punch({ id: 'a', place: null, state: 'needs_place' }), punch({ id: 'b', action: 'out' })],
     async () => STORED,
@@ -114,24 +114,21 @@ const shift = (day, name) => [
   punch({ id: `${name}-out`, action: 'out', reason: 'shift_end', at: `2026-12-${day}T23:00:00.000Z` }),
 ];
 
-test('after the office answers 409 the rest of that shift is not sent, and the next shift is', async () => {
+test('after the office answers 409 the rest of that shift is still sent, and the refused punch can go again', async () => {
   let fits = false;
   const { list, calls, run } = outbox([...shift(14, 'mon'), ...shift(15, 'tue')], async (record) => {
     if (record.id === 'mon-break' && !fits) throw doesNotFit();
     return STORED;
-  }, { holds: heldPunches });
+  });
   await run();
-  await run();
-  assert.deepEqual(calls.map(([id]) => id), ['mon-in', 'mon-break', 'tue-in', 'tue-break', 'tue-back', 'tue-out']);
-  const punches = list.read();
-  assert.deepEqual(punches.slice(0, 4).map((p) => p.state), ['stored', 'refused', 'waiting', 'waiting']);
-  assert.deepEqual([...heldPunches(punches)], ['mon-back', 'mon-out']);
+  assert.deepEqual(calls.map(([id]) => id), ['mon-in', 'mon-break', 'mon-back', 'mon-out', 'tue-in', 'tue-break', 'tue-back', 'tue-out']);
+  assert.deepEqual(list.read().slice(0, 4).map((p) => p.state), ['stored', 'refused', 'stored', 'stored']);
 
   fits = true;
   await list.update((all) => all.map((p) => (p.id === 'mon-break' ? { ...p, state: 'waiting', problem: null } : p)));
   calls.length = 0;
   await run();
-  assert.deepEqual(calls.map(([id]) => id), ['mon-break', 'mon-back', 'mon-out'], 'sent again in order');
+  assert.deepEqual(calls.map(([id]) => id), ['mon-break']);
   assert.ok(list.read().every((p) => p.state === 'stored'));
 });
 
@@ -139,7 +136,7 @@ test('a 409 keeps the worker\'s punch, marks it, and says what the office has', 
   const { list, run } = outbox([punch({ id: 'a' }), punch({ id: 'b', action: 'out', reason: 'shift_end', at: '2026-12-14T23:00:00.000Z' })], async (record) => {
     if (record.id === 'b') throw doesNotFit();
     return STORED;
-  }, { holds: heldPunches });
+  });
   await run();
   const [, kept] = list.read();
   assert.deepEqual([kept.at, kept.state, needsLook(kept)], ['2026-12-14T23:00:00.000Z', 'refused', true]);
@@ -161,7 +158,7 @@ test('a clock-out after the clock was set back is kept through a 409 and goes wh
   const { list, run } = outbox([
     punch({ id: 'in', at: '2026-12-14T21:00:00.000Z' }),
     punch({ id: 'out', action: 'out', reason: 'shift_end', at: '2026-12-14T20:30:00.000Z', look: 'clock' }),
-  ], async (record) => { if (record.id === 'out' && !takes) throw doesNotFit(); return STORED; }, { holds: heldPunches });
+  ], async (record) => { if (record.id === 'out' && !takes) throw doesNotFit(); return STORED; });
   await run();
   assert.deepEqual(list.read().map((p) => [p.id, p.state, p.at]), [['in', 'stored', '2026-12-14T21:00:00.000Z'], ['out', 'refused', '2026-12-14T20:30:00.000Z']]);
   takes = true;
@@ -178,7 +175,7 @@ test('a punch marked after a lost answer goes again with the same words, and aft
     const answer = answers.shift();
     if (answer instanceof Error) throw answer;
     return answer;
-  }, { freeze: freezeLook, thaw: { lookSent: undefined } });
+  }, { freeze: freezePunch, thaw: THAWED });
   await run();
   await list.update((all) => all.map((p) => ({ ...p, look: 'clock' })));
   await run();

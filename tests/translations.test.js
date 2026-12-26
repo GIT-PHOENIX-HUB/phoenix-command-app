@@ -52,7 +52,7 @@ test('both languages use the same values', () => {
 
 test('Spanish is not English left in place', () => {
   const same = keys.filter((key) => en[key] === es[key]);
-  assert.deepEqual(same.sort(), ['app.name', 'clock.total', 'nav.chat']);
+  assert.deepEqual(same.sort(), ['app.name', 'clock.total']);
 });
 
 test('every word on every screen comes from the translations', () => {

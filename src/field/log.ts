@@ -17,8 +17,6 @@ export function emptyLog({ name, job, now }: { name: string; job: JobRef | null;
     photos: [],
     techName: name,
     techSigned: false,
-    leadName: '',
-    leadSigned: false,
   };
 }
 
@@ -26,8 +24,8 @@ export function emptyLog({ name, job, now }: { name: string; job: JobRef | null;
 export function isStarted(form: LogForm): boolean {
   return Boolean(
     form.hours.trim() || form.work.trim() || form.unfinished.trim() || form.materials.trim()
-    || form.needed.trim() || form.photos.length || form.leadName.trim()
-    || form.techSigned || form.leadSigned || form.items.some((item) => item.task.trim()),
+    || form.needed.trim() || form.photos.length || form.voice?.length
+    || form.techSigned || form.items.some((item) => item.task.trim()),
   );
 }
 
@@ -41,7 +39,7 @@ export function stillNeeded(form: LogForm): LogNeed[] {
     ['crew', !form.crew.trim()],
     ['hours', !form.hours.trim() || !Number.isFinite(hours) || hours < 0.25 || hours > 24],
     ['work', !form.work.trim() && !form.items.some((item) => item.task.trim())],
-    ['signs', !form.techSigned || !form.leadSigned || !form.techName.trim() || !form.leadName.trim()],
+    ['signs', !form.techSigned || !form.techName.trim()],
   ];
   return needs.filter(([, missing]) => missing).map(([need]) => need);
 }

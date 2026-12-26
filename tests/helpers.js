@@ -69,8 +69,6 @@ export function logForm(overrides = {}) {
     photos: [{ id: 'photo-1', name: 'panel.jpg' }],
     techName: 'Sample Tech',
     techSigned: true,
-    leadName: 'Sample Lead',
-    leadSigned: true,
     ...overrides,
   };
 }

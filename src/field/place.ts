@@ -1,5 +1,23 @@
 /** Reads where the device is, for one punch. */
-import type { Place } from './types.ts';
+import type { NoPlace, Place, Punch } from './types.ts';
+
+/** How long a punch may wait for the phone to say where it is. After that it goes without. */
+export const PLACE_WAIT_MS = 20_000;
+
+/**
+ * Punches that stop waiting for a location and go to the office marked "no
+ * location": all of them when the phone has answered `why`, otherwise the ones
+ * that have waited long enough.
+ */
+export function givenUpOnPlace(punches: Punch[], now: Date, why?: NoPlace): Punch[] {
+  return punches.map((punch) => {
+    if (punch.state !== 'needs_place') return punch;
+    if (!why && now.getTime() - Date.parse(punch.at) < PLACE_WAIT_MS) return punch;
+    return { ...punch, state: 'waiting' as const, noPlace: why ?? 'unavailable' };
+  });
+}
+
+export const waitsForPlace = (punches: Punch[], now: Date): boolean => givenUpOnPlace(punches, now).some((punch) => punch.state === 'needs_place');
 
 export type PlaceResult = { place: Place } | { failed: 'denied' | 'failed' };
 

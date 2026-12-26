@@ -14,8 +14,15 @@ import type { Auth, Person } from './hooks/useAuth';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import { addressOf, screenFrom } from './navigation.ts';
 import type { Screen } from './navigation.ts';
+import AskScreen, { answersReadUpTo } from './screens/AskScreen';
+import type { AskView } from './screens/AskScreen';
+import BriefScreen from './screens/BriefScreen';
 import ChatScreen, { useConversation } from './screens/ChatScreen';
 import ClockScreen from './screens/ClockScreen';
+import ConnectedScreen from './screens/ConnectedScreen';
+import InboxScreen from './screens/InboxScreen';
+import MoreScreen from './screens/MoreScreen';
+import SignScreen from './screens/SignScreen';
 import FilesScreen from './screens/FilesScreen';
 import HomeScreen from './screens/HomeScreen';
 import LearnScreen from './screens/LearnScreen';
@@ -30,6 +37,8 @@ import { useDisplay, useNow, useOnline, useReading } from './state/browser.ts';
 import type { Display } from './state/browser.ts';
 import { useDraft } from './state/useDraft.ts';
 import { useField } from './state/useField.ts';
+import { useRequestDraft } from './state/useRequestDraft.ts';
+import { unreadAnswers } from './field/requests.ts';
 
 const Entry: React.FC = () => {
   const { t } = useLanguage();
@@ -128,7 +137,12 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
   // Routes the gateway does not have yet. Each screen says "not connected" until it does.
   const [lesson, reloadLesson] = useReading(async () => gateway.lesson(today, await getToken()), [today, person.id, signedIn]);
   const [weather, reloadWeather] = useReading(async () => gateway.weather(today, await getToken()), [today, person.id, signedIn]);
+  // The office says who may see its screens. Until it does, nobody is told they are an owner or a lead.
+  const [me] = useReading(async () => gateway.me(await getToken()), [person.id, signedIn]);
+  const role = me.status === 'ready' && me.data.known ? me.data.items[0]?.role ?? null : null;
   const goals = useGoals(person.id);
+  const requestDraft = useRequestDraft(person.id);
+  const [askView, setAskView] = useState<AskView>('need');
   const scheduled = useMemo<JobRef[]>(() => (
     jobs.status === 'ready' && jobs.data.known ? jobs.data.items.map(({ id, title }) => ({ id, title })) : []
   ), [jobs]);
@@ -150,6 +164,11 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
     window.scrollTo(0, 0);
   };
 
+  // One tap clocks in when there is one obvious job: the only one scheduled, or the last one worked.
+  const likelyJob = scheduled.length === 1 ? scheduled[0] : scheduled.length === 0 ? recent[0] ?? null : null;
+  const answersRead = screen === 'ask' && askView === 'mine' ? '\uffff' : answersReadUpTo(person.id);
+  const ask = (view: AskView) => { setAskView(view); go('ask'); };
+
   const signInToSend = async () => {
     if (!signedIn) await auth.signIn();
     else await field.send({ ask: true });
@@ -162,6 +181,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
         onGo={go}
         onSettings={() => setSettings(true)}
         unsigned={signedIn ? null : { name: person.name, online, onSignIn: () => void auth.signIn() }}
+        answers={unreadAnswers(field.requests, answersRead)}
         bar={<SyncBar field={field} draft={draft.form} online={online} onSignIn={() => void signInToSend()} />}
       >
         {screen === 'home' && (
@@ -176,7 +196,10 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
             weather={weather}
             onReloadWeather={reloadWeather}
             goals={signedIn ? goals.rows : []}
+            likelyJob={signedIn ? likelyJob : null}
+            answersRead={answersRead}
             onGo={go}
+            onAsk={ask}
           />
         )}
         {screen === 'clock' && <ClockScreen field={field} scheduled={scheduled} recent={recent} />}
@@ -189,6 +212,14 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
             recent={recent}
           />
         )}
+        {screen === 'ask' && (signedIn
+          ? <AskScreen person={person} field={field} draft={requestDraft} view={askView} onView={setAskView} scheduled={scheduled} recent={recent} />
+          : <SignInFirst title={t('ask.needTitle')} />)}
+        {screen === 'more' && <MoreScreen role={role} onGo={go} onSettings={() => setSettings(true)} />}
+        {screen === 'inbox' && (signedIn ? <InboxScreen getToken={getToken} /> : <SignInFirst title={t('inbox.title')} />)}
+        {screen === 'sign' && (signedIn ? <SignScreen person={person} today={today} getToken={getToken} /> : <SignInFirst title={t('sign.title')} />)}
+        {screen === 'brief' && (signedIn ? <BriefScreen today={today} getToken={getToken} /> : <SignInFirst title={t('brief.title')} />)}
+        {screen === 'connected' && (signedIn ? <ConnectedScreen field={field} getToken={getToken} /> : <SignInFirst title={t('link.title')} />)}
         {screen === 'files' && (signedIn ? <FilesScreen getToken={getToken} /> : <SignInFirst title={t('files.title')} />)}
         {screen === 'team' && (signedIn ? <TeamScreen getToken={getToken} /> : <SignInFirst title={t('team.title')} />)}
         {screen === 'chat' && (signedIn ? <ChatScreen conversation={conversation} /> : <SignInFirst title={t('chat.title')} />)}

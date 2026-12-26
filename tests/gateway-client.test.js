@@ -59,7 +59,7 @@ test('a job switch is one request that names both jobs', async () => {
   });
   assert.equal('from_job_id' in buildJobSwitch({ ...change, fromJob: null }), false);
   assert.throws(() => buildJobSwitch({ ...change, job: null }), /a job to go to/);
-  assert.throws(() => buildJobSwitch({ ...change, place: null }), /without a location/);
+  assert.equal(buildJobSwitch({ ...change, place: null }).no_location, 'unavailable');
   assert.throws(() => buildTimePunch(change), /sent as a switch/);
 });
 
@@ -69,8 +69,10 @@ test('a punch made after the phone clock changed says so to the office', () => {
 });
 
 test('a punch is never sent with a made-up location', () => {
-  assert.throws(() => buildTimePunch(punch({ place: null })), /without a location/);
-  assert.throws(() => buildTimePunch(punch({ place: { lat: NaN, lng: 1, accuracy: null, at: '' } })), /without a location/);
+  for (const place of [null, { lat: NaN, lng: 1, accuracy: null, at: '' }]) {
+    const body = buildTimePunch(punch({ place }));
+    assert.deepEqual(['lat' in body, 'lng' in body, 'located_at' in body, body.no_location], [false, false, false, 'unavailable']);
+  }
 });
 
 test('a daily log fits the gateway fields and keeps everything the crew wrote', () => {
@@ -95,8 +97,10 @@ test('a daily log fits the gateway fields and keeps everything the crew wrote', 
     'Needed next: Two 20 A breakers',
     'Photos: 1',
     'Signed by technician: Sample Tech',
-    'Signed by lead: Sample Lead',
+    'Lead has not signed',
   ].join('\n'));
+  const old = buildDailyLog(logRecord({ form: logForm({ leadName: 'Sample Lead', leadSigned: true }) }));
+  assert.match(old.flags, /Signed by lead: Sample Lead$/, 'a log kept by the older app goes as it was written');
 });
 
 test('no material used is said in words, because the gateway requires the field', () => {
@@ -113,7 +117,7 @@ test('stored means a live answer that names the record', () => {
   assert.equal(readPunchReceipt({ punch_id: 'punch_1', stored: true }).stored, false, 'no readiness');
   assert.equal(readPunchReceipt(null).stored, false);
   assert.deepEqual(readPunchReceipt({ ...live, stored: true, punch_id: 'punch_1', ts: '2026-12-14T15:00:00Z' }), {
-    stored: true, officeId: 'punch_1', keptAt: '2026-12-14T15:00:00Z', receivedAt: null, officeLook: false,
+    stored: true, officeId: 'punch_1', keptAt: '2026-12-14T15:00:00Z', receivedAt: null, officeLook: false, flags: [],
   });
   assert.equal(readLogReceipt({ stored: false, job_id: 'x', _readiness: 'scaffold', _scaffold: true }).stored, false);
   assert.equal(readLogReceipt({ ...live, log_id: 'log_1' }).stored, false, 'stored was not said');

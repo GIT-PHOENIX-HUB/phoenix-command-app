@@ -2,7 +2,7 @@ import type { Problem } from '../api/errors.ts';
 
 /**
  * Where a record stands between this device and the office.
- *  - `needs_place`: kept here; the gateway will not take a punch without a location.
+ *  - `needs_place`: kept here while the phone reads where it is. Never for longer than place.ts allows.
  *  - `waiting`: kept here, to be sent.
  *  - `received`: the gateway answered, and said it did not store it.
  *  - `stored`: the gateway said it keeps it.
@@ -25,6 +25,8 @@ export interface Sendable {
   officeLook?: boolean;
   /** Added without a sign-in, in this visit. See unsigned.ts. */
   unsigned?: string;
+  /** What the office said it noted about the record, in its own words for each mark. */
+  officeFlags?: string[];
 }
 
 export interface JobRef {
@@ -72,7 +74,17 @@ export interface Punch extends Sendable {
   /** `look` as it was at the first try, until the office answers. */
   lookSent?: Look | null;
   place: Place | null;
+  /** Why there is no place: the worker said no, or the phone could not tell. */
+  noPlace?: NoPlace;
+  /** The worker's answer, after signing in, about a punch added without a sign-in. */
+  claim?: Claim;
+  /** `claim` and the clock-in named, as they were at the first try. One id goes to the office with one content. */
+  claimSent?: Claim | 'not_asked';
+  inIdSent?: string | null;
 }
+
+export type NoPlace = 'denied' | 'unavailable';
+export type Claim = 'mine' | 'not_mine';
 
 export type Phase = 'rough' | 'trim' | 'service';
 
@@ -100,10 +112,13 @@ export interface LogForm {
   materials: string;
   needed: string;
   photos: PhotoRef[];
+  /** Voice notes kept with this log, sent like its photos. */
+  voice?: VoiceRef[];
   techName: string;
   techSigned: boolean;
-  leadName: string;
-  leadSigned: boolean;
+  /** Only in logs written before the lead signed from their own phone. */
+  leadName?: string;
+  leadSigned?: boolean;
 }
 
 /** How far one photo of a stored log has come. A photo with none of this has not been tried. */
@@ -117,4 +132,13 @@ export interface LogRecord extends Sendable {
   writtenAt: string;
   form: LogForm;
   photoSends?: Record<string, PhotoSend>;
+  voiceSends?: Record<string, PhotoSend>;
+  claim?: Claim;
+}
+
+export interface VoiceRef {
+  id: string;
+  seconds: number;
+  /** The language the app was in, so the office knows what it will hear. */
+  lang: string;
 }

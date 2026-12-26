@@ -119,9 +119,9 @@ const STATE_TEXT: Record<SendState, TextKey> = {
   local: 'state.local',
 };
 
-export const StateBadge: React.FC<{ state: SendState; held?: boolean }> = ({ state, held = false }) => {
+export const StateBadge: React.FC<{ state: SendState }> = ({ state }) => {
   const { t } = useLanguage();
-  return <span className={`badge badge-${state}`}>{t(held ? 'state.held' : STATE_TEXT[state])}</span>;
+  return <span className={`badge badge-${state}`}>{t(STATE_TEXT[state])}</span>;
 };
 
 const PROBLEM_TEXT: Record<ProblemKind, TextKey> = {

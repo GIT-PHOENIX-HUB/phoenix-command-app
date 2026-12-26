@@ -97,8 +97,8 @@ test('a log says everything it still needs', () => {
   assert.deepEqual(stillNeeded({ ...empty, job: null }), ['job', 'hours', 'work', 'signs']);
   assert.deepEqual(stillNeeded(logForm()), []);
   for (const hours of ['0', '-1', '25', 'eight', '']) assert.deepEqual(stillNeeded(logForm({ hours })), ['hours'], hours);
-  assert.deepEqual(stillNeeded(logForm({ leadSigned: false })), ['signs']);
-  assert.deepEqual(stillNeeded(logForm({ leadName: ' ' })), ['signs']);
+  assert.deepEqual(stillNeeded(logForm({ techSigned: false })), ['signs']);
+  assert.deepEqual(stillNeeded(logForm({ techName: ' ' })), ['signs']);
   assert.deepEqual(stillNeeded(logForm({ work: '' })), [], 'a counted task is work done');
   assert.deepEqual(stillNeeded(logForm({ work: '', items: [] })), ['work']);
 });

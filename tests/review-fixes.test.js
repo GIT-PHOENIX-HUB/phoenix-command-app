@@ -1,0 +1,233 @@
+// One test or more for each defect of the independent review of the build-out.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { buildDailyLog, buildJobSwitch, buildTimePunch, readClockStatus, readPunchReceipt } from '../src/api/contracts.ts';
+import { GatewayProblem } from '../src/api/errors.ts';
+import { emptyLog, stillNeeded } from '../src/field/log.ts';
+import { sendWaiting } from '../src/field/outbox.ts';
+import { PLACE_WAIT_MS, givenUpOnPlace } from '../src/field/place.ts';
+import { sendEverything } from '../src/field/sending.ts';
+import { clockState, freezePunch, namedIn, needsLook, punchFor } from '../src/field/timeclock.ts';
+import { answerClaim, claimHolds, toConfirm } from '../src/field/unsigned.ts';
+import { JOB_A, JOB_B, PLACE, chainLock, counter, listOf, logForm, logRecord, punch } from './helpers.js';
+
+const STORED = { stored: true, officeId: 'office-1', keptAt: null, receivedAt: null, officeLook: false, flags: [] };
+const fail = (kind, more = {}) => new GatewayProblem({ kind, ...more });
+
+function outbox(records, send, extra = {}) {
+  const lock = chainLock();
+  const list = listOf(records, lock);
+  const calls = [];
+  const run = () => sendWaiting({
+    list, lock, getToken: async () => 'test-token',
+    send: async (record) => { calls.push(record.id); return send(record); },
+    ...extra,
+  });
+  return { list, calls, run };
+}
+
+// ── 1. A punch without a location ────────────────────────────────────────────
+
+test('review 1: a punch without a location is built for the office and says "no location"', () => {
+  const body = buildTimePunch(punch({ place: null, noPlace: 'denied' }));
+  assert.equal(body.no_location, 'denied');
+  assert.equal('lat' in body, false);
+  assert.equal('lng' in body, false);
+  assert.equal(body.client_id, 'p-1');
+  const moved = buildJobSwitch(punch({ action: 'switch', reason: 'switch', fromJob: JOB_A, job: JOB_B, place: null, noPlace: 'unavailable' }));
+  assert.equal(moved.no_location, 'unavailable');
+  assert.equal('lat' in moved, false);
+});
+
+test('review 1: when the location is refused the punch waits to be sent, and nothing behind it is held', async () => {
+  const made = punchFor([], { action: 'start', now: new Date('2026-12-14T15:00:00Z'), job: JOB_A, newId: counter() });
+  assert.equal(made.state, 'needs_place');
+  const [first] = givenUpOnPlace([made], new Date('2026-12-14T15:00:01Z'), 'denied');
+  assert.deepEqual([first.state, first.noPlace, first.place], ['waiting', 'denied', null]);
+
+  const out = punch({ id: 'out', action: 'out', reason: 'shift_end', at: '2026-12-14T23:00:00.000Z', inId: first.id });
+  const { list, calls, run } = outbox([first, out], async () => STORED);
+  await run();
+  assert.deepEqual(calls, [first.id, 'out']);
+  assert.deepEqual(list.read().map((each) => each.state), ['stored', 'stored']);
+});
+
+test('review 1: a location that never comes stops nothing for longer than the wait', async () => {
+  const at = new Date('2026-12-14T15:00:00Z');
+  const waiting = punch({ id: 'a', place: null, state: 'needs_place', at: at.toISOString() });
+  assert.equal(givenUpOnPlace([waiting], new Date(at.getTime() + PLACE_WAIT_MS - 1))[0].state, 'needs_place');
+  const [given] = givenUpOnPlace([waiting], new Date(at.getTime() + PLACE_WAIT_MS));
+  assert.deepEqual([given.state, given.noPlace], ['waiting', 'unavailable']);
+});
+
+test('review 1: the office says it kept the mark, or the phone does not claim it', () => {
+  const kept = readPunchReceipt({ _readiness: 'live', stored: true, punch_id: 'punch_1', flags: ['no_location'] });
+  assert.deepEqual(kept.flags, ['no_location']);
+  assert.deepEqual(readPunchReceipt({ _readiness: 'live', stored: true, punch_id: 'punch_1' }).flags, []);
+});
+
+// ── 3. One entry never blocks the ones behind it ─────────────────────────────
+
+test('review 3: a job switch with no route does not stop the clock-out behind it', async () => {
+  const records = [
+    punch({ id: 'in' }),
+    punch({ id: 'switch', action: 'switch', reason: 'switch', fromJob: JOB_A, job: JOB_B, at: '2026-12-14T18:00:00.000Z', inId: 'in' }),
+    punch({ id: 'out', action: 'out', reason: 'shift_end', job: JOB_B, at: '2026-12-14T23:00:00.000Z', inId: 'switch' }),
+  ];
+  const bodies = [];
+  const { list, calls, run } = outbox(records, async (record) => {
+    if (record.action === 'switch') throw fail('missing', { status: 404 });
+    bodies.push(buildTimePunch(record));
+    return STORED;
+  }, { routeOf: (record) => (record.action === 'switch' ? 'switch' : 'punch'), freeze: freezePunch });
+  const result = await run();
+  assert.deepEqual(calls, ['in', 'switch', 'out']);
+  assert.deepEqual(list.read().map((each) => each.state), ['stored', 'waiting', 'stored']);
+  assert.equal(result.stoppedBy.kind, 'missing', 'and the run says why one is still here');
+  assert.equal(bodies[1].in_client_id, 'in', 'the clock-out ends the clock-in the office has');
+  assert.equal(bodies[1].needs_look, 'missed', 'and says a punch is missing before it');
+});
+
+test('review 3: a refused punch does not hold the rest of the shift', async () => {
+  const records = [punch({ id: 'a' }), punch({ id: 'b', action: 'out', reason: 'break_start' }), punch({ id: 'c', reason: 'break_end' })];
+  const { list, calls, run } = outbox(records, async (record) => {
+    if (record.id === 'a') throw fail('invalid', { status: 422 });
+    return STORED;
+  });
+  await run();
+  assert.deepEqual(calls, ['a', 'b', 'c']);
+  assert.deepEqual(list.read().map((each) => each.state), ['refused', 'stored', 'stored']);
+});
+
+test('review 3: one record the office keeps failing on is passed, and a dead office ends the run', async () => {
+  const one = outbox([punch({ id: 'a' }), punch({ id: 'b' }), punch({ id: 'c' })], async (record) => {
+    if (record.id === 'a') throw fail('down', { status: 500 });
+    return STORED;
+  });
+  await one.run();
+  assert.deepEqual(one.list.read().map((each) => each.state), ['waiting', 'stored', 'stored']);
+
+  const dead = outbox([punch({ id: 'a' }), punch({ id: 'b' }), punch({ id: 'c' })], async () => { throw fail('down', { status: 500 }); });
+  const result = await dead.run();
+  assert.deepEqual(dead.calls, ['a', 'b'], 'two in a row are enough to know');
+  assert.equal(result.stoppedBy.kind, 'down');
+});
+
+test('review 3: a shut route is asked once in a run, not once for every record', async () => {
+  const { calls, run } = outbox([punch({ id: 'a' }), punch({ id: 'b' }), punch({ id: 'c' })], async () => { throw fail('refused', { status: 403 }); }, { routeOf: () => 'punch' });
+  await run();
+  assert.deepEqual(calls, ['a']);
+});
+
+test('review 3: hours go first, and a photo that never finishes delays no punch', async () => {
+  const order = [];
+  let releasePhoto;
+  const stuck = new Promise((resolve) => { releasePhoto = resolve; });
+  const lanes = {
+    punches: async () => { order.push('punches'); return { sent: 1, stoppedBy: null }; },
+    logs: async () => { order.push('logs'); return { sent: 0, stoppedBy: fail('missing').problem }; },
+    requests: async () => { order.push('requests'); return { sent: 0, stoppedBy: null }; },
+    media: async () => { order.push('media'); await stuck; return { sent: 0, stoppedBy: null }; },
+  };
+  const sender = sendEverything(lanes);
+  const first = await sender.hours();
+  assert.deepEqual(order.slice(0, 3), ['punches', 'logs', 'requests'], 'punches before anything else, and a log problem stops nothing');
+  assert.equal(first.stoppedBy.kind, 'missing');
+  sender.media();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  order.length = 0;
+  await sender.hours();
+  assert.deepEqual(order, ['punches', 'logs', 'requests'], 'a second run of hours does not wait for the photo');
+  assert.equal(sender.mediaRunning(), true);
+  releasePhoto();
+});
+
+test('review 3: with no signal nothing else is tried', async () => {
+  const order = [];
+  const sender = sendEverything({
+    punches: async () => { order.push('punches'); return { sent: 0, stoppedBy: fail('offline').problem }; },
+    logs: async () => { order.push('logs'); return { sent: 0, stoppedBy: null }; },
+    requests: async () => { order.push('requests'); return { sent: 0, stoppedBy: null }; },
+    media: async () => ({ sent: 0, stoppedBy: null }),
+  });
+  await sender.hours();
+  assert.deepEqual(order, ['punches']);
+});
+
+// ── 4. Somebody else punched on this worker's phone ──────────────────────────
+
+test('review 4: a punch added without a sign-in carries that mark to the office', () => {
+  assert.equal(buildTimePunch(punch({ unsigned: 'visit-1' })).without_sign_in, 'not_asked');
+  assert.equal(buildTimePunch(punch({ unsigned: 'visit-1', claim: 'mine' })).without_sign_in, 'mine');
+  assert.equal(buildTimePunch(punch({ unsigned: 'visit-1', claim: 'not_mine' })).without_sign_in, 'not_mine');
+  assert.equal('without_sign_in' in buildTimePunch(punch()), false);
+});
+
+test('review 4: at the next sign-in the worker is asked, and the answer goes with the punch', async () => {
+  const punches = [punch({ id: 'mine' }), punch({ id: 'theirs', action: 'out', reason: 'shift_end', unsigned: 'visit-1' })];
+  assert.deepEqual(toConfirm(punches).map((each) => each.id), ['theirs']);
+  const signedInAt = Date.parse('2026-12-15T14:00:00Z');
+  assert.equal(claimHolds(punches, signedInAt, signedInAt + 1_000), true, 'held for the answer, for a short while');
+  assert.equal(claimHolds(punches, signedInAt, signedInAt + 10 * 60_000), false, 'never for long');
+
+  const answered = answerClaim(punches, 'not_mine');
+  assert.equal(answered[1].claim, 'not_mine');
+  assert.equal(answered[0].claim, undefined);
+  assert.equal(needsLook(answered[1]), true, 'no hours are counted from it until somebody looks');
+  assert.deepEqual(toConfirm(answered), []);
+  assert.equal(claimHolds(answered, signedInAt, signedInAt + 1_000), false);
+});
+
+test('review 4: the mark cannot change between two tries of one punch', async () => {
+  const first = { ...punch({ unsigned: 'visit-1' }), ...freezePunch(punch({ unsigned: 'visit-1' }), []) };
+  const later = answerClaim([first], 'mine')[0];
+  assert.equal(buildTimePunch(later).without_sign_in, 'not_asked');
+});
+
+test('review 4: a daily log added without a sign-in says so in the lines the office keeps', () => {
+  assert.match(buildDailyLog(logRecord({ unsigned: 'visit-1' })).flags, /Added without signing in/);
+  assert.doesNotMatch(buildDailyLog(logRecord()).flags, /without signing in/);
+});
+
+// ── 5. Alone on a job, and nobody signs for the lead ─────────────────────────
+
+test('review 5: a person working alone can send a log', () => {
+  const form = { ...emptyLog({ name: 'Sample Tech', job: JOB_A, now: new Date('2026-12-14T23:00:00Z') }), hours: '8', work: 'Service call', techSigned: true };
+  assert.deepEqual(stillNeeded(form), []);
+});
+
+test('review 5: the log has no place to sign for the lead, and says the lead has not signed', () => {
+  const form = emptyLog({ name: 'Sample Tech', job: JOB_A, now: new Date() });
+  assert.equal('leadName' in form, false);
+  assert.equal('leadSigned' in form, false);
+  const body = buildDailyLog(logRecord({ form: logForm({ leadName: undefined, leadSigned: undefined }) }));
+  assert.doesNotMatch(body.flags, /Signed by lead/);
+  assert.match(body.flags, /Lead has not signed/);
+});
+
+// ── 6. A second phone ────────────────────────────────────────────────────────
+
+test('review 6: a phone with no punches of its own shows the clock-in the office has', () => {
+  const office = readClockStatus({ _readiness: 'live', status: 'in', since: '2026-12-14T14:00:00Z', job_id: 'TEST-1001', in_client_id: 'first-phone-in', today_hours: 3.5, week_hours: 20, on_hold: 0 });
+  assert.equal(office.known, true);
+  const state = clockState([], office);
+  assert.deepEqual([state.status, state.job.id, state.since, state.inId, state.elsewhere], ['in', 'TEST-1001', '2026-12-14T14:00:00Z', 'first-phone-in', true]);
+
+  const out = punchFor([], { action: 'stop', now: new Date('2026-12-14T23:00:00Z'), place: PLACE, newId: counter(), office });
+  assert.deepEqual([out.action, out.inId, out.job.id], ['out', 'first-phone-in', 'TEST-1001']);
+  assert.equal(clockState([out], office).status, 'out', 'an older answer from the office does not undo the punch');
+});
+
+test('review 6: an answer that is not live decides nothing', () => {
+  const office = readClockStatus({ _readiness: 'scaffold', status: 'in', since: '2026-12-14T14:00:00Z' });
+  assert.equal(office.known, false);
+  assert.equal(clockState([], office).status, 'out');
+});
+
+// ── names ────────────────────────────────────────────────────────────────────
+
+test('a clock-out goes on naming a refused clock-in, so the office sees what it was meant to end', () => {
+  const punches = [punch({ id: 'in', state: 'refused', problem: fail('invalid').problem }), punch({ id: 'out', action: 'out', reason: 'shift_end', inId: 'in' })];
+  assert.deepEqual(namedIn(punches[1], punches), { inId: 'in', skipped: false });
+});

@@ -1,5 +1,7 @@
 /** The rules of the clock, with no browser or network in them. */
+import type { ClockStatus } from '../api/contracts.ts';
 import type { OfficePunch } from '../api/errors.ts';
+import { routeIsShut } from './outbox.ts';
 import type { JobRef, Look, Place, Punch, PunchReason } from './types.ts';
 import { dayKey, dayStart, weekStart } from './worktime.ts';
 
@@ -15,6 +17,8 @@ export interface ClockState {
   check: boolean;
   /** The clock-in that is open, by the id it was sent with. Null when there is none, or it is another phone's. */
   inId: string | null;
+  /** The clock-in is not on this phone: the office has it, from another one. */
+  elsewhere?: boolean;
 }
 
 export class ClockRuleError extends Error {
@@ -47,7 +51,28 @@ function saidByOffice(punches: Punch[]): OfficePunch | null | undefined {
  * Whether the worker is on the clock. After a refusal that is what the office
  * says it has, until the worker punches again.
  */
-export function clockState(punches: Punch[]): ClockState {
+export function clockState(punches: Punch[], office?: ClockStatus | null): ClockState {
+  const here = stateHere(punches);
+  return (here.status === 'out' && saidByOffice(punches) === undefined && stateElsewhere(punches, office)) || here;
+}
+
+/**
+ * A clock-in the office has and this phone does not: the worker changed
+ * phones, or this one lost its records. Only a live answer newer than
+ * everything here counts, and never while something here is still to be sent.
+ */
+function stateElsewhere(punches: Punch[], office?: ClockStatus | null): ClockState | null {
+  if (!office?.known || office.status !== 'in' || !office.since) return null;
+  if (punches.some((punch) => punch.state === 'waiting' || punch.state === 'needs_place')) return null;
+  if (office.inId && punches.some((punch) => punch.id === office.inId)) return null;
+  const last = punches.at(-1);
+  if (last && Date.parse(last.at) >= Date.parse(office.since)) return null;
+  return {
+    status: 'in', job: office.job ? { id: office.job, title: '' } : null, since: office.since, check: false, inId: office.inId, elsewhere: true,
+  };
+}
+
+function stateHere(punches: Punch[]): ClockState {
   const shift = punches.slice(Math.max(0, lastIndex(punches, (punch) => punch.reason === 'shift_start')));
   const check = shift.some((punch) => punch.state === 'refused');
   const office = saidByOffice(punches);
@@ -69,25 +94,48 @@ export function breakNeedsAnswer(state: ClockState, now: Date): boolean {
 }
 
 /** A person has to look at this punch before anyone is paid from it. */
-export const needsLook = (punch: Punch): boolean => Boolean(punch.look) || punch.state === 'refused' || punch.officeLook === true;
+export const needsLook = (punch: Punch): boolean => (
+  Boolean(punch.look) || punch.state === 'refused' || punch.officeLook === true || punch.claim === 'not_mine'
+);
+
+/** A punch the office does not have and will not get soon: refused, or sent to a route it lacks. */
+const notTaken = (punch: Punch): boolean => punch.state === 'refused' || (punch.state === 'waiting' && routeIsShut(punch.problem));
 
 /**
- * Punches that wait because the office did not take one before them in the same
- * shift. Sent alone they could close or cut a shift the office has.
+ * The clock-in a clock-out or a switch ends, as the office knows it. A job
+ * switch the office did not take is passed over, so the shift it has can still
+ * be closed; `skipped` says a punch is missing in between.
  */
-export function heldPunches(punches: Punch[]): Set<string> {
-  const held = new Set<string>();
-  let blocked = false;
-  for (const punch of punches) {
-    if (startsClean(punch)) blocked = false;
-    if (punch.state === 'refused') blocked = true;
-    else if (blocked && (punch.state === 'waiting' || punch.state === 'needs_place')) held.add(punch.id);
+export function namedIn(punch: Punch, all: Punch[]): { inId?: string; skipped: boolean } {
+  let inId = punch.inId;
+  let skipped = false;
+  const seen = new Set<string>();
+  while (inId && !seen.has(inId)) {
+    const named = all.find((each) => each.id === inId);
+    if (!named || named.action !== 'switch' || !notTaken(named)) break;
+    seen.add(inId);
+    inId = named.inId;
+    skipped = true;
   }
-  return held;
+  return { ...(inId ? { inId } : {}), skipped };
 }
 
-/** What a punch says about its time, fixed at the first try. See `freeze` in outbox.ts. */
-export const freezeLook = (punch: Punch): Partial<Punch> => (punch.lookSent === undefined ? { lookSent: punch.look ?? null } : {});
+/** What a punch says that could still change, fixed at the first try. See `freeze` in outbox.ts. */
+export function freezePunch(punch: Punch, all: Punch[]): Partial<Punch> {
+  const frozen: Partial<Punch> = {};
+  let skipped = false;
+  if (punch.inIdSent === undefined && punch.action !== 'in') {
+    const named = namedIn(punch, all);
+    frozen.inIdSent = named.inId ?? null;
+    skipped = named.skipped;
+  }
+  if (punch.lookSent === undefined) frozen.lookSent = punch.look ?? (skipped ? 'missed' : null);
+  if (punch.unsigned && punch.claimSent === undefined) frozen.claimSent = punch.claim ?? 'not_asked';
+  return frozen;
+}
+
+/** Sets a refused punch free to be sent again as it stands then. */
+export const THAWED: Partial<Punch> = { lookSent: undefined, inIdSent: undefined, claimSent: undefined };
 
 const FORGOTTEN_AFTER_HOURS = 14;
 
@@ -104,6 +152,8 @@ export interface ActionInput {
   place?: Place | null;
   /** The phone's clock was changed since the last punch, or is wrong now. */
   clockMoved?: boolean;
+  /** The office's last answer about this worker's clock, for a phone that has no punches of its own. */
+  office?: ClockStatus | null;
   newId: () => string;
 }
 
@@ -116,9 +166,9 @@ const DOUBLE_TAP_MS = 3_000;
  */
 export function punchFor(
   punches: Punch[],
-  { action, now, job = null, place = null, clockMoved = false, newId }: ActionInput,
+  { action, now, job = null, place = null, clockMoved = false, office = null, newId }: ActionInput,
 ): Punch {
-  const state = clockState(punches);
+  const state = clockState(punches, office);
   const sinceLast = state.since === null ? Infinity : now.getTime() - new Date(state.since).getTime();
   if (sinceLast >= 0 && sinceLast < DOUBLE_TAP_MS) throw new ClockRuleError('too_soon');
 
@@ -126,7 +176,7 @@ export function punchFor(
   if (clockMoved || sinceLast < 0) look = 'clock';
   else if (looksForgotten(state, now)) look = 'missed';
 
-  const fromOffice = saidByOffice(punches) !== undefined;
+  const fromOffice = saidByOffice(punches) !== undefined || state.elsewhere === true;
   const make = (direction: Punch['action'], reason: PunchReason, onJob: JobRef | null): Punch => ({
     id: newId(),
     action: direction,

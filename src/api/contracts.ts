@@ -1,23 +1,36 @@
 /**
- * The request and answer shapes of the Phoenix gateway, as its routes define
- * them today (python-runtime: routes/v1_field.py, v3_chat.py, v1_files.py,
- * v1_sf.py). Everything the app sends goes through a builder in this file.
+ * The request and answer shapes of the Phoenix gateway's field routes
+ * (python-runtime: routes/v1_field.py, v3_chat.py, v1_files.py, v1_sf.py).
+ * Everything the app sends goes through a builder in this file.
+ *
+ * These shapes follow the gateway's field-records work, which is not merged.
+ * The gateway's main code answers clock punches and daily logs without storing
+ * them and has no route for a job switch, a log photo or reading punches back.
+ * docs/CONNECTED.md lists route by route what is and is not there. Whatever
+ * the gateway is, a record counts as stored only when its answer says so.
  */
 import type { LogRecord, Punch } from '../field/types.ts';
 
 export const MAX_CHAT_LENGTH = 4000;
 export const MAX_CHAT_MESSAGES = 200;
 
+/** Sent in place of `lat` and `lng` when the phone gave no location. The gateway does not take this yet. */
+export type NoLocation = 'denied' | 'unavailable';
+/** On a punch added without a sign-in: what the worker said about it after signing in. The gateway does not keep this yet. */
+export type WithoutSignIn = 'mine' | 'not_mine' | 'not_asked';
+
 export interface TimePunchBody {
   action: 'in' | 'out';
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
+  no_location?: NoLocation;
+  without_sign_in?: WithoutSignIn;
   accuracy_m?: number;
   job_id?: string;
   /** The same on every try, so the office keeps one. */
   client_id: string;
   punched_at: string;
-  located_at: string;
+  located_at?: string;
   /** On an "out": the `client_id` of the clock-in it ends, when this phone knows it. */
   in_client_id?: string;
   reason?: string;
@@ -30,17 +43,20 @@ export interface JobSwitchBody {
   /** Left out when only the office knows the open job. */
   from_job_id?: string;
   to_job_id: string;
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
+  no_location?: NoLocation;
+  without_sign_in?: WithoutSignIn;
   accuracy_m?: number;
-  located_at: string;
+  located_at?: string;
   in_client_id?: string;
   needs_look?: string;
 }
 
-function placeFields({ place }: Punch) {
+/** A punch without a location still goes, and says so. No made-up place is ever sent. */
+function placeFields({ place, noPlace }: Punch) {
   if (!place || !Number.isFinite(place.lat) || !Number.isFinite(place.lng)) {
-    throw new Error('A punch cannot be sent without a location');
+    return { no_location: noPlace ?? ('unavailable' as const) };
   }
   return {
     lat: place.lat,
@@ -50,8 +66,9 @@ function placeFields({ place }: Punch) {
   };
 }
 
-const inField = ({ inId }: Punch) => (inId ? { in_client_id: inId } : {});
+const inField = ({ inId, inIdSent = inId }: Punch) => (inIdSent ? { in_client_id: inIdSent } : {});
 const lookField = ({ look, lookSent = look }: Punch) => (lookSent ? { needs_look: lookSent } : {});
+const signInField = ({ unsigned, claim, claimSent = claim ?? 'not_asked' }: Punch) => (unsigned ? { without_sign_in: claimSent } : {});
 
 export function buildTimePunch(punch: Punch): TimePunchBody {
   if (punch.action === 'switch') throw new Error('A switch is sent as a switch');
@@ -65,6 +82,7 @@ export function buildTimePunch(punch: Punch): TimePunchBody {
     // Half of a switch from an older app. The office takes that reason only on a switch.
     ...(punch.reason === 'switch_out' || punch.reason === 'switch_in' ? {} : { reason: punch.reason }),
     ...lookField(punch),
+    ...signInField(punch),
   };
 }
 
@@ -79,6 +97,7 @@ export function buildJobSwitch(punch: Punch): JobSwitchBody {
     ...placeFields(punch),
     ...inField(punch),
     ...lookField(punch),
+    ...signInField(punch),
   };
 }
 
@@ -120,7 +139,10 @@ export function buildDailyLog(log: LogRecord): DailyLogBody {
     line('Needed next', form.needed),
     form.photos.length ? `Photos: ${form.photos.length}` : '',
     line('Signed by technician', form.techSigned ? form.techName : ''),
-    line('Signed by lead', form.leadSigned ? form.leadName : ''),
+    // Only a log from before the lead signed from their own phone carries a name here.
+    form.leadSigned && form.leadName ? line('Signed by lead', form.leadName) : 'Lead has not signed',
+    form.voice?.length ? `Voice notes: ${form.voice.length}` : '',
+    log.unsigned ? `Added without signing in: ${log.claim === 'mine' ? 'the worker says it is theirs' : log.claim === 'not_mine' ? 'the worker says it is NOT theirs' : 'the worker was not asked'}` : '',
   ].filter(Boolean).join('\n');
 
   return {
@@ -145,6 +167,37 @@ export interface WriteReceipt {
   receivedAt: string | null;
   /** Kept, and a person at the office still has to settle it. */
   officeLook: boolean;
+  /** The office's names for what it noted about the record. A mark the phone sent is kept only if it is named here. */
+  flags?: string[];
+}
+
+/** Whether the worker is clocked in, as the office has it. */
+export interface ClockStatus {
+  /** False unless the answer was live. */
+  known: boolean;
+  status: 'in' | 'out' | 'break';
+  since: string | null;
+  job: string;
+  inId: string | null;
+  todayHours: number | null;
+  weekHours: number | null;
+  onHold: number;
+}
+
+export function readClockStatus(payload: unknown): ClockStatus {
+  const body = (payload ?? {}) as Stamped;
+  const status = body.status === 'in' || body.status === 'break' ? body.status : 'out';
+  const hours = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+  return {
+    known: isLive(body) && typeof body.status === 'string',
+    status,
+    since: typeof body.since === 'string' && !Number.isNaN(Date.parse(body.since)) ? body.since : null,
+    job: typeof body.job_id === 'string' ? body.job_id : '',
+    inId: typeof body.in_client_id === 'string' ? body.in_client_id : null,
+    todayHours: hours(body.today_hours),
+    weekHours: hours(body.week_hours),
+    onHold: typeof body.on_hold === 'number' ? body.on_hold : 0,
+  };
 }
 
 interface Stamped {
@@ -161,6 +214,7 @@ function isLive(body: Stamped): boolean {
 const arrival = (body: Stamped) => ({
   receivedAt: typeof body.received_at === 'string' && body.repeat !== true ? body.received_at : null,
   officeLook: body.on_hold === true,
+  flags: Array.isArray(body.flags) ? body.flags.filter((flag): flag is string => typeof flag === 'string') : [],
 });
 
 export function readPunchReceipt(payload: unknown): WriteReceipt {

@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Camera, Plus, Send, X } from 'lucide-react';
 import JobPicker from '../components/JobPicker';
 import VoiceDictationButton from '../components/VoiceDictationButton';
+import VoiceNotes from '../components/VoiceNotes';
 import { Button, Card, Choice, CopyButton, Field, HandIn, Message, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob } from '../field/job.ts';
 import { emptyLog, isStarted, stillNeeded } from '../field/log.ts';
 import type { LogNeed } from '../field/log.ts';
 import { keepPhoto, readPhoto } from '../field/photos.ts';
+import { fileCount } from '../field/attachments.ts';
 import { photoCount } from '../field/photosending.ts';
 import { hoursBetween, stretches } from '../field/timeclock.ts';
 import type { JobRef, LogForm, LogRecord, PhotoRef, WorkItem } from '../field/types.ts';
@@ -48,6 +50,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
   const [kept, setKept] = useState(false);
   const [photoFailed, setPhotoFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
 
   const set = <K extends keyof LogForm>(key: K, value: LogForm[K]) => onForm((current) => ({ ...current, [key]: value }));
   const setItem = (index: number, change: Partial<WorkItem>) => onForm((current) => ({
@@ -81,7 +84,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
     const missing = stillNeeded(ready);
     setNeeds(missing);
     setKept(false);
-    if (missing.length || dictationBlocksSubmit(speaking) || busy) return;
+    if (missing.length || dictationBlocksSubmit(speaking) || recording || busy) return;
     setBusy(true);
     try {
       if (await field.addLog(ready)) {
@@ -215,6 +218,17 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
         </Card>
 
         <div>
+          <Card title={t('note.title')}>
+            <p className="help">{t('note.logHelp')}</p>
+            <VoiceNotes
+              person={person.id}
+              notes={form.voice ?? []}
+              onAdd={(note) => onForm((current) => ({ ...current, voice: [...(current.voice ?? []), note] }))}
+              onRemove={(id) => onForm((current) => ({ ...current, voice: (current.voice ?? []).filter((note) => note.id !== id) }))}
+              onBusy={setRecording}
+            />
+          </Card>
+
           <Card title={t('log.photos')}>
             <p className="help">{t('log.photosHelp')}</p>
             {form.photos.length > 0 && (
@@ -255,20 +269,15 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
               <input type="checkbox" checked={form.techSigned} onChange={(event) => set('techSigned', event.target.checked)} />
               <span>{t('log.techSign')}</span>
             </label>
-            <Field label={t('log.leadName')}>
-              {(ids) => <input {...ids} type="text" autoCapitalize="words" value={form.leadName} onChange={(event) => set('leadName', event.target.value)} />}
-            </Field>
-            <label className="check">
-              <input type="checkbox" checked={form.leadSigned} onChange={(event) => set('leadSigned', event.target.checked)} />
-              <span>{t('log.leadSign')}</span>
-            </label>
+            <p className="help">{t('log.leadSignsLater')}</p>
           </Card>
 
           {needs.length > 0 && (
             <Message tone="warn">{t('log.missing', { list: needs.map((need) => t(NEED_TEXT[need])).join(', ') })}</Message>
           )}
           {dictationBlocksSubmit(speaking) && <Message tone="info">{t('voice.finishFirst')}</Message>}
-          <Button look="primary" big disabled={busy || dictationBlocksSubmit(speaking)} onClick={() => void send()}>
+          {recording && <Message tone="info">{t('note.finishFirst')}</Message>}
+          <Button look="primary" big disabled={busy || recording || dictationBlocksSubmit(speaking)} onClick={() => void send()}>
             <Send size={22} aria-hidden="true" /> {t('log.send')}
           </Button>
         </div>
@@ -340,6 +349,7 @@ const Photo: React.FC<{ id: string; number: number }> = ({ id, number }) => {
 const PastLog: React.FC<{ log: LogRecord; signedIn: boolean; onSendAgain: () => void }> = ({ log, signedIn, onSendAgain }) => {
   const { t, format } = useLanguage();
   const photos = photoCount(log);
+  const voice = fileCount(log.form.voice ?? [], log.voiceSends);
   const problem = Object.values(log.photoSends ?? {}).find((sent) => sent.problem)?.problem;
   return (
     <details className="past">
@@ -349,6 +359,10 @@ const PastLog: React.FC<{ log: LogRecord; signedIn: boolean; onSendAgain: () => 
         {photos.total > 0 && <span className="photo-count">{t('log.photosAtOffice', { count: photos.atOffice, total: photos.total })}</span>}
       </summary>
       {signedIn && log.unsigned && <p className="help">{t('unsigned.added')}</p>}
+      {!log.form.leadSigned && <p className="help">{t('log.leadNotSigned')}</p>}
+      {voice.total > 0 && (
+        <p className="help">{t('ask.voiceAtOffice', { count: voice.atOffice, total: voice.total })}{voice.noRoute > 0 && ` ${t('ask.filesNoRoute')}`}</p>
+      )}
       {log.officeLook && <p className="look-line">{t('look.office')}</p>}
       {log.state === 'refused' && log.problem && (
         <div className="refused">

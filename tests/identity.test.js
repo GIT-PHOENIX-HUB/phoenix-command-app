@@ -99,7 +99,7 @@ test('a parked log never takes the place of the one being written', () => {
   assert.equal(openParked(storage, 'me', 'visit-1'), null);
   assert.equal(readDraft(storage, 'me', empty).form.work, 'mine');
 
-  saveDraft(storage, 'me', { ...empty, hours: '', items: [], unfinished: '', materials: '', needed: '', photos: [], leadName: '', techSigned: false, leadSigned: false }, 1);
+  saveDraft(storage, 'me', { ...empty, hours: '', items: [], unfinished: '', materials: '', needed: '', photos: [], techSigned: false }, 1);
   assert.equal(openParked(storage, 'me', 'visit-1').kept, true);
   assert.equal(readDraft(storage, 'me', empty).form.work, 'parked');
   assert.deepEqual(parkedLogs(storage, 'me'), []);

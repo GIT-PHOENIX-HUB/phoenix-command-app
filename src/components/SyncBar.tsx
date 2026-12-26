@@ -1,5 +1,5 @@
 import React from 'react';
-import { CloudOff, MapPin, Send } from 'lucide-react';
+import { CloudOff, Send } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
 import { punchText } from '../i18n/record.ts';
@@ -24,7 +24,7 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
   field, draft, online, onSignIn,
 }) => {
   const { t, format } = useLanguage();
-  const { waiting, needsPlace, sending, locating, stoppedBy, notice, unkept } = field;
+  const { waiting, sending, locating, stoppedBy, notice, unkept } = field;
   const lost = unkept.map((punch) => punchText(punch, t, format)).join('\n');
   const signedIn = field.visit === null;
   const mustSignIn = signedIn && online && waiting > 0 && stoppedBy?.kind === 'signin';
@@ -33,15 +33,6 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
   let body: React.ReactNode = null;
   if (locating) {
     body = <p>{t('sync.locating')}</p>;
-  } else if (needsPlace) {
-    body = (
-      <>
-        <p>{t('sync.needsPlace')}</p>
-        <Button look="dark" onClick={() => void field.addPlace()}>
-          <MapPin size={18} aria-hidden="true" /> {t('sync.addPlace')}
-        </Button>
-      </>
-    );
   } else if (!online) {
     body = (
       <p>
@@ -84,7 +75,12 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
           <Button look="dark" onClick={() => void field.keepAgain()}>{t('sync.keepAgain')}</Button>
         </div>
       )}
-      {notice && <div className="sync-row sync-alert"><p>{t(NOTICE_TEXT[notice])}</p></div>}
+      {notice && (
+        <div className={`sync-row ${notice === 'place_denied' || notice === 'place_failed' ? 'sync-note' : 'sync-alert'}`}>
+          <p>{t(NOTICE_TEXT[notice])}</p>
+          <Button look="quiet" onClick={field.clearNotice}>{t('sync.ok')}</Button>
+        </div>
+      )}
       {body && <div className="sync-row">{body}</div>}
       {here > 0 && (
         <div className="sync-row sync-here">

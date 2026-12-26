@@ -1,8 +1,11 @@
-export type Screen = 'home' | 'clock' | 'log' | 'files' | 'team' | 'chat' | 'learn' | 'me' | 'notes' | 'private' | 'office';
+export type Screen =
+  | 'home' | 'clock' | 'log' | 'ask' | 'more'
+  | 'files' | 'team' | 'chat' | 'learn' | 'me' | 'notes' | 'private'
+  | 'office' | 'inbox' | 'sign' | 'brief' | 'connected';
 
-/** The screens with a tab of their own. The others are opened from Home. */
-export const TAB_SCREENS: readonly Screen[] = ['home', 'clock', 'log', 'files', 'team', 'chat'];
-export const tabOf = (screen: Screen): Screen => (TAB_SCREENS.includes(screen) ? screen : 'home');
+/** The screens with a tab of their own. The others are opened from More. */
+export const TAB_SCREENS: readonly Screen[] = ['home', 'clock', 'log', 'ask', 'more'];
+export const tabOf = (screen: Screen): Screen => (TAB_SCREENS.includes(screen) ? screen : 'more');
 
 /** Names used in addresses, including the ones older home-screen shortcuts open. */
 const BY_NAME: Record<string, Screen> = {
@@ -12,6 +15,8 @@ const BY_NAME: Record<string, Screen> = {
   timeclock: 'clock',
   log: 'log',
   dailylog: 'log',
+  ask: 'ask',
+  more: 'more',
   files: 'files',
   team: 'team',
   teams: 'team',
@@ -22,6 +27,10 @@ const BY_NAME: Record<string, Screen> = {
   notes: 'notes',
   private: 'private',
   office: 'office',
+  inbox: 'inbox',
+  sign: 'sign',
+  brief: 'brief',
+  connected: 'connected',
 };
 
 export function screenFrom(search: string): Screen {

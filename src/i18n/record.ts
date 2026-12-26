@@ -1,6 +1,7 @@
 /** Records as plain text, for handing in the usual way. */
 import type { LogForm, Punch, PunchReason } from '../field/types.ts';
 import type { Older } from '../field/older.ts';
+import type { RequestKind } from '../field/requests.ts';
 import { needsLook } from '../field/timeclock.ts';
 import { dayFromKey } from '../field/worktime.ts';
 import { jobName } from '../field/job.ts';
@@ -18,6 +19,26 @@ export const REASON_TEXT: Record<PunchReason, TextKey> = {
   switch_out: 'reason.switch_out',
   switch_in: 'reason.switch_in',
 };
+
+/** The name of what a request is about. An unknown code reads as "something else". */
+const CATEGORY_TEXT: Record<RequestKind, Record<string, TextKey>> = {
+  material: {
+    wire: 'cat.material.wire', boxes: 'cat.material.boxes', breakers: 'cat.material.breakers', conduit: 'cat.material.conduit',
+    devices: 'cat.material.devices', fixtures: 'cat.material.fixtures', other: 'cat.material.other',
+  },
+  help: {
+    hands: 'cat.help.hands', plans: 'cat.help.plans', safety: 'cat.help.safety', access: 'cat.help.access',
+    tool: 'cat.help.tool', other: 'cat.help.other',
+  },
+  office: {
+    extra: 'cat.office.extra', change: 'cat.office.change', schedule: 'cat.office.schedule', damage: 'cat.office.damage',
+    time: 'cat.office.time', other: 'cat.office.other',
+  },
+};
+
+export const categoryKey = ({ kind, category }: { kind: RequestKind; category: string }): TextKey => (
+  CATEGORY_TEXT[kind][category] ?? CATEGORY_TEXT[kind].other
+);
 
 export const PHASE_TEXT: Record<LogForm['phase'], TextKey> = { rough: 'log.rough', trim: 'log.trim', service: 'log.service' };
 

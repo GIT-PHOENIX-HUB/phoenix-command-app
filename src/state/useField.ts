@@ -2,25 +2,31 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { gateway } from '../api/gateway.ts';
 import type { Problem } from '../api/errors.ts';
 import { clockWatch } from '../field/clockwatch.ts';
+import { sendAttachments } from '../field/attachments.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
 import { logRecordFrom } from '../field/log.ts';
-import { sendWaiting } from '../field/outbox.ts';
+import { nothingGoes, sendWaiting } from '../field/outbox.ts';
+import type { OutboxResult } from '../field/outbox.ts';
 import { olderCount, olderRecords } from '../field/older.ts';
 import type { Older } from '../field/older.ts';
-import { photosToSend, sendPhotos } from '../field/photosending.ts';
-import { photoForOffice } from '../field/photos.ts';
-import { findPlace } from '../field/place.ts';
+import { sendPhotos } from '../field/photosending.ts';
+import { photoForOffice, readPhoto } from '../field/photos.ts';
+import { findPlace, givenUpOnPlace } from '../field/place.ts';
+import { requestFrom, withAnswers } from '../field/requests.ts';
+import type { RequestForm, RequestRecord } from '../field/requests.ts';
+import { sendEverything } from '../field/sending.ts';
 import { DeviceFullError, deviceLock, recordList } from '../field/store.ts';
-import { ClockRuleError, freezeLook, heldPunches, markAhead, punchFor } from '../field/timeclock.ts';
+import { ClockRuleError, THAWED, freezePunch, markAhead, punchFor } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
-import type { JobRef, LogForm, LogRecord, Punch, Sendable } from '../field/types.ts';
-import { shownLogs, shownPunches, shownState } from '../field/unsigned.ts';
-import type { WriteReceipt } from '../api/contracts.ts';
+import type { Claim, JobRef, LogForm, LogRecord, Punch, Sendable } from '../field/types.ts';
+import { CLAIM_WAIT_MS, answerClaim, shownLogs, shownPunches, shownState, toConfirm } from '../field/unsigned.ts';
+import type { ClockStatus, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
 
 const RETRY_MS = 60_000;
 const CLOCK_CHECK_MS = 15_000;
 
+/** `place_denied` and `place_failed` only tell the worker how the punch went. They stop nothing. */
 export type Notice = ClockRuleError['code'] | 'device_full' | 'place_denied' | 'place_failed';
 
 export interface Field {
@@ -33,14 +39,18 @@ export interface Field {
   unkept: Punch[];
   keepAgain: () => Promise<void>;
   logs: LogRecord[];
+  requests: RequestRecord[];
   waiting: number;
-  /** Punches that wait for one before them that the office did not take. */
-  held: Set<string>;
+  /** Punches somebody added without signing in, which the worker has not answered for yet. Empty without a sign-in. */
+  toConfirm: Punch[];
+  /** The worker's answer about those punches. It goes to the office with them. */
+  claim: (answer: Claim) => Promise<void>;
+  /** The office's last answer about this worker's clock. Null until it gives one. */
+  office: ClockStatus | null;
   /** Logs and photos that are only on this device, and punches, but not the log being written. */
   onlyHere: number;
   /** Whether the browser agreed never to clear this device's records by itself. Null until it answers. */
   lasting: boolean | null;
-  needsPlace: boolean;
   sending: boolean;
   locating: boolean;
   /** Why the last sending run stopped. */
@@ -48,8 +58,8 @@ export interface Field {
   notice: Notice | null;
   clearNotice: () => void;
   press: (action: ClockAction, job?: JobRef | null) => Promise<boolean>;
-  addPlace: () => Promise<void>;
   addLog: (form: LogForm) => Promise<boolean>;
+  addRequest: (form: RequestForm, lang: string) => Promise<boolean>;
   /** Sends one record the office did not take, or the stuck photos of one log. */
   sendAgain: (id: string) => Promise<void>;
   /** Sends every punch, or every log, that the office answered without storing. */
@@ -66,6 +76,15 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const signedIn = visit === null;
   const punchList = useMemo(() => recordList<Punch>(localStorage, `phoenix-punches:${person.id}`), [person.id]);
   const logList = useMemo(() => recordList<LogRecord>(localStorage, `phoenix-logs:${person.id}`), [person.id]);
+  const requestList = useMemo(() => recordList<RequestRecord>(localStorage, `phoenix-requests:${person.id}`), [person.id]);
+  const [requests, setRequests] = useState<RequestRecord[]>(() => requestList.read());
+  const [office, setOffice] = useState<ClockStatus | null>(null);
+  const officeNow = useRef(office);
+  officeNow.current = office;
+  /** When this window first saw the worker signed in. Punches added without a sign-in wait this long for an answer. */
+  const signedInAt = useRef(0);
+  if (signedIn && signedInAt.current === 0) signedInAt.current = Date.now();
+  if (!signedIn) signedInAt.current = 0;
 
   const [keptPunches, setPunches] = useState<Punch[]>(() => punchList.read());
   const [unkept, setUnkept] = useState<Punch[]>([]);
@@ -89,60 +108,127 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const reload = useCallback(() => {
     setPunches(punchList.read());
     setLogs(logList.read());
+    setRequests(requestList.read());
     setOlder(signedIn ? olderRecords(localStorage) : []);
-  }, [punchList, logList, signedIn]);
+  }, [punchList, logList, requestList, signedIn]);
 
   const tokenRef = useRef(getToken);
   tokenRef.current = getToken;
 
-  const send = useCallback(async ({ ask = false }: { ask?: boolean } = {}) => {
-    const kept = punchList.read();
-    const held = heldPunches(kept);
-    if (!kept.some((punch) => punch.state === 'waiting' && !held.has(punch.id))
-      && !logList.read().some((log) => log.state === 'waiting' || photosToSend(log).length > 0)) return;
-    setSending(true);
+  const asking = useRef(false);
+  const sender = useMemo(() => {
+    const getToken = () => tokenRef.current({ ask: asking.current, owner: id });
+    const common = { lock: deviceLock, getToken };
+    const onAnswer = async (record: Sendable, { receivedAt }: WriteReceipt, asked: number, answered: number) => {
+      if (!receivedAt || !watch.office(receivedAt, asked, answered)) return;
+      await punchList.update((all) => all.map((punch) => (
+        !punch.look && (punch.id === record.id || isWaiting(punch)) ? { ...punch, look: 'clock' } : punch
+      )));
+    };
+    const media = async (): Promise<OutboxResult> => {
+      const quiet = { lock: deviceLock, getToken: () => tokenRef.current({ ask: false, owner: id }) };
+      const steps = [
+        () => sendPhotos({ ...quiet, list: logList, read: photoForOffice, send: gateway.sendPhoto }),
+        () => sendAttachments({
+          ...quiet, list: logList, kind: 'voice', files: (log) => log.form.voice ?? [], sends: (log) => log.voiceSends,
+          withSends: (log, voiceSends) => ({ ...log, voiceSends }), read: readPhoto, send: (logId, note, token) => gateway.sendVoice('log', logId, note, token),
+        }),
+        () => sendAttachments({
+          ...quiet, list: requestList, kind: 'photos', files: (request) => request.form.photos, sends: (request) => request.photoSends,
+          withSends: (request, photoSends) => ({ ...request, photoSends }), read: photoForOffice, send: gateway.sendRequestPhoto,
+        }),
+        () => sendAttachments({
+          ...quiet, list: requestList, kind: 'voice', files: (request) => request.form.voice, sends: (request) => request.voiceSends,
+          withSends: (request, voiceSends) => ({ ...request, voiceSends }), read: readPhoto, send: (requestId, note, token) => gateway.sendVoice('request', requestId, note, token),
+        }),
+      ];
+      let sent = 0;
+      let stoppedBy: OutboxResult['stoppedBy'] = null;
+      for (const step of steps) {
+        const result = await step();
+        sent += result.sent;
+        stoppedBy ??= result.stoppedBy;
+        if (nothingGoes(result.stoppedBy)) break;
+      }
+      return { sent, stoppedBy };
+    };
+    return sendEverything({
+      punches: () => sendWaiting({
+        ...common, onAnswer, list: punchList, send: gateway.sendPunch, momentOf: (punch) => punch.at, freeze: freezePunch, thaw: THAWED,
+        routeOf: (punch) => (punch.action === 'switch' ? 'switch' : 'punch'),
+        stopAt: (punch) => Boolean(punch.unsigned && !punch.claim) && Date.now() - signedInAt.current < CLAIM_WAIT_MS,
+      }),
+      logs: () => sendWaiting({ ...common, onAnswer, list: logList, send: gateway.sendLog }),
+      requests: () => sendWaiting({ ...common, list: requestList, send: gateway.sendRequest }),
+      media,
+    });
+  }, [punchList, logList, requestList, id, watch]);
+
+  /** What the office says about this worker: the clock, and its answers to requests. Each is kept only from a live answer. */
+  const readOffice = useCallback(async () => {
+    if (!signedIn) return;
+    const getToken = () => tokenRef.current({ ask: false, owner: id });
     try {
-      const common = { lock: deviceLock, getToken: () => tokenRef.current({ ask, owner: id }) };
-      const onAnswer = async (record: Sendable, { receivedAt }: WriteReceipt, asked: number, answered: number) => {
-        if (!receivedAt || !watch.office(receivedAt, asked, answered)) return;
-        await punchList.update((all) => all.map((punch) => (
-          !punch.look && (punch.id === record.id || isWaiting(punch)) ? { ...punch, look: 'clock' } : punch
-        )));
-      };
-      const clock = await sendWaiting({
-        ...common, onAnswer, list: punchList, send: gateway.sendPunch, momentOf: (punch) => punch.at, holds: heldPunches, freeze: freezeLook, thaw: { lookSent: undefined },
-      });
-      setPunches(punchList.read());
-      const daily = clock.stoppedBy
-        ? clock
-        : await sendWaiting({ ...common, onAnswer, list: logList, send: gateway.sendLog });
-      setLogs(logList.read());
-      const photos = daily.stoppedBy
-        ? daily
-        : await sendPhotos({ ...common, list: logList, read: photoForOffice, send: gateway.sendPhoto });
-      setStoppedBy(photos.stoppedBy);
+      const status = await gateway.clockStatus(await getToken());
+      if (status.known) setOffice(status);
+    } catch {
+      // No such route yet, or no signal: the phone goes by its own punches, as the screen says.
+    }
+    if (!requestList.read().some((request) => request.state === 'stored' && request.answer?.progress !== 'done')) return;
+    try {
+      const { known, answers } = await gateway.myAnswers(await getToken());
+      if (!known) return;
+      await requestList.update((all) => withAnswers(all, answers));
+      setRequests(requestList.read());
+    } catch {
+      // The same.
+    }
+  }, [signedIn, id, requestList]);
+
+  const send = useCallback(async ({ ask = false }: { ask?: boolean } = {}) => {
+    try {
+      // A punch never waits for a location longer than place.ts allows.
+      if (punchList.read().some((punch) => punch.state === 'needs_place')) {
+        await punchList.update((all) => givenUpOnPlace(all, new Date()));
+      }
+      const waits = punchList.read().some((punch) => punch.state === 'waiting')
+        || [...logList.read(), ...requestList.read()].some((record) => record.state === 'waiting');
+      asking.current = ask;
+      if (waits) {
+        setSending(true);
+        const result = await sender.hours();
+        setStoppedBy(result.stoppedBy);
+      }
+      void sender.media().then(reload, () => undefined);
+      void readOffice();
     } catch (error) {
       if (!(error instanceof DeviceFullError)) throw error;
       setNotice('device_full');
     } finally {
+      asking.current = false;
       reload();
       setSending(false);
     }
-  }, [punchList, logList, reload, id, watch]);
+  }, [punchList, logList, requestList, reload, sender, readOffice]);
 
   const locate = useCallback(async () => {
     setLocating(true);
     try {
       const result = await findPlace(navigator.geolocation);
       if ('failed' in result) {
+        // The punch goes anyway, marked "no location". The notice only says so.
         setNotice(result.failed === 'denied' ? 'place_denied' : 'place_failed');
-        return;
+        await punchList.update((all) => givenUpOnPlace(all, new Date(), result.failed === 'denied' ? 'denied' : 'unavailable'));
+      } else {
+        await punchList.update((all) => all.map((punch) => (
+          punch.state === 'needs_place' ? { ...punch, place: result.place, state: 'waiting' } : punch
+        )));
+        setNotice((current) => (current === 'place_denied' || current === 'place_failed' ? null : current));
       }
-      await punchList.update((all) => all.map((punch) => (
-        punch.state === 'needs_place' ? { ...punch, place: result.place, state: 'waiting' } : punch
-      )));
-      setNotice((current) => (current === 'place_denied' || current === 'place_failed' ? null : current));
       reload();
+    } catch (error) {
+      if (!(error instanceof DeviceFullError)) throw error;
+      setNotice('device_full');
     } finally {
       setLocating(false);
     }
@@ -158,7 +244,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     try {
       await punchList.update((all) => {
         const before = [...all, ...unkeptNow.current];
-        made = punchFor(before, { action, now, job, clockMoved, newId: () => crypto.randomUUID() });
+        made = punchFor(before, { action, now, job, clockMoved, office: visit === null ? officeNow.current : null, newId: () => crypto.randomUUID() });
         if (visit !== null) made.unsigned = visit;
         return [...before, made];
       });
@@ -207,11 +293,39 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     return true;
   }, [logList, reload, send, visit]);
 
+  const addRequest = useCallback(async (form: RequestForm, lang: string) => {
+    try {
+      const record = requestFrom(form, crypto.randomUUID(), new Date(), lang);
+      await requestList.update((all) => [...all, record]);
+    } catch (error) {
+      if (!(error instanceof DeviceFullError)) throw error;
+      setNotice('device_full');
+      return false;
+    }
+    reload();
+    void send();
+    return true;
+  }, [requestList, reload, send]);
+
+  const claim = useCallback(async (answer: Claim) => {
+    try {
+      await punchList.update((all) => answerClaim(all, answer));
+      await logList.update((all) => answerClaim(all, answer));
+    } catch (error) {
+      if (!(error instanceof DeviceFullError)) throw error;
+      setNotice('device_full');
+      return;
+    }
+    reload();
+    await send();
+  }, [punchList, logList, reload, send]);
+
   const sendAgain = useCallback(async (id: string) => {
     const reset = <T extends Sendable>(all: T[]) => all.map((record) => (
       record.id === id && record.state === 'refused' ? { ...record, state: 'waiting' as const, problem: null } : record
     ));
     await punchList.update(reset);
+    await requestList.update(reset);
     await logList.update((all) => reset(all).map((log) => (log.id === id && log.photoSends ? {
       ...log,
       photoSends: Object.fromEntries(Object.entries(log.photoSends).map(([photo, sent]) => (
@@ -220,7 +334,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     } : log)));
     reload();
     await send({ ask: true });
-  }, [punchList, logList, reload, send]);
+  }, [punchList, logList, requestList, reload, send]);
 
   const sendUnstored = useCallback(async (kind: 'punches' | 'logs') => {
     const again = <T extends Sendable>(all: T[]) => all.map((record) => (
@@ -249,11 +363,11 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   // Another open tab changed a list.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === punchList.key || event.key === logList.key) reload();
+      if (event.key === punchList.key || event.key === logList.key || event.key === requestList.key) reload();
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [punchList, logList, reload]);
+  }, [punchList, logList, requestList, reload]);
 
   useEffect(() => {
     const look = async () => {
@@ -288,28 +402,30 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const all = useMemo(() => [...keptPunches, ...unkept], [keptPunches, unkept]);
   const punches = useMemo(() => shownPunches(all, visit), [all, visit]);
   const shown = useMemo(() => shownLogs(logs, visit), [logs, visit]);
-  const held = useMemo(() => heldPunches(all), [all]);
+  const mine = useMemo(() => (visit === null ? requests : []), [requests, visit]);
 
   return {
     visit,
-    state: shownState(all, visit),
+    state: shownState(all, visit, office),
     punches,
     unkept,
     keepAgain,
     logs: shown,
-    waiting: [...punches, ...shown].filter((record) => isWaiting(record) && !held.has(record.id)).length,
-    held,
-    onlyHere: onlyHere(leaving(punches, shown, null)) + olderCount(older),
+    requests: mine,
+    waiting: [...punches, ...shown, ...mine].filter(isWaiting).length,
+    toConfirm: visit === null ? toConfirm(keptPunches) : [],
+    claim,
+    office: visit === null ? office : null,
+    onlyHere: onlyHere(leaving(punches, shown, null)) + olderCount(older) + mine.filter((request) => request.state !== 'stored').length,
     lasting,
-    needsPlace: keptPunches.some((punch) => punch.state === 'needs_place'),
     sending,
     locating,
     stoppedBy,
     notice,
     clearNotice: () => setNotice(null),
     press,
-    addPlace: locate,
     addLog,
+    addRequest,
     sendAgain,
     sendUnstored,
     send,

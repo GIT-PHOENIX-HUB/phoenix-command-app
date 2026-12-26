@@ -7,10 +7,28 @@ import {
   readJobs,
   readLogReceipt,
   readPhotoReceipt,
+  readClockStatus,
   readPunchReceipt,
   readTree,
 } from './contracts.ts';
-import type { ChatTurn, CrewMember, FileEntry, FileRoot, Job, ReadResult, WriteReceipt } from './contracts.ts';
+import type { ChatTurn, ClockStatus, CrewMember, FileEntry, FileRoot, Job, ReadResult, WriteReceipt } from './contracts.ts';
+import {
+  REQUEST_ROUTES,
+  buildAnswer,
+  buildRequest,
+  readAnswerReceipt,
+  readBrief,
+  readFileReceipt,
+  readInbox,
+  readLogsToSign,
+  readMe,
+  readMyAnswers,
+  readRequestReceipt,
+  readSignReceipt,
+  readVoiceReceipt,
+} from './proposed-requests.ts';
+import type { BriefFacts, InboxItem, LogToSign, Role } from './proposed-requests.ts';
+import type { Answer, Decision, Progress, RequestRecord } from '../field/requests.ts';
 import { GatewayProblem, problemFromResponse } from './errors.ts';
 import {
   PROPOSED_ROUTES,
@@ -27,7 +45,7 @@ import type { BillingJob, CrewCount, Review, Weather } from './proposed.ts';
 import type { Lesson } from '../learn/types.ts';
 import type { Idea } from '../me/ideas.ts';
 import { photoType } from '../field/photosending.ts';
-import type { LogRecord, Punch } from '../field/types.ts';
+import type { LogRecord, Punch, VoiceRef } from '../field/types.ts';
 
 const REQUEST_TIMEOUT_MS = 20_000;
 /** The gateway gives the model 60 seconds before it answers with an error itself. */
@@ -54,7 +72,22 @@ export interface GatewayClient {
   files(root: FileRoot, path: string, token: string): Promise<FileEntry[]>;
   file(root: FileRoot, path: string, token: string): Promise<{ content: string | null; size: number | null }>;
 
-  // The rest ask for routes the gateway does not have yet. See proposed.ts.
+  /** Whether the office has this worker clocked in. Only the gateway's field-records work answers it. */
+  clockStatus(token: string): Promise<ClockStatus>;
+
+  // The rest ask for routes the gateway does not have yet. See proposed.ts and proposed-requests.ts.
+  me(token: string): Promise<ReadResult<{ name: string; role: Role }>>;
+  sendRequest(request: RequestRecord, token: string): Promise<WriteReceipt>;
+  myAnswers(token: string): Promise<{ known: boolean; answers: Map<string, Answer> }>;
+  sendRequestPhoto(requestId: string, photo: { id: string; name: string; blob: Blob }, token: string): Promise<WriteReceipt>;
+  sendVoice(to: 'log' | 'request', officeId: string, note: VoiceRef & { blob: Blob }, token: string): Promise<WriteReceipt>;
+  inbox(token: string): Promise<ReadResult<InboxItem>>;
+  /** True only when the office says it stored the answer. */
+  answer(requestId: string, answer: { id: string; progress?: Progress; reply?: string; decision?: Decision }, token: string): Promise<boolean>;
+  logsToSign(day: string, token: string): Promise<ReadResult<LogToSign>>;
+  /** True only when the office says the log is approved. */
+  signLog(logId: string, token: string): Promise<boolean>;
+  brief(day: string, token: string): Promise<ReadResult<BriefFacts>>;
   lesson(day: string, token: string): Promise<ReadResult<Lesson>>;
   lessons(token: string): Promise<ReadResult<Lesson>>;
   weather(day: string, token: string): Promise<ReadResult<Weather>>;
@@ -160,6 +193,44 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
         content: typeof answer?.content === 'string' ? answer.content : null,
         size: typeof answer?.size === 'number' ? answer.size : null,
       };
+    },
+    async clockStatus(token) {
+      return readClockStatus(await request('/v1/timeclock/status', { token }));
+    },
+    async me(token) {
+      return readMe(await request(REQUEST_ROUTES.me, { token }));
+    },
+    async sendRequest(record, token) {
+      return readRequestReceipt(await request(REQUEST_ROUTES.requests, { method: 'POST', body: buildRequest(record), token }));
+    },
+    async myAnswers(token) {
+      return readMyAnswers(await request(REQUEST_ROUTES.myRequests, { token }));
+    },
+    async sendRequestPhoto(requestId, { id, name, blob }, token) {
+      return readFileReceipt(await request(`${REQUEST_ROUTES.requestPhotos(requestId)}${query({ client_id: id })}`, {
+        method: 'POST', picture: { blob, type: photoType(name, blob.type) }, token, timeoutMs: PHOTO_TIMEOUT_MS,
+      }));
+    },
+    async sendVoice(to, officeId, { id, seconds, lang, blob }, token) {
+      const route = to === 'log' ? REQUEST_ROUTES.logVoice(officeId) : REQUEST_ROUTES.requestVoice(officeId);
+      return readVoiceReceipt(await request(`${route}${query({ client_id: id, seconds: String(seconds), lang })}`, {
+        method: 'POST', picture: { blob, type: blob.type || 'audio/webm' }, token, timeoutMs: PHOTO_TIMEOUT_MS,
+      }));
+    },
+    async inbox(token) {
+      return readInbox(await request(REQUEST_ROUTES.inbox, { token }));
+    },
+    async answer(requestId, { id, ...said }, token) {
+      return readAnswerReceipt(await request(REQUEST_ROUTES.requestAnswer(requestId), { method: 'POST', body: buildAnswer(id, said), token }));
+    },
+    async logsToSign(day, token) {
+      return readLogsToSign(await request(`${REQUEST_ROUTES.logsToSign}${query({ day })}`, { token }));
+    },
+    async signLog(logId, token) {
+      return readSignReceipt(await request(REQUEST_ROUTES.logSign(logId), { method: 'POST', body: {}, token }));
+    },
+    async brief(day, token) {
+      return readBrief(await request(`${REQUEST_ROUTES.brief}${query({ day })}`, { token }));
     },
     async lesson(day, token) {
       return readLesson(await request(`${PROPOSED_ROUTES.lessonToday}${query({ day })}`, { token, timeoutMs: LESSON_TIMEOUT_MS }));

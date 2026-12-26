@@ -4,8 +4,9 @@
  * visit is one press of "Keep working as", and it ends when the app is closed.
  */
 import { clockState } from './timeclock.ts';
+import type { ClockStatus } from '../api/contracts.ts';
 import type { ClockState } from './timeclock.ts';
-import type { LogRecord, Punch } from './types.ts';
+import type { Claim, LogRecord, Punch } from './types.ts';
 
 /** `visit` is null for a signed-in worker. */
 export function shownPunches(punches: Punch[], visit: string | null): Punch[] {
@@ -21,10 +22,28 @@ export const shownLogs = (logs: LogRecord[], visit: string | null): LogRecord[] 
 );
 
 /** Whether the worker is clocked in is always shown: without it the next punch would be a guess. */
-export function shownState(punches: Punch[], visit: string | null): ClockState {
+export function shownState(punches: Punch[], visit: string | null, office: ClockStatus | null = null): ClockState {
+  if (visit === null) return clockState(punches, office);
   const state = clockState(punches);
-  if (visit === null) return state;
   const last = shownPunches(punches, visit).at(-1);
   if (!last || state.check || last.id !== punches.at(-1)?.id) return { status: state.status, job: null, since: null, check: false, inId: null };
   return { ...state, job: state.job && last.job };
 }
+
+const unsent = (punch: Punch) => punch.state === 'waiting' || punch.state === 'needs_place';
+
+/** How long sending waits, after a sign-in, for the worker to say whether those punches are theirs. */
+export const CLAIM_WAIT_MS = 2 * 60_000;
+
+/** Punches added without a sign-in that the worker has not answered for and the office does not have yet. */
+export const toConfirm = (punches: Punch[]): Punch[] => punches.filter((punch) => punch.unsigned && !punch.claim && unsent(punch));
+
+/** True while punches wait for the worker's answer. After the wait they go marked "not asked". */
+export const claimHolds = (punches: Punch[], signedInAt: number, now: number): boolean => (
+  toConfirm(punches).length > 0 && now - signedInAt < CLAIM_WAIT_MS
+);
+
+/** The worker's answer, on every punch it was asked about. */
+export const answerClaim = <T extends Punch | LogRecord>(records: T[], claim: Claim): T[] => records.map((record) => (
+  record.unsigned && !record.claim && (record.state === 'waiting' || record.state === 'needs_place') ? { ...record, claim } : record
+));

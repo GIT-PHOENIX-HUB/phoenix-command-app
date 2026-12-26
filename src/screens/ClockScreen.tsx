@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Coffee, LogIn, LogOut, Repeat } from 'lucide-react';
+import { Coffee, LogIn, LogOut, MapPinOff, Repeat } from 'lucide-react';
 import type { Problem } from '../api/errors.ts';
 import JobPicker from '../components/JobPicker';
 import { Button, Card, CopyButton, HandIn, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
@@ -14,7 +14,7 @@ import type { TextKey } from '../i18n/translations.ts';
 import { useNow } from '../state/browser.ts';
 import type { Field } from '../state/useField.ts';
 
-const STATUS_TEXT: Record<ClockState['status'], TextKey> = { out: 'clock.out', in: 'clock.in', break: 'clock.break' };
+export const STATUS_TEXT: Record<ClockState['status'], TextKey> = { out: 'clock.out', in: 'clock.in', break: 'clock.break' };
 
 export const ClockFace: React.FC<{ state: ClockState }> = ({ state }) => {
   const { t, format } = useLanguage();
@@ -28,8 +28,30 @@ export const ClockFace: React.FC<{ state: ClockState }> = ({ state }) => {
 };
 
 const LOOK_TEXT = (punch: Punch): TextKey => (
-  punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : 'look.office'
+  punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : punch.claim === 'not_mine' ? 'look.notMine' : 'look.office'
 );
+
+/** What the office named in its answer, by the mark the phone sent. A mark counts as kept only when it is named. */
+const OFFICE_NAMES = { place: 'no_location', signIn: 'without_sign_in' } as const;
+
+/** What a punch carries besides its time, and whether the office said it kept that. */
+const Marks: React.FC<{ punch: Punch; signedIn: boolean }> = ({ punch, signedIn }) => {
+  const { t } = useLanguage();
+  const atOffice = punch.state === 'stored';
+  const kept = (name: string) => (atOffice ? ` ${t(punch.officeFlags?.includes(name) ? 'mark.kept' : 'mark.notConfirmed')}` : '');
+  return (
+    <>
+      {punch.noPlace && (
+        <span className="mark-line"><MapPinOff size={16} aria-hidden="true" /> {t(punch.noPlace === 'denied' ? 'mark.noPlaceDenied' : 'mark.noPlace')}{kept(OFFICE_NAMES.place)}</span>
+      )}
+      {signedIn && punch.unsigned && (
+        <span className="mark-line">
+          {t(punch.claim === 'mine' ? 'mark.unsignedMine' : punch.claim === 'not_mine' ? 'mark.unsignedNotMine' : 'unsigned.added')}{kept(OFFICE_NAMES.signIn)}
+        </span>
+      )}
+    </>
+  );
+};
 
 /** What the office has instead of the punch it did not take. */
 const OfficeHas: React.FC<{ problem: Problem }> = ({ problem }) => {
@@ -87,6 +109,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
       <div className="columns">
         <Card className="clock-card">
           <ClockFace state={state} />
+          {state.elsewhere && <Message tone="info">{t('clock.elsewhere')}</Message>}
           {state.check && <Message tone="warn">{t('clock.check')}</Message>}
           {looksForgotten(state, now) && (
             <Message tone="warn">{t('clock.forgotten', { time: format.dayTime(state.since!) })}</Message>
@@ -190,7 +213,6 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                 {signedIn && <Button look="quiet" onClick={() => void field.sendUnstored('punches')}>{t('state.sendAgain')}</Button>}
               </Message>
             )}
-            {field.held.size > 0 && <Message tone="warn">{t('clock.held')}</Message>}
             {week.length === 0 ? <p>{t(signedIn ? 'clock.punchesNone' : 'unsigned.punchesNone')}</p> : (
               <>
                 <ul className="rows">
@@ -198,14 +220,15 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                     <li key={punch.id}>
                       <div className="row-top">
                         <strong>{format.dayTime(punch.at)}</strong>
-                        <StateBadge state={punch.state} held={field.held.has(punch.id)} />
+                        <StateBadge state={punch.state} />
                       </div>
                       {needsLook(punch) && <span className="look-line">{t(LOOK_TEXT(punch))}</span>}
                       <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
                       {punch.officeTime && (
                         <span className="help">{t('state.officeTime', { time: format.dayTime(punch.officeTime) })}</span>
                       )}
-                      {signedIn && punch.unsigned && <span className="help">{t('unsigned.added')}</span>}
+                      <Marks punch={punch} signedIn={signedIn} />
+                      {punch.state === 'waiting' && punch.problem?.kind === 'missing' && <span className="help">{t('clock.noRoute')}</span>}
                       {punch.state === 'refused' && punch.problem && (
                         <div className="refused">
                           <p>{t('state.refusedHelp')}</p>

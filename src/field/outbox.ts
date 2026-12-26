@@ -1,16 +1,24 @@
-/** Sends what is waiting on this device, oldest first, one at a time. */
+/** Sends what is waiting on this device, oldest first, one at a time. One record never stops the ones behind it. */
 import type { WriteReceipt } from '../api/contracts.ts';
 import { problemFrom } from '../api/errors.ts';
 import type { Problem, ProblemKind } from '../api/errors.ts';
 import type { Lock, RecordList } from './store.ts';
 import type { Sendable } from './types.ts';
 
-/** These say nothing is wrong with the record itself, so it waits and the run ends. */
-const TRY_LATER: ReadonlySet<ProblemKind> = new Set([
-  'offline', 'timeout', 'signin', 'refused', 'busy', 'down', 'missing', 'unreadable',
-]);
-/** True also for anything the office itself says to try again later. */
-export const canTryLater = (problem: Problem): boolean => TRY_LATER.has(problem.kind) || problem.retryAfter !== null;
+/** Nothing else would get through either, so the run ends. */
+const NOTHING_GOES: ReadonlySet<ProblemKind> = new Set(['offline', 'signin', 'busy']);
+/** The office has no such route, or not for this sign-in. Other routes may still take theirs. */
+const ROUTE_SHUT: ReadonlySet<ProblemKind> = new Set(['missing', 'refused']);
+/** May be this one record, may be the whole office. Two in a row end the run. */
+const MAYBE_ONE: ReadonlySet<ProblemKind> = new Set(['timeout', 'down', 'unreadable']);
+const IN_A_ROW = 2;
+
+/** True when nothing is wrong with the record itself, so it stays waiting and is tried again. */
+export const canTryLater = (problem: Problem): boolean => (
+  NOTHING_GOES.has(problem.kind) || ROUTE_SHUT.has(problem.kind) || MAYBE_ONE.has(problem.kind) || problem.retryAfter !== null
+);
+export const routeIsShut = (problem: Problem | null | undefined): boolean => Boolean(problem && ROUTE_SHUT.has(problem.kind));
+export const nothingGoes = (problem: Problem | null | undefined): boolean => Boolean(problem && NOTHING_GOES.has(problem.kind));
 
 const KEPT_TIME_TOLERANCE_MS = 2 * 60_000;
 
@@ -29,20 +37,22 @@ export interface OutboxOptions<T extends Sendable> {
    * lost the office may have the record, and it takes one id with one content.
    * A refusal sets it free.
    */
-  freeze?: (record: T) => Partial<T>;
+  freeze?: (record: T, all: T[]) => Partial<T>;
   thaw?: Partial<T>;
-  /** Records that may not go yet, because of one before them. */
-  holds?: (records: T[]) => Set<string>;
+  /** Which of the office's routes takes this record. A route found shut is not asked again in the same run. */
+  routeOf?: (record: T) => string;
+  /** A record the run may not pass yet. Only for waits with an end: see place.ts and unsigned.ts. */
+  stopAt?: (record: T) => boolean;
 }
 
 export interface OutboxResult {
   sent: number;
-  /** Why the run ended with records still waiting, if it did. */
+  /** Why records are still waiting after the run, if any are: the first reason met. */
   stoppedBy: Problem | null;
 }
 
 export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Promise<OutboxResult> {
-  const { list, send, getToken, lock, now = () => new Date(), momentOf, onAnswer, freeze, thaw, holds } = options;
+  const { list, send, getToken, lock, now = () => new Date(), momentOf, onAnswer, freeze, thaw, routeOf, stopAt } = options;
 
   const patch = (id: string, change: Partial<T> | Partial<Sendable>) => list.update((records) => (
     records.map((record) => (record.id === id ? { ...record, ...change } : record))
@@ -51,21 +61,28 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
   return lock(`send:${list.key}`, async () => {
     let sent = 0;
     let token: string | null = null;
+    let stoppedBy: Problem | null = null;
+    let failedInARow = 0;
     const settled = new Set<string>();
+    const shut = new Map<string, Problem>();
 
     for (;;) {
-      // Order matters: an "out" must not reach the office before its "in".
+      // Order matters: an "out" should not reach the office before its "in".
       const records = list.read();
-      const held = holds?.(records);
-      const next = records.find((record) => (
-        !settled.has(record.id) && !held?.has(record.id) && (record.state === 'waiting' || record.state === 'needs_place')
-      ));
-      if (!next || next.state === 'needs_place') return { sent, stoppedBy: null };
+      const next = records.find((record) => !settled.has(record.id) && (record.state === 'waiting' || record.state === 'needs_place'));
+      if (!next || next.state === 'needs_place' || stopAt?.(next)) return { sent, stoppedBy };
       settled.add(next.id);
+
+      const route = routeOf?.(next);
+      const known = route === undefined ? undefined : shut.get(route);
+      if (known) {
+        await patch(next.id, { problem: known });
+        continue;
+      }
 
       try {
         if (token === null) token = await getToken();
-        const frozen = freeze?.(next) ?? {};
+        const frozen = freeze?.(next, records) ?? {};
         await patch(next.id, { ...frozen, tries: next.tries + 1, lastTryAt: now().toISOString() });
         const asked = now().getTime();
         const receipt = await send({ ...next, ...frozen }, token);
@@ -79,18 +96,28 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
           officeId: receipt.officeId,
           officeTime: moved ? receipt.keptAt : null,
           problem: null,
-          ...(receipt.stored ? {} : thaw),
+          ...(receipt.stored ? { officeFlags: receipt.flags ?? [] } : thaw),
           ...(receipt.officeLook ? { officeLook: true } : {}),
         });
         sent += 1;
+        failedInARow = 0;
         await onAnswer?.(next, receipt, asked, answered);
       } catch (error) {
         const problem = problemFrom(error);
-        if (canTryLater(problem)) {
-          await patch(next.id, { problem });
-          return { sent, stoppedBy: problem };
+        if (!canTryLater(problem)) {
+          await patch(next.id, { ...thaw, state: 'refused', problem });
+          failedInARow = 0;
+          continue;
         }
-        await patch(next.id, { ...thaw, state: 'refused', problem });
+        await patch(next.id, { problem });
+        stoppedBy ??= problem;
+        if (NOTHING_GOES.has(problem.kind)) return { sent, stoppedBy: problem };
+        if (ROUTE_SHUT.has(problem.kind)) {
+          if (route !== undefined) shut.set(route, problem);
+          continue;
+        }
+        failedInARow += 1;
+        if (failedInARow >= IN_A_ROW) return { sent, stoppedBy };
       }
     }
   });

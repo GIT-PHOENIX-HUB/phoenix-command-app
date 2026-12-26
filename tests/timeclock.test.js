@@ -4,7 +4,7 @@ import test from 'node:test';
 import { buildJobSwitch, buildTimePunch } from '../src/api/contracts.ts';
 import { clockWatch } from '../src/field/clockwatch.ts';
 import {
-  breakNeedsAnswer, clockState, hoursBetween, heldPunches, looksBetween, looksForgotten, markAhead, punchFor, stretches, weekDays,
+  breakNeedsAnswer, clockState, hoursBetween, looksBetween, looksForgotten, markAhead, punchFor, stretches, weekDays,
 } from '../src/field/timeclock.ts';
 import { dayFromKey, dayKey, dayStart, weekStart } from '../src/field/worktime.ts';
 import { punchText } from '../src/i18n/record.ts';
@@ -213,7 +213,6 @@ test('after a refusal the worker goes on from what the office has, and that punc
   const out = punchFor(before, { action: 'stop', now: at(12), place: PLACE, newId: counter('x') });
   assert.deepEqual([out.action, out.job.id, out.inId], ['out', 'TEST-1002', 'other-phone']);
   const after = [...before, out];
-  assert.deepEqual([...heldPunches(after)], ['b'], 'only what was pressed before the answer waits');
   assert.deepEqual([clockState(after).status, clockState(after).check], ['out', true]);
   const next = punchFor(after, { action: 'start', job: JOB_A, now: at(13), newId: counter('y') });
   assert.equal(clockState([...after, next]).check, false, 'a new shift starts clean');
@@ -307,7 +306,7 @@ test('punches with a time still to come are marked once the clock is back', () =
   assert.deepEqual(markAhead(punches, at(12)).map((p) => p.look), [null, 'clock', 'missed']);
 });
 
-test('a punch without a location keeps its own time and is marked', () => {
+test('a punch keeps its own time while the phone reads where it is', () => {
   const made = punchFor([], { action: 'start', now: at(7), job: JOB_A, newId: counter() });
   assert.equal(made.state, 'needs_place');
   assert.equal(made.place, null);

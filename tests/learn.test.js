@@ -84,11 +84,11 @@ test('long text is read in pieces that end at a sentence or a word', () => {
   assert.deepEqual(speechParts('x'.repeat(90), 40), ['x'.repeat(40)], 'one endless word is cut, not looped on');
 });
 
-test('the new screens have addresses, and sit under the Home tab', () => {
-  for (const screen of ['learn', 'me', 'notes', 'private', 'office']) {
+test('the screens without a tab have addresses, and sit under More', () => {
+  for (const screen of ['files', 'team', 'chat', 'learn', 'me', 'notes', 'private', 'office', 'inbox', 'sign', 'brief', 'connected']) {
     assert.equal(screenFrom(new URL(addressOf(screen), 'https://app.example.com').search), screen);
-    assert.equal(tabOf(screen), 'home');
+    assert.equal(tabOf(screen), 'more');
   }
   assert.equal(screenFrom('?screen=knowledgebuilder'), 'learn', 'the address pull request #1 used');
-  for (const tab of ['home', 'clock', 'log', 'files', 'team', 'chat']) assert.equal(tabOf(tab), tab);
+  for (const tab of ['home', 'clock', 'log', 'ask', 'more']) assert.equal(tabOf(tab), tab);
 });
