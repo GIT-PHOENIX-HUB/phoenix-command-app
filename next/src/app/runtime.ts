@@ -30,6 +30,7 @@ type Listener = () => void;
 
 const LS = {
   me: 'pcn.me',
+  account: 'pcn.me.account',
   lang: 'pcn.lang',
   theme: 'pcn.theme',
   sample: 'pcn.sample',
@@ -147,6 +148,7 @@ export class Runtime {
     } catch {
       /* offline or sign-in library failed to load: keep going with the saved profile */
     }
+    await this.dropProfileOfAnotherAccount();
     const token = await this.auth.getToken();
     if (token) {
       await this.loadMe();
@@ -169,8 +171,24 @@ export class Runtime {
     }
   }
 
+  /**
+   * The saved profile is only trusted for the sign-in account it was saved under. If a
+   * different account is signed in now (shared phone or browser), forget the saved profile,
+   * so that account can never act as the previous person, even with the gateway unreachable.
+   */
+  private async dropProfileOfAnotherAccount() {
+    const acct = this.auth.account();
+    if (!acct || !this.state.me) return;
+    if (localStorage.getItem(LS.account) === acct.id) return;
+    localStorage.removeItem(LS.me);
+    localStorage.removeItem(LS.account);
+    await this.store.clear('cache').catch(() => undefined);
+    this.set({ me: null, auth: 'out' });
+  }
+
   private setMe(me: Me) {
     localStorage.setItem(LS.me, JSON.stringify(me));
+    localStorage.setItem(LS.account, this.auth.account()?.id ?? '');
     this.set({ me, auth: 'ok', locationPref: (localStorage.getItem(LS.loc(me.id)) as LocationPref) ?? 'unset' });
   }
 
@@ -188,6 +206,7 @@ export class Runtime {
   async signOut() {
     await this.auth.signOut().catch(() => undefined);
     localStorage.removeItem(LS.me);
+    localStorage.removeItem(LS.account);
     // Saved copies of server data are removed. Unsent entries stay: they are the person's work.
     await this.store.clear('cache').catch(() => undefined);
     this.set({ me: null, auth: 'out' });

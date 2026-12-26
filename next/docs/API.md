@@ -36,7 +36,7 @@ Two things differ from the current screen and need a yes from Shane:
 | Call | Who | What |
 |---|---|---|
 | `GET /v1/meta` | anyone | `{ sample: boolean }`. The app shows the SAMPLE DATA banner when true. |
-| `GET /v1/me` | signed in | `{ id, displayName, role }`, role one of `tech`, `lead`, `office`, `owner`. The gateway decides the role. |
+| `GET /v1/me` | signed in | `{ id, displayName, role }`, role one of `tech`, `lead`, `office`, `owner`. The gateway decides the role. `id` should be the Microsoft account's object id, so entries made before the gateway was first reachable still belong to the same person. |
 | `GET /v1/jobs/today` | signed in | `{ asOf, jobs: [{ id, name, address, phase, start, note? }] }`: the person's jobs today. |
 | `POST /v1/attachments` | signed in | Raw photo or audio bytes. Details in header `X-Phoenix-Meta` (URL-encoded JSON: `id, type, mime, capturedAt, jobId?, caption?, durationSec?, lang?`). |
 | `GET /v1/attachments/{id}` | owner of the file, or lead/office/owner | The bytes. |
