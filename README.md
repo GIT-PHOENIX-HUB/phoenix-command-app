@@ -8,16 +8,21 @@
 
 ## Running the app in this repository
 
-The Phoenix Command App is the phone and tablet app for the crew: time clock, daily log, files, team and chat, in English and Spanish. It talks to the Phoenix gateway.
+The Phoenix Command App is the phone and tablet app for the crew: time clock, daily log, files, team and chat, and from Home the daily lesson, where I stand, job notes, the idea box, a private journal and the office's billing check, in English and Spanish. It talks to the Phoenix gateway.
+
+What works, what is built but not connected, and what is missing is listed feature by feature in `VERIFICATION.md`.
 
 | Do this | Command |
 |---|---|
 | Install | `npm ci` |
 | Work on it, with a gateway on this machine at port 9120 | `npm run dev` |
 | Check the types | `npm run typecheck` |
+| Check the code style | `npm run lint` |
 | Run the tests | `npm test` |
-| Build it | `VITE_API_BASE=https://your-gateway npm run build` |
-| Check the build | `VITE_API_BASE=https://your-gateway npm run verify:production` |
+| All three | `npm run check` |
+| Open every screen in a browser, with made-up data | `npm run test:screens` |
+| Build it | `npm run build`, with the three settings in `.env.example` |
+| Check the build | `npm run verify:production`, with the same settings |
 
 How records are kept, and why:
 
@@ -31,7 +36,9 @@ How records are kept, and why:
 - Photos go one at a time after the office has stored their log. One the office does not take is turned into a JPEG first, or stays on the phone with the reason.
 - Days and weeks are Denver days, whatever the phone is set to. When the phone's clock was changed or a punch is missing, the punch stays as it was made and the total says it needs a look.
 - Switching jobs is one record and one request, so the office has both halves or neither.
-- What each request must look like is in `src/api/contracts.ts`, and nowhere else.
+- What each request must look like is in `src/api/contracts.ts`. Requests for routes the gateway does not have yet are in `src/api/proposed.ts`. A screen that asks for one says "Not connected yet" and shows nothing in its place until the gateway answers with a live record.
+- The app ships no lesson of its own. Lessons come only from the office.
+- Goals, job notes and the journal stay on the phone. The journal is encrypted with a passcode only the worker knows. An idea for the idea box is sent without the sign-in and without a name.
 
 Running the app against a real gateway on this machine, with a made-up worker:
 

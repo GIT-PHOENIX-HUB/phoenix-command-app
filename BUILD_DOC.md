@@ -49,13 +49,13 @@ A production-ready PWA that:
 
 ## Success Criteria
 - [x] `npm run typecheck` passes with zero errors (real `tsc --noEmit`, not a skip echo)
-- [ ] `npm run lint` passes with zero errors (real ESLint, not a skip echo)
+- [x] `npm run lint` passes with zero errors (real ESLint, not a skip echo)
 - [x] `npm test` executes at least one smoke test and passes
-- [ ] No hardcoded Azure Client ID or Tenant ID in any source file
-- [ ] `src/main.jsx` and `src/App.jsx` deleted (or archived) — `main.tsx` is the sole entry
-- [ ] Knowledge Builder screen exists and calls Phoenix Gateway SDK agent
-- [ ] CLAUDE.md exists in repo root
-- [ ] Deploy to Azure Static Web Apps via GitHub Actions CI pipeline
+- [x] No hardcoded Azure Client ID or Tenant ID in any source file
+- [x] `src/main.jsx` and `src/App.jsx` deleted (or archived) — `main.tsx` is the sole entry
+- [ ] Knowledge Builder screen exists and calls Phoenix Gateway SDK agent — the screen exists (2026-12-25) and asks the gateway; the gateway has no lesson route yet, so it says "not connected"
+- [x] CLAUDE.md exists in repo root
+- [ ] Deploy to Azure Static Web Apps via GitHub Actions CI pipeline — a workflow that checks and builds exists (2026-12-25); it deploys nothing
 
 ## Dependencies & Blockers
 | Dependency | Status | Owner |

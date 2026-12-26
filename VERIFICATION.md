@@ -1,5 +1,72 @@
 # VERIFICATION.md — phoenix-command-app
 
+## 2026-12-25: the app against its vision document
+
+One branch, `claude/command-app-buildout`, brings together pull requests #10, #9 and #1 and the field-records work that was saved to `m5-save-20261222/night/command-app` and never put in a pull request. The vision is the design document in `README.md`.
+
+### What was run
+
+| Check | Command | Result |
+|---|---|---|
+| Install | `npm ci` | clean |
+| Types | `npm run typecheck` | clean |
+| Lint | `npm run lint` | clean, no warnings allowed |
+| Tests | `npm test` | 173 passed |
+| Production build and its checks | `npm run build`, `npm run verify:production`, with made-up settings | passed |
+| The build refuses to run without the Azure settings | `npm run build` with one unset | refused, as it should |
+| Every screen in a browser | `npm run test:screens` | 12 walks of 11 screens, 139 pictures |
+
+The browser walk uses a made-up worker and `tests/browser/stand-in-gateway.js`, a stand-in with made-up records. It is not the gateway. It shows that the screens work, not that the office's system does.
+
+**Not run here:** `npm run test:live` and `tests/browser/walk.js`. They need the gateway's own code, which is in another repository. They passed on 2026-12-15 (below); the clock, log, files, team and chat code they cover has not been changed since, except that Home and Chat gained parts.
+
+**Not checked at all:** a real Microsoft sign-in, a real phone, live dictation, reading aloud on a real phone, the Teams and OneNote links.
+
+### Every feature the vision gives this app
+
+"Works" means it works against the gateway as it was on 2026-12-15. "Not connected" means the screen and its rules are built and tested, the app asks the gateway for the data, the gateway has no such route yet, and the screen says "Not connected yet" and shows nothing in its place.
+
+| Feature in the vision | State | Where |
+|---|---|---|
+| React, TypeScript, Vite, Microsoft sign-in, installs on a phone | Works | `src/`, `public/` |
+| Clock in and out with GPS, breaks, job switches | Works | Clock screen |
+| Daily work log in place of the paper form, with photos | Works | Log screen |
+| Records kept on the phone first and sent when there is a signal | Works | `src/field/` |
+| Today's jobs from the schedule | Works | Home |
+| Who is on which job | Works | Team screen |
+| Files | Works for the gateway's two file roots. **SharePoint job drawings: missing**, needs a route. | Files screen |
+| Ask an electrical question (the Guru) | Works as chat with the office's model. A separate Guru agent is the gateway's to add. | Chat screen |
+| Spanish | Works, every screen | `src/i18n/` |
+| Voice: speak instead of type | Works in the log, in job notes and now in chat. Browser dictation, so it needs a browser that has it. | `VoiceDictationButton` |
+| Text to speech, hands free | **Built now.** Lessons and chat answers can be read aloud with the phone's voices. | `SpeakButton` |
+| Knowledge Builder page: daily lesson | **Built now, not connected.** Lesson, question, earlier lessons, "ask Phoenix about this". | Daily lesson screen, `/v1/learn/*` |
+| Morning: weather | **Built now, not connected.** | Home, `/v1/weather/today` |
+| Morning: goals for the day | **Built now.** The worker's own, kept on the phone. | Home, Where I stand |
+| Morning: material to pick up | Missing. Needs the schedule to carry it. | |
+| Notes on a job, and notes for the next crew | **Built now**, kept on the phone and copied out. Sending them to the next crew needs a route. | Job notes screen |
+| "Where am I at?" at any time | **Built now** from the worker's own records, good news first. | Where I stand screen |
+| Review record held by the office, open to the worker | **Built now, not connected.** | Where I stand, `/v1/me/review` |
+| Complaint with a solution, sent without a name | **Built now, not connected.** Kept on the phone and copied out until it is. | Idea box, `/v1/improvements` |
+| Private journal | **Built now.** Encrypted on the phone with the worker's passcode, never sent. | Journal |
+| Billing check: billed against logged | **Built now, not connected.** | Office screen, `/v1/office/billing` |
+| Performance dashboards for the office | **Built now, not connected.** Counts only. | Office screen, `/v1/office/performance` |
+| Reminders and push notices | Missing. Needs a push service and a decision on which notices. | |
+| Weekly self-audit by the system | Missing here. It is the bot's to write; the app has nothing to show until it exists. | |
+| Teams bot, phone calls, sessions on the Mac Studio | Not this repository. | |
+
+### Things only Shane can do
+
+1. Read the draft pull request for this branch and decide whether it goes into `main`.
+2. Decide whether the gateway gets the seven routes in `src/api/proposed.ts`. Until it does, the screens marked "not connected" stay that way.
+3. Decide who may open the Office screen. The app shows it to everyone and leaves the answer to the gateway, which must refuse anyone who is not allowed (the app then says "Your account is not allowed to do this").
+4. If a build of this app was ever put on the web with `VITE_FUNCTION_KEY` set, change that Azure Functions key in the Azure Portal. No key value was ever committed to this repository; the app only read one from its build settings and sent it from the browser, where anyone could see it. The code that did so is gone.
+5. Decide whether the Azure client id and tenant id, which were written in `src/auth/msalConfig.js` and `src/api/phoenix-api.js` from the first commit (`c5709c0`) until now, need anything done. They are identifiers, not passwords, and they are still in this public repository's history. They are no longer in the code.
+6. Check the lesson text before any lesson service is switched on. The three sample lessons from pull request #1 were found wrong in review and are archived, not shown (`archive/knowledge-builder-from-pr1/README.md`).
+7. Try it on a real phone with a real sign-in: dictation, reading aloud, the camera, and adding it to the home screen.
+8. The deploy steps in `DEPLOY_RUNBOOK.md` (redirect address in Azure, the gateway's allowed origins, the Static Web App, DNS) are unchanged and still Shane's.
+
+---
+
 ## 2026-12-15: gateway schemas, clock, log, files, team and chat
 
 Checked against gateway code at `0603252e` (the field records branch, not merged), running on one machine, with its own stand-ins for the model and Service Fusion and a made-up worker.
