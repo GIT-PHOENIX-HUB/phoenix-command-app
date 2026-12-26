@@ -130,7 +130,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
   const [weather, reloadWeather] = useReading(async () => gateway.weather(today, await getToken()), [today, person.id, signedIn]);
   const goals = useGoals(person.id);
   const scheduled = useMemo<JobRef[]>(() => (
-    jobs.status === 'ready' ? jobs.data.items.map(({ id, title }) => ({ id, title })) : []
+    jobs.status === 'ready' && jobs.data.known ? jobs.data.items.map(({ id, title }) => ({ id, title })) : []
   ), [jobs]);
   const recent = useMemo(
     () => recentJobs([...field.logs.map((log) => log.form.job), ...field.punches.map((punch) => punch.job)]),

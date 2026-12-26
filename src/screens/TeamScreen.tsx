@@ -18,7 +18,7 @@ const TeamScreen: React.FC<{ getToken: Auth['getToken'] }> = ({ getToken }) => {
           {crew.status === 'problem' && <ReadProblem problem={crew.problem} onRetry={reload} />}
           {crew.status === 'ready' && !crew.data.known && <p>{t('team.crewUnknown')}</p>}
           {crew.status === 'ready' && crew.data.known && crew.data.items.length === 0 && <p>{t('team.crewNone')}</p>}
-          {crew.status === 'ready' && crew.data.items.length > 0 && (
+          {crew.status === 'ready' && crew.data.known && crew.data.items.length > 0 && (
             <ul className="rows">
               {crew.data.items.map((member) => (
                 <li key={`${member.name}:${member.job}`}>

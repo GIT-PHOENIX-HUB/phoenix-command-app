@@ -1,8 +1,9 @@
 import { createGatewayClient } from './client.ts';
 
+// From the build's settings only. No address is written here as a fallback.
 const configured = import.meta.env.VITE_API_BASE;
-if (!configured && !import.meta.env.DEV) {
-  throw new Error('Phoenix runtime is not configured for this build');
+if (!configured) {
+  throw new Error('The gateway address is missing: set VITE_API_BASE (copy .env.example to .env)');
 }
 
-export const gateway = createGatewayClient({ base: configured || 'http://127.0.0.1:9120' });
+export const gateway = createGatewayClient({ base: configured });

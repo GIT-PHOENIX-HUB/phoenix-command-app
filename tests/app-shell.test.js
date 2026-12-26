@@ -118,3 +118,13 @@ test('a refused or missing location is said, never made up', async () => {
   assert.deepEqual(await findPlace(geolocation({ code: 3 }, { code: 2 })), { failed: 'failed' });
   assert.deepEqual(await findPlace(undefined), { failed: 'failed' });
 });
+
+test('no address is written into the app as a fallback', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const files = (await readdir(new URL('../src/', import.meta.url), { recursive: true })).filter((name) => /\.(tsx?|js)$/.test(name));
+  for (const name of files.filter((file) => file !== 'auth/msalConfig.js')) {
+    assert.doesNotMatch(await read(`src/${name}`), /['"`]https?:\/\/[^'"`]/, `src/${name} names an address`);
+  }
+  // Microsoft's own sign-in and Graph addresses are the only ones, and they are not settings.
+  assert.doesNotMatch(await read('src/auth/msalConfig.js'), /127\.0\.0\.1|localhost/);
+});

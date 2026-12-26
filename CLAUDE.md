@@ -10,7 +10,7 @@ to the Phoenix gateway.
 
 ```bash
 npm ci
-npm run dev                # needs .env (copy .env.example) and a gateway on port 9120
+npm run dev                # needs .env (copy .env.example) and a gateway to talk to
 npm run check              # typecheck + lint + tests; must pass before every commit
 npm run build              # fails fast when a setting is missing or wrong
 npm run verify:production  # checks dist/: security policy, routes, no test data

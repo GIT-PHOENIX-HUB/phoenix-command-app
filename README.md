@@ -15,7 +15,7 @@ What works, what is built but not connected, and what is missing is listed featu
 | Do this | Command |
 |---|---|
 | Install | `npm ci` |
-| Work on it, with a gateway on this machine at port 9120 | `npm run dev` |
+| Work on it, with a gateway on this machine | `npm run dev`, with the settings in `.env` (copy `.env.example`) |
 | Check the types | `npm run typecheck` |
 | Check the code style | `npm run lint` |
 | Run the tests | `npm test` |

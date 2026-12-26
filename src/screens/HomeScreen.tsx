@@ -87,7 +87,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
           {jobs.status === 'problem' && <ReadProblem problem={jobs.problem} onRetry={onReloadJobs} />}
           {jobs.status === 'ready' && !jobs.data.known && <p>{t('home.jobsUnknown')}</p>}
           {jobs.status === 'ready' && jobs.data.known && jobs.data.items.length === 0 && <p>{t('home.jobsNone')}</p>}
-          {jobs.status === 'ready' && jobs.data.items.length > 0 && (
+          {jobs.status === 'ready' && jobs.data.known && jobs.data.items.length > 0 && (
             <ul className="rows">
               {jobs.data.items.map((job) => (
                 <li key={job.id}>
@@ -98,7 +98,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
               ))}
             </ul>
           )}
-          {jobs.status === 'ready' && jobs.data.total > jobs.data.items.length && (
+          {jobs.status === 'ready' && jobs.data.known && jobs.data.total > jobs.data.items.length && (
             <p className="help">{t('home.jobsMore', { shown: jobs.data.items.length, total: jobs.data.total })}</p>
           )}
         </Card>}
