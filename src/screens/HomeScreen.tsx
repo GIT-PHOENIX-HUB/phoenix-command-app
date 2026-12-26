@@ -8,7 +8,7 @@ import ConfirmButton from '../components/ConfirmButton';
 import LateNote from '../components/LateNote';
 import MissedPunch from '../components/MissedPunch';
 import OlderRecords from '../components/OlderRecords';
-import { Button, Card, HandInPunches, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
+import { Button, Card, HandIn, HandInPunches, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
 import { lateOnDay } from '../field/late.ts';
 import { unreadAnswers } from '../field/requests.ts';
@@ -34,6 +34,8 @@ interface HomeScreenProps {
   name: string;
   field: Field;
   draftStarted: boolean;
+  /** Without a sign-in: a log was started, and is on this phone, not shown. */
+  logHidden: boolean;
   jobs: Reading<ReadResult<Job>>;
   onReloadJobs: () => void;
   lesson: Reading<ReadResult<Lesson>>;
@@ -68,7 +70,7 @@ const Tile: React.FC<{ icon: LucideIcon; title: string; sub: string; main?: bool
 );
 
 const HomeScreen: React.FC<HomeScreenProps> = ({
-  name, field, draftStarted, jobs, onReloadJobs, lesson, onReloadLesson, weather, onReloadWeather, goals, likelyJob, answersRead, requestRoute, onGo, onAsk,
+  name, field, logHidden, draftStarted, jobs, onReloadJobs, lesson, onReloadLesson, weather, onReloadWeather, goals, likelyJob, answersRead, requestRoute, onGo, onAsk,
 }) => {
   const { t, format } = useLanguage();
   const signedIn = field.visit === null;
@@ -87,11 +89,16 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
   const unread = unreadAnswers(field.requests, answersRead);
   const oldBreak = breakNeedsAnswer(state, now);
   const unsaved = notSaved(field);
-  const logWaits = state.status !== 'out' || todayHours > 0;
-  const press = (action: 'start' | 'stop' | 'break' | 'resume', job?: JobRef | null) => void field.press(action, job);
+  // One red button at a time. After the clock-out the log comes next, and a second clock-in would be a slip.
+  const logNext = state.status === 'out' && !today && worked.some((stretch) => stretch.punchedTo >= dayStart(now));
+  const startLook = logNext ? 'plain' : 'primary';
+  const press = async (action: 'start' | 'stop' | 'break' | 'resume', job?: JobRef | null) => {
+    if (await field.press(action, job)) document.getElementById('main')?.focus({ preventScroll: true }); // The pressed button is gone.
+    window.scrollTo(0, 0); // The new status, or the words on why there is none.
+  };
 
   const TILES: { icon: LucideIcon; title: TextKey; sub: TextKey; main?: boolean; count?: number; go: () => void }[] = [
-    { icon: ClipboardList, title: draftStarted ? 'home.finishLog' : 'tile.log', sub: today && !draftStarted ? 'tile.logDone' : 'tile.logSub', main: logWaits && !today, go: () => onGo('log') },
+    { icon: ClipboardList, title: draftStarted ? 'home.finishLog' : 'tile.log', sub: today && !draftStarted ? 'tile.logDone' : 'tile.logSub', main: logNext, go: () => onGo('log') },
     { icon: HandHelping, title: 'tile.need', sub: requestRoute === 'none' ? 'tile.notConnectedSub' : 'tile.needSub', count: unread, go: () => onAsk(unread > 0 ? 'mine' : 'need') },
     { icon: Megaphone, title: 'tile.tell', sub: requestRoute === 'none' ? 'tile.notConnectedSub' : 'tile.tellSub', go: () => onAsk('tell') },
     { icon: MessageCircle, title: 'tile.chat', sub: 'tile.chatSub', go: () => onGo('chat') },
@@ -107,7 +114,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
       <section className={`timecard timecard-${unsaved ? 'unsaved' : state.status}`} aria-label={t('home.clock')}>
         <div className="timecard-top">
           <div className="timecard-state">
-            <p className="timecard-status"><span className="pulse" aria-hidden="true" />{t(unsaved ? 'clock.notSaved' : STATUS_TEXT[state.status])}</p>
+            <p className="timecard-status" role="status"><span className="pulse" aria-hidden="true" />{t(unsaved ? 'clock.notSaved' : STATUS_TEXT[state.status])}</p>
             {unsaved && <p className="timecard-job">{t(REASON_TEXT[unsaved.reason])}: {format.dayTime(unsaved.at)}</p>}
             {unsaved && <p>{t('clock.notSavedHelp')}</p>}
             {!unsaved && state.job && <p className="timecard-job">{jobName(state.job)}</p>}
@@ -123,29 +130,30 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
           )}
         </div>
+        <HandInPunches punches={field.punches} now={now} />
         <ClockNotes field={field} now={now} plain />
         {signedIn && <LateNote late={lateOnDay(field.late, now)} />}
 
         {state.status === 'out' && (likelyJob ? (
           <>
-            <Button look="primary" big className="btn-huge" onClick={() => press('start', likelyJob)}>
+            <Button look={startLook} big className={logNext ? '' : 'btn-huge'} onClick={() => void press('start', likelyJob)}>
               <LogIn size={26} aria-hidden="true" />
               <span className="btn-lines">{t('clock.start')}<small>{likelyJob.title || likelyJob.id}</small></span>
             </Button>
             <Button look="quiet" onClick={() => onGo('clock')}>{t('home.otherJob')} <ChevronRight size={18} aria-hidden="true" /></Button>
           </>
         ) : (
-          <Button look="primary" big className="btn-huge" onClick={() => onGo('clock')}>
+          <Button look={startLook} big className={logNext ? '' : 'btn-huge'} onClick={() => onGo('clock')}>
             <LogIn size={26} aria-hidden="true" /> {t('clock.start')}
           </Button>
         ))}
         {state.status === 'in' && (
           <>
-            <ConfirmButton look="primary" again={t('home.tapAgainOut')} onConfirm={() => press('stop')}>
+            <ConfirmButton look="primary" again={t('home.tapAgainOut')} onConfirm={() => void press('stop')}>
               <LogOut size={24} aria-hidden="true" /> {t('clock.stop')}
             </ConfirmButton>
             <div className="pair">
-              <Button big onClick={() => press('break')}><Coffee size={22} aria-hidden="true" /> {t('clock.takeBreak')}</Button>
+              <Button big onClick={() => void press('break')}><Coffee size={22} aria-hidden="true" /> {t('clock.takeBreak')}</Button>
               <Button big onClick={() => onGo('clock')}><Repeat size={22} aria-hidden="true" /> {t('clock.switch')}</Button>
             </div>
             {beganEarlier(state, now) && <Button big onClick={() => onGo('clock')}>{t('clock.forgotOut')} <ChevronRight size={18} aria-hidden="true" /></Button>}
@@ -155,8 +163,8 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
           ? <Button look="primary" big className="btn-huge" onClick={() => onGo('clock')}>{t('home.openClock')}</Button>
           : (
             <>
-              <Button look="primary" big className="btn-huge" onClick={() => press('resume')}><LogIn size={26} aria-hidden="true" /> {t('clock.resume')}</Button>
-              <ConfirmButton again={t('home.tapAgainOut')} onConfirm={() => press('stop')}><LogOut size={22} aria-hidden="true" /> {t('clock.doneForDay')}</ConfirmButton>
+              <Button look="primary" big className="btn-huge" onClick={() => void press('resume')}><LogIn size={26} aria-hidden="true" /> {t('clock.resume')}</Button>
+              <ConfirmButton again={t('home.tapAgainOut')} onConfirm={() => void press('stop')}><LogOut size={22} aria-hidden="true" /> {t('clock.doneForDay')}</ConfirmButton>
             </>
           ))}
 
@@ -171,7 +179,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         {signedIn && Boolean(field.office?.todayHours || field.office?.weekHours) && field.office && (
           <p className="timecard-week">{t('home.officeHours', { today: format.hours(field.office.todayHours ?? 0), week: format.hours(field.office.weekHours ?? 0) })}</p>
         )}
-        <HandInPunches punches={field.punches} now={now} />
+        <HandIn records={field.punches} kind="clock" />
       </section>
 
       <div className="tiles">
@@ -180,7 +188,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         ))}
       </div>
       {today && <p className="help log-line">{t('home.logToday', { job: jobName(today.form.job) })} <StateBadge state={today.state} /></p>}
-      {!signedIn && <p className="help">{t('unsigned.log')}</p>}
+      {!signedIn && <p className="help">{t(logHidden ? 'log.hidden' : 'unsigned.log')}</p>}
 
       {signedIn && (answered.length > 0 || open.length > 0) && (
         <section className="group">

@@ -1,8 +1,8 @@
 import React from 'react';
-import { CloudOff, Send } from 'lucide-react';
+import { CircleCheck, CloudOff, Send, Smartphone, TriangleAlert } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
-import { punchText } from '../i18n/record.ts';
+import { punchText, wayText } from '../i18n/record.ts';
 import type { LogForm } from '../field/types.ts';
 import { isStarted } from '../field/log.ts';
 import type { Field, Notice } from '../state/useField.ts';
@@ -19,51 +19,22 @@ const NOTICE_TEXT: Record<Notice, TextKey> = {
   place_failed: 'clock.placeFailed',
 };
 
-/** What is still on this device, why, and the one thing to press about it. */
-const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignIn: () => void }> = ({
-  field, draft, online, onSignIn,
-}) => {
+/** What is still on this phone, when it is at the office, and the one thing to press about it. */
+const SyncBar: React.FC<{ field: Field; draft: LogForm; onSignIn: () => void }> = ({ field, draft, onSignIn }) => {
   const { t, format } = useLanguage();
-  const { waiting, sending, locating, stoppedBy, notice, unkept } = field;
+  const { way, sending, locating, stoppedBy, notice, unkept } = field;
   // Each line says how far the punch got, in the office's own answer or none.
   const lost = unkept.map((punch) => `${punchText(punch, t, format)} - ${t(STATE_TEXT[punch.state === 'needs_place' ? 'waiting' : punch.state])}`).join('\n');
   const allStored = unkept.every((punch) => punch.state === 'stored');
-  const signedIn = field.visit === null;
-  const mustSignIn = signedIn && online && waiting > 0 && stoppedBy?.kind === 'signin';
-  const here = field.onlyHere + Number(isStarted(draft)) + draft.photos.length;
+  const mustSignIn = way.says === 'waiting' && stoppedBy?.kind === 'signin';
+  const done = way.says === 'atOffice';
+  const Icon = done ? CircleCheck : way.says.startsWith('noSignal') ? CloudOff : way.says === 'notStored' ? TriangleAlert : Smartphone;
+  const trouble = way.says === 'waiting' && !sending && stoppedBy;
 
-  let body: React.ReactNode = null;
-  if (locating) {
-    body = <p>{t('sync.locating')}</p>;
-  } else if (!online) {
-    body = (
-      <p>
-        <CloudOff size={18} aria-hidden="true" /> <strong>{t('sync.noSignal')}.</strong>
-        {waiting > 0 && ` ${t('sync.whenSignal')}`}
-      </p>
-    );
-  } else if (sending) {
-    body = <p>{t('sync.sending')}</p>;
-  } else if (mustSignIn) {
-    body = (
-      <>
-        <p>{t('problem.signin')}</p>
-        <Button look="dark" onClick={onSignIn}>{t('sync.signIn')}</Button>
-      </>
-    );
-  } else if (signedIn && waiting > 0) {
-    body = (
-      <>
-        <div>
-          <p>{stoppedBy ? t(problemKey(stoppedBy)) : t('sync.waiting')}</p>
-          {stoppedBy && <ProblemDetail problem={stoppedBy} />}
-        </div>
-        <Button look="dark" onClick={() => void field.send({ ask: true })}>
-          <Send size={18} aria-hidden="true" /> {t('sync.sendNow')}
-        </Button>
-      </>
-    );
-  }
+  let line = wayText(way, t);
+  if (done && isStarted(draft)) line += ` ${t('way.draft')}`;
+  if (locating) line = t('sync.locating');
+  else if (way.says === 'waiting' && sending) line = `${t('sync.sending')} ${line}`;
 
   return (
     <div className="sync" aria-live="polite">
@@ -83,13 +54,19 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
           <Button look="quiet" onClick={field.clearNotice}>{t('sync.ok')}</Button>
         </div>
       )}
-      {body && <div className="sync-row">{body}</div>}
-      {here > 0 && (
-        <div className="sync-row sync-here">
-          <p>
-            <strong>{here === 1 ? t('sync.onlyHereOne') : t('sync.onlyHereMany', { count: here })}</strong>
-            {' '}{t(field.lasting === false ? 'sync.mayClear' : 'sync.doNotClear')}
-          </p>
+      {line && (
+        <div className={`sync-row sync-way${done ? ' sync-done' : ''}`}>
+          <div>
+            <p><Icon size={20} aria-hidden="true" /> {line}</p>
+            {trouble && <p>{t(problemKey(trouble))}</p>}
+            {trouble && <ProblemDetail problem={trouble} />}
+          </div>
+          {mustSignIn && !sending && <Button look="dark" onClick={onSignIn}>{t('sync.signIn')}</Button>}
+          {way.says === 'waiting' && !mustSignIn && !sending && !locating && (
+            <Button look="dark" onClick={() => void field.send({ ask: true })}>
+              <Send size={18} aria-hidden="true" /> {t('sync.sendNow')}
+            </Button>
+          )}
         </div>
       )}
     </div>

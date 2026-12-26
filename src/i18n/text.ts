@@ -25,6 +25,8 @@ export interface Format {
   time(date: Date | string): string;
   weekday(date: Date): string;
   day(date: Date | string): string;
+  /** A date without its year, as Dec 7. */
+  dayMonth(date: Date): string;
   dayTime(date: Date | string): string;
   hours(value: number): string;
 }
@@ -39,6 +41,7 @@ export function formatter(lang: Lang): Format {
     time: show({ hour: 'numeric', minute: '2-digit' }),
     weekday: show({ weekday: 'short' }),
     day: show({ weekday: 'long', month: 'long', day: 'numeric' }),
+    dayMonth: show({ month: 'short', day: 'numeric' }),
     dayTime: show({ weekday: 'short', hour: 'numeric', minute: '2-digit' }),
     hours: (value) => {
       const minutes = Math.round(value * 60);

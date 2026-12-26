@@ -23,6 +23,8 @@ import { DeviceFullError, PUNCH_RESERVE, deviceLock, recordList, windowShare } f
 import { markAhead, markClock } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { Claim, JobRef, LogForm, LogRecord, OpenShift, PhotoSend, Punch, Sendable } from '../field/types.ts';
+import { wayToOffice } from '../field/waiting.ts';
+import type { Way } from '../field/waiting.ts';
 import { answerLog, logsToConfirm, shownLogs } from '../field/unsigned.ts';
 import type { ClockStatus, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
@@ -44,6 +46,8 @@ export interface Field {
   logs: LogRecord[];
   requests: RequestRecord[];
   waiting: number;
+  /** What is on its way to the office, of everything this worker has on this phone. Without a sign-in only how many. */
+  way: Way;
   /** Punches somebody added without signing in, which the worker has not answered for yet. Empty without a sign-in. */
   toConfirm: Punch[];
   /** Daily logs added the same way, not answered for yet. */
@@ -389,6 +393,10 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const shown = useMemo(() => shownLogs(logs, visit), [logs, visit]);
   const mine = useMemo(() => (visit === null ? requests : []), [requests, visit]);
   const { punches } = view;
+  const asked = visit === null ? logsToConfirm(logs) : [];
+  const way = wayToOffice({
+    punches: punchList.read(), logs, requests, online, signedIn, asks: view.toConfirm.length + asked.length > 0,
+  });
 
   return {
     visit,
@@ -399,8 +407,9 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     logs: shown,
     requests: mine,
     waiting: [...punches, ...shown, ...mine].filter(isWaiting).length,
+    way,
     toConfirm: view.toConfirm,
-    logsToConfirm: visit === null ? logsToConfirm(logs) : [],
+    logsToConfirm: asked,
     answer,
     held: view.held,
     office: view.office,

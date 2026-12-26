@@ -68,9 +68,9 @@ test('the worker is always spoken to as "tú"', () => {
 });
 
 test('values are filled in, and an unknown one is left visible', () => {
-  assert.equal(translate('en', 'sync.onlyHereMany', { count: 3 }), '3 records exist only on this device.');
-  assert.equal(translate('es', 'sync.onlyHereMany', { count: 3 }), 'Hay 3 registros que están solo en este aparato.');
-  assert.equal(translate('en', 'sync.onlyHereMany'), '{count} records exist only on this device.');
+  assert.equal(translate('en', 'log.photosStuck', { count: 3 }), 'Photos that did not get there: 3');
+  assert.equal(translate('es', 'log.photosStuck', { count: 3 }), 'Fotos que no llegaron: 3');
+  assert.equal(translate('en', 'log.photosStuck'), 'Photos that did not get there: {count}');
 });
 
 test('the first language is the saved one, then the language of the phone', () => {

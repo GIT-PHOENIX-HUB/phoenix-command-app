@@ -2,6 +2,7 @@
 import type { LogForm, Punch, PunchReason } from '../field/types.ts';
 import type { Older } from '../field/older.ts';
 import type { RequestKind } from '../field/requests.ts';
+import type { Counts, Way, WaySays } from '../field/waiting.ts';
 import { needsLook } from '../field/timeclock.ts';
 import { dayFromKey } from '../field/worktime.ts';
 import { jobName } from '../field/job.ts';
@@ -9,6 +10,38 @@ import type { Format, TextValues } from './text.ts';
 import type { TextKey } from './translations.ts';
 
 type Translate = (key: TextKey, values?: TextValues) => string;
+
+const COUNT_TEXT: Record<keyof Counts, { one: TextKey; many: TextKey }> = {
+  punches: { one: 'count.punchOne', many: 'count.punchMany' },
+  logs: { one: 'count.logOne', many: 'count.logMany' },
+  requests: { one: 'count.requestOne', many: 'count.requestMany' },
+  photos: { one: 'count.photoOne', many: 'count.photoMany' },
+  voice: { one: 'count.voiceOne', many: 'count.voiceMany' },
+};
+
+const WAY_TEXT: Record<Exclude<WaySays, 'nothing'>, TextKey> = {
+  noSignal: 'way.noSignal',
+  noSignalSignIn: 'way.noSignalSignIn',
+  noSignalNothing: 'way.noSignalNothing',
+  signIn: 'way.signIn',
+  answer: 'way.answer',
+  waiting: 'way.waiting',
+  notStored: 'way.notStored',
+  atOffice: 'way.atOffice',
+};
+
+/** Records counted in words: "3 punches, 1 log". */
+export const countText = (counts: Counts, t: Translate): string => (
+  (Object.keys(COUNT_TEXT) as (keyof Counts)[])
+    .filter((kind) => counts[kind] > 0)
+    .map((kind) => t(COUNT_TEXT[kind][counts[kind] === 1 ? 'one' : 'many'], { count: counts[kind] }))
+    .join(', ')
+);
+
+/** The one line about what waits. Empty when there is nothing to say. */
+export const wayText = ({ says, counts }: Way, t: Translate): string => (
+  says === 'nothing' ? '' : t(WAY_TEXT[says], { what: countText(counts, t) })
+);
 
 export const REASON_TEXT: Record<PunchReason, TextKey> = {
   shift_start: 'reason.shift_start',

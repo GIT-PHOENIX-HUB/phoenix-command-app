@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, Plus, Send, X } from 'lucide-react';
 import JobPicker from '../components/JobPicker';
 import VoiceDictationButton from '../components/VoiceDictationButton';
 import VoiceNotes from '../components/VoiceNotes';
-import { Button, Card, Choice, CopyButton, Field, HandIn, Message, ProblemDetail, StateBadge } from '../components/ui';
+import { Button, Card, Choice, CopyButton, Field, HandIn, Message, OnlyHereNote, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob } from '../field/job.ts';
 import { emptyLog, isStarted, signedAs, stillNeeded } from '../field/log.ts';
 import type { LogNeed } from '../field/log.ts';
@@ -57,6 +57,16 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
     ...current,
     items: current.items.map((item, at) => (at === index ? { ...item, ...change } : item)),
   }));
+
+  // A log nobody has started is about the job the worker is on now.
+  const onNow = field.state.job;
+  const filled = useRef(false);
+  useEffect(() => {
+    // Once, so a worker who empties the field to type another job is left alone.
+    if (filled.current || !onNow) return;
+    filled.current = true;
+    if (!isStarted(form) && !form.job) onForm((current) => (current.job || isStarted(current) ? current : { ...current, job: onNow }));
+  }, [onNow, form, onForm]);
 
   const day = dayFromKey(form.date);
   const clockHours = form.job && day
@@ -115,7 +125,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
   return (
     <div className="screen log">
       <h1>{t('log.title')}</h1>
-      <HandIn records={field.logs} kind="log" />
+      {draft.hidden && <Message tone="info">{t('log.hidden')}</Message>}
       {isStarted(form) && draft.kept && <p className="help">{t('log.saved')}</p>}
       {!draft.kept && (
         <Message tone="warn">
@@ -140,7 +150,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
       ))}
       {kept && past[0] && (
         <Message tone={past[0].state === 'stored' ? 'good' : 'info'}>
-          <p><strong>{t('log.kept')}</strong> <StateBadge state={past[0].state} /></p>
+          <p><strong>{t(past[0].state === 'stored' ? 'log.atOffice' : 'log.kept')}</strong> <StateBadge state={past[0].state} /></p>
           {past[0].state === 'received' && <p>{t('state.receivedHelp')}</p>}
         </Message>
       )}
@@ -282,6 +292,8 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
       </div>
 
       <Card title={t('log.past')}>
+        <HandIn records={field.logs} kind="log" />
+        <OnlyHereNote count={field.onlyHere} lasting={field.lasting} />
         {past.length === 0 && <p>{t('log.pastNone')}</p>}
         {field.visit === null && past.some((log) => log.state === 'received') && (
           <Message tone="info">
@@ -308,10 +320,18 @@ const SpokenText: React.FC<{
   const onActive = useCallback((active: boolean) => {
     onSpeaking((current) => (active ? name : current === name ? null : current));
   }, [name, onSpeaking]);
+  // As tall as its words, so a long log can be read whole before it goes.
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const area = box.current;
+    if (!area) return;
+    area.style.height = 'auto';
+    area.style.height = `${area.scrollHeight + area.offsetHeight - area.clientHeight}px`;
+  }, [value]);
   return (
     <>
       <Field label={label} help={help}>
-        {(ids) => <textarea {...ids} rows={4} value={value} onChange={(event) => { const text = event.target.value; onChange(() => text); }} />}
+        {(ids) => <textarea {...ids} ref={box} rows={4} value={value} onChange={(event) => { const text = event.target.value; onChange(() => text); }} />}
       </Field>
       <VoiceDictationButton
         field={label}

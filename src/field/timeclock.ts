@@ -490,9 +490,26 @@ export interface WorkDay {
   ahead: boolean;
 }
 
-export function weekDays(punches: Punch[], now: Date): WorkDay[] {
+/** The Monday of this week, or of the week `back` weeks before it. */
+export const mondayOf = (now: Date, back = 0): Date => dayStart(weekStart(now), -7 * back);
+
+/**
+ * The punches of one week, in the order they were pressed. A changed clock can
+ * give one an earlier time than the one before it; it stays with the week in
+ * which it was pressed, so none is on two lists and none is on no list.
+ */
+export function weekPunches(punches: Punch[], now: Date, back = 0): Punch[] {
+  const first = (weeks: number) => {
+    const index = punches.findIndex((punch) => new Date(punch.at) >= mondayOf(now, weeks));
+    return index < 0 ? punches.length : index;
+  };
+  return punches.slice(first(back), back === 0 ? undefined : first(back - 1));
+}
+
+/** The seven days of this week, or of an earlier one. The hours are counted the same way in each. */
+export function weekDays(punches: Punch[], now: Date, back = 0): WorkDay[] {
   const list = stretches(punches, now);
-  const monday = weekStart(now);
+  const monday = mondayOf(now, back);
   const today = dayStart(now).getTime();
   return Array.from({ length: 7 }, (_, index) => {
     const date = dayStart(monday, index);

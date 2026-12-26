@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Clock, Coffee, LogIn, LogOut, MapPinOff, Repeat, Sunrise } from 'lucide-react';
 import { OFFICE_FLAGS } from '../api/contracts.ts';
 import type { Problem } from '../api/errors.ts';
@@ -7,13 +7,13 @@ import ConfirmButton from '../components/ConfirmButton';
 import JobPicker from '../components/JobPicker';
 import LateNote from '../components/LateNote';
 import MissedPunch from '../components/MissedPunch';
-import { Button, Card, CopyButton, HandInPunches, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
+import { Button, Card, CopyButton, HandIn, HandInPunches, LookBadge, Message, OnlyHereNote, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob, jobName } from '../field/job.ts';
 import { lateOnDay } from '../field/late.ts';
-import { beganEarlier, breakNeedsAnswer, needsLook, weekDays } from '../field/timeclock.ts';
+import { beganEarlier, breakNeedsAnswer, mondayOf, needsLook, weekDays, weekPunches } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { JobRef, Punch } from '../field/types.ts';
-import { weekStart } from '../field/worktime.ts';
+import { dayStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
 import { punchText, REASON_TEXT } from '../i18n/record.ts';
 import type { TextKey } from '../i18n/translations.ts';
@@ -30,7 +30,7 @@ export const ClockFace: React.FC<{ state: ClockState; unsaved?: Punch | null }> 
   if (unsaved) {
     return (
       <div className="face face-unsaved">
-        <p className="face-status">{t('clock.notSaved')}</p>
+        <p className="face-status" role="status">{t('clock.notSaved')}</p>
         <p className="face-job">{t(REASON_TEXT[unsaved.reason])}: {format.dayTime(unsaved.at)}</p>
         <p>{t('clock.notSavedHelp')}</p>
       </div>
@@ -38,7 +38,7 @@ export const ClockFace: React.FC<{ state: ClockState; unsaved?: Punch | null }> 
   }
   return (
     <div className={`face face-${state.status}`}>
-      <p className="face-status">{t(STATUS_TEXT[state.status])}</p>
+      <p className="face-status" role="status">{t(STATUS_TEXT[state.status])}</p>
       {state.job && <p className="face-job">{jobName(state.job)}</p>}
       {state.since && state.status !== 'out' && <p>{t('clock.since', { time: breakNeedsAnswer(state, new Date()) || beganEarlier(state, new Date()) ? format.dayTime(state.since) : format.time(state.since) })}</p>}
     </div>
@@ -89,6 +89,16 @@ const LateLine: React.FC = () => {
   return <span className="late-line"><Clock size={16} aria-hidden="true" /> {t('late.badge')}</span>;
 };
 
+/** Opens in front of the worker, wherever on the screen the button was, and is read aloud first. */
+const PickerTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    title.current?.focus({ preventScroll: true });
+    title.current?.scrollIntoView({ block: 'start' });
+  }, []);
+  return <h2 ref={title} tabIndex={-1} className="picker-title">{children}</h2>;
+};
+
 interface ClockScreenProps {
   field: Field;
   scheduled: JobRef[];
@@ -104,14 +114,19 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
   const [moving, setMoving] = useState(false);
   const [fresh, setFresh] = useState(false);
 
-  const days = weekDays(field.punches, now);
-  const monday = weekStart(now);
-  // In the order they were pressed. A changed clock can give one an earlier time than the one before it.
-  const firstThisWeek = field.punches.findIndex((punch) => new Date(punch.at) >= monday);
-  const week = firstThisWeek < 0 ? [] : field.punches.slice(firstThisWeek).reverse();
+  /** 0 is this week, and the clock works. 1 is last week, to look at only. */
+  const [back, setBack] = useState<0 | 1>(0);
+  const [noJob, setNoJob] = useState(false);
+
+  const last = back === 1;
+  const days = weekDays(field.punches, now, back);
+  const monday = mondayOf(now, back);
+  const week = weekPunches(field.punches, now, back).reverse();
   const total = days.reduce((sum, day) => sum + day.hours, 0);
   const looks = days.reduce((sum, day) => sum + day.looks, 0);
-  const late = field.late.filter((punch) => new Date(punch.at) >= monday);
+  const lateSince = (from: Date) => field.late.filter((punch) => new Date(punch.at) >= from);
+  const late = last ? lateSince(monday).filter((punch) => new Date(punch.at) < mondayOf(now)) : lateSince(monday);
+  const lastHasOne = !last && signedIn && (lateSince(mondayOf(now, 1)).length > late.length || weekDays(field.punches, now, 1).some((day) => day.looks > 0));
   const lateIds = new Set(late.map((punch) => punch.id));
   const lateElsewhere = late.filter((punch) => !punch.here).sort((one, other) => Date.parse(other.at) - Date.parse(one.at));
   const oldBreak = breakNeedsAnswer(state, now);
@@ -122,16 +137,25 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
       setMoving(false);
       setFresh(false);
       setJob(null);
-      window.scrollTo(0, 0); // The new status is the answer to the press.
+      setNoJob(false);
+      document.getElementById('main')?.focus({ preventScroll: true }); // The pressed button is gone.
     }
+    window.scrollTo(0, 0); // The new status is the answer to the press, or the words on why there is none.
+  };
+  /** Always open to press: a pale button that does nothing says nothing. */
+  const withJob = (action: ClockAction) => {
+    if (chosen) void press(action, chosen);
+    else setNoJob(true);
   };
 
+  const lastDates = t('clock.lastWeekDates', { first: format.dayMonth(monday), last: format.dayMonth(dayStart(monday, 6)) });
   const copy = () => [
+    ...(last ? [lastDates] : []),
     ...[...week].reverse().map((punch) => punchText(punch, t, format)),
     ...(signedIn ? [`${t('clock.total')}: ${format.hours(total)}${looks ? ` (${t('look.badge')})` : ''}`] : []),
   ].join('\n');
 
-  const picker = <JobPicker value={job} onChange={setJob} scheduled={scheduled} recent={recent} />;
+  const picker = <JobPicker value={job} onChange={(next) => { setJob(next); setNoJob(false); }} scheduled={scheduled} recent={recent} missing={noJob} />;
   const chosen = cleanJob(job);
 
   return (
@@ -147,7 +171,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
             <>
               <h2>{t('job.choose')}</h2>
               {picker}
-              <Button look="primary" big disabled={!chosen} onClick={() => void press('start', chosen)}>
+              <Button look="primary" big onClick={() => withJob('start')}>
                 <LogIn size={22} aria-hidden="true" /> {t('clock.start')}
               </Button>
             </>
@@ -155,29 +179,28 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
 
           {state.status === 'in' && fresh && (
             <>
-              <h2>{t('clock.restartTitle')}</h2>
+              <PickerTitle>{t('clock.restartTitle')}</PickerTitle>
               <p>{t('clock.restartHelp')}</p>
               {picker}
-              <Button look="primary" big disabled={!chosen} onClick={() => void press('restart', chosen)}>
+              <Button look="primary" big onClick={() => withJob('restart')}>
                 <Sunrise size={22} aria-hidden="true" /> {t('clock.restart')}
               </Button>
-              <Button big onClick={() => { setFresh(false); setJob(null); }}>{t('clock.cancel')}</Button>
+              <Button big onClick={() => { setFresh(false); setJob(null); setNoJob(false); }}>{t('clock.cancel')}</Button>
             </>
           )}
 
           {state.status !== 'out' && moving && !fresh && (
             <>
-              <h2>{t('job.choose')}</h2>
+              <PickerTitle>{t('job.choose')}</PickerTitle>
               {picker}
               <Button
                 look="primary"
                 big
-                disabled={!chosen}
-                onClick={() => void press(state.status === 'in' ? 'switch' : 'resume', chosen)}
+                onClick={() => withJob(state.status === 'in' ? 'switch' : 'resume')}
               >
                 <Repeat size={22} aria-hidden="true" /> {t('clock.switchTo')}
               </Button>
-              <Button big onClick={() => { setMoving(false); setJob(null); }}>{t('clock.cancel')}</Button>
+              <Button big onClick={() => { setMoving(false); setJob(null); setNoJob(false); }}>{t('clock.cancel')}</Button>
             </>
           )}
 
@@ -232,12 +255,22 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
               </ConfirmButton>
             </>
           )}
-          <MissedPunch field={field} />
+          {/* Not beside a choice that is already open. */}
+          {!moving && !fresh && <MissedPunch field={field} />}
           <p className="help">{t('clock.privacy')}</p>
         </Card>
 
         <div>
-          {signedIn && <Card title={t('clock.week')}>
+          {signedIn && (
+            <div className="seg week-pick" role="group" aria-label={t('clock.whichWeek')}>
+              <button type="button" aria-pressed={!last} onClick={() => setBack(0)}>{t('clock.week')}</button>
+              <button type="button" aria-pressed={last} onClick={() => setBack(1)}>
+                {lastHasOne && <Clock size={18} aria-hidden="true" />} {t('clock.lastWeek')}
+              </button>
+            </div>
+          )}
+          {lastHasOne && <p className="late-line"><Clock size={16} aria-hidden="true" /> {t('late.lastWeek')}</p>}
+          {signedIn && <Card title={last ? lastDates : t('clock.week')}>
             <ol className="week">
               {days.map((day) => ({ ...day, late: lateOnDay(late, day.date).length > 0 })).map((day) => (
                 <li key={day.date.toISOString()} className={`${day.today ? 'today' : day.ahead ? 'ahead' : ''}${day.late ? ' late' : ''}`.trim()}>
@@ -258,8 +291,10 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
             <p className="help">{t('home.countedHere')}</p>
           </Card>}
 
-          <Card title={t(signedIn ? 'clock.punches' : 'unsigned.punches')}>
-            {field.punches.some((punch) => punch.state === 'received') && (
+          <Card title={t(!signedIn ? 'unsigned.punches' : last ? 'clock.punchesLast' : 'clock.punches')}>
+            {!last && <HandIn records={field.punches} kind="clock" />}
+            {!last && <OnlyHereNote count={field.onlyHere} lasting={field.lasting} />}
+            {!last && field.punches.some((punch) => punch.state === 'received') && (
               <Message tone="info">
                 <p>{t('state.receivedHelp')}</p>
                 {signedIn && <Button look="quiet" onClick={() => void field.sendUnstored('punches')}>{t('state.sendAgain')}</Button>}
@@ -281,7 +316,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                 ))}
               </ul>
             )}
-            {week.length === 0 ? <p>{t(signedIn ? 'clock.punchesNone' : 'unsigned.punchesNone')}</p> : (
+            {week.length === 0 ? <p>{t(!signedIn ? 'unsigned.punchesNone' : last ? 'clock.punchesNoneLast' : 'clock.punchesNone')}</p> : (
               <>
                 <ul className="rows">
                   {week.map((punch) => (
@@ -303,7 +338,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                           <p>{t('state.refusedHelp')}</p>
                           <OfficeHas problem={punch.problem} />
                           <ProblemDetail problem={punch.problem} />
-                          <Button look="quiet" onClick={() => void field.sendAgain(punch.id)}>{t('problem.retry')}</Button>
+                          {!last && <Button look="quiet" onClick={() => void field.sendAgain(punch.id)}>{t('problem.retry')}</Button>}
                         </div>
                       )}
                     </li>

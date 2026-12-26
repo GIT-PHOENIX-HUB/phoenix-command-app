@@ -6,6 +6,8 @@
 //
 //   npm run test:screens
 //
+// ONLY=phone-en-today,review-es runs some of them. With their own STAND_IN_PORT and SCREENS_PORT several runs can go at the same time.
+//
 // It builds the app with the made-up worker of tests/browser/, starts the
 // stand-in gateway and a server with the production security headers, and
 // leaves its pictures in .run/screens/. Needs Playwright and its browser:
@@ -29,7 +31,7 @@ const GATEWAY_PORT = Number(process.env.STAND_IN_PORT) || 9361;
 const APP_PORT = Number(process.env.SCREENS_PORT) || 9362;
 const GATEWAY = `http://127.0.0.1:${GATEWAY_PORT}`;
 const APP = `http://127.0.0.1:${APP_PORT}`;
-const BUILD = resolve(root, '.run/screens-app');
+const BUILD = resolve(root, `.run/screens-app-${APP_PORT}`);
 const SHOTS = resolve(root, process.env.SHOTS || '.run/screens');
 
 const VIEWS = [
@@ -113,12 +115,12 @@ async function walk(browser, standIn, { view, lang, connected, deep, dark = fals
         small: [...document.querySelectorAll('button, a[href], input:not([type=radio]):not([type=checkbox]):not([type=file]), textarea, summary, .choice-row label, .check')]
           .filter(visible)
           .map((element) => ({ text: element.textContent.trim().slice(0, 30) || element.getAttribute('aria-label') || element.type, box: element.getBoundingClientRect() }))
-          .filter(({ box }) => box.width > 1 && (box.height < 44 || box.width < 44))
+          .filter(({ box }) => box.width > 1 && (box.height < 47.5 || box.width < 47.5))
           .map(({ text, box }) => `${text} ${Math.round(box.width)}x${Math.round(box.height)}`),
       };
     });
     assert.ok(wide <= 0, `${label} ${name}: the page is ${wide}px too wide`);
-    assert.deepEqual(small.filter((text) => !text.startsWith(t('app.skip'))), [], `${label} ${name}: touch targets under 44px`);
+    assert.deepEqual(small.filter((text) => !text.startsWith(t('app.skip'))), [], `${label} ${name}: touch targets under 48px`);
     shot += 1;
     await page.screenshot({ path: join(SHOTS, `${label}-${String(shot).padStart(2, '0')}-${name}.png`), fullPage: !process.env.VIEW_ONLY });
   };
@@ -376,7 +378,7 @@ async function walk(browser, standIn, { view, lang, connected, deep, dark = fals
       await page.getByLabel(t('log.techSign')).check();
       await check('log-alone');
       await button(t('log.send')).click();
-      await page.getByText(t('log.kept')).waitFor();
+      await page.getByText(t('log.kept')).or(page.getByText(t('log.atOffice'))).first().waitFor();
       await page.locator('.message .badge-received').waitFor();
       const [log] = standIn.state.writes.filter((write) => write.path === '/v1/dailylog');
       assert.match(log.sent.flags, /Lead has not signed/);

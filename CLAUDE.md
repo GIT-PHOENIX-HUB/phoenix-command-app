@@ -17,6 +17,7 @@ npm run check              # typecheck + lint + tests; must pass before every co
 npm run build              # fails fast when a setting is missing or wrong
 npm run verify:production  # checks dist/: security policy, routes, no test data
 npm run test:screens       # every screen in a browser, with made-up data
+npm run test:whole-day     # one working day without a signal, small phones, both languages, large text
 ```
 
 Node 22.18 or newer: the tests import the TypeScript files directly.
@@ -32,6 +33,7 @@ Node 22.18 or newer: the tests import the TypeScript files directly.
   phone first. `outbox.ts` and `sending.ts` decide what goes when.
 - `src/me/`, `src/learn/`, `src/office/`: goals, notes, ideas, journal,
   progress, lessons, billing check. No screen code in them.
+- `src/field/waiting.ts`: the one line that says what still waits and when the office has it.
 - `src/i18n/translations.ts`: every word, in English and Spanish.
 - `tests/*.test.js`: `node --test`. `tests/browser/`: the made-up worker, the
   stand-in gateway and the browser walks. `tests/live/`: against the real

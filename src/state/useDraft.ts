@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { draftKey, readDraft, saveDraft } from '../field/draft.ts';
 import { isStarted } from '../field/log.ts';
-import { isParkedKey, openParked, openPlace, parkedLogs, parkedOwner } from '../field/parked.ts';
+import { hiddenLog, isParkedKey, openParked, openPlace, parkedLogs, parkedOwner } from '../field/parked.ts';
 import type { Parked } from '../field/parked.ts';
 import type { LogForm } from '../field/types.ts';
 
@@ -17,6 +17,8 @@ export interface DraftState {
   catchUp: () => boolean;
   /** Unfinished logs of this worker that are not the one on the screen. */
   parked: Parked[];
+  /** Without a sign-in: a log this worker started is on this phone and not shown. */
+  hidden: boolean;
   /** Puts one of them on the screen. Nothing happens while another log is being written. */
   openParked: (slot: string) => void;
 }
@@ -77,6 +79,7 @@ export function useDraft(person: string, visit: string | null, empty: () => LogF
     return true;
   }, [owner, show]);
 
+  const hidden = useMemo(() => visit !== null && hiddenLog(localStorage, person, visit), [person, visit]);
   const [parked, setParked] = useState<Parked[]>([]);
   const lookForParked = useCallback(() => setParked(visit === null ? parkedLogs(localStorage, person) : []), [person, visit]);
 
@@ -103,6 +106,7 @@ export function useDraft(person: string, visit: string | null, empty: () => LogF
     clearReplaced: () => setReplaced(null),
     catchUp,
     parked,
+    hidden,
     openParked: (slot) => {
       const save = openParked(localStorage, person, slot);
       if (save?.kept) show(save.draft.version, save.draft.form, true);

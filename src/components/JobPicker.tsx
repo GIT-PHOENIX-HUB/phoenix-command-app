@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { Check } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { JobRef } from '../field/types.ts';
 
@@ -7,9 +8,11 @@ interface JobPickerProps {
   onChange: (job: JobRef | null) => void;
   scheduled: JobRef[];
   recent: JobRef[];
+  /** Said right at the field, and the field is where the worker goes next. */
+  missing?: boolean;
 }
 
-const JobPicker: React.FC<JobPickerProps> = ({ value, onChange, scheduled, recent }) => {
+const JobPicker: React.FC<JobPickerProps> = ({ value, onChange, scheduled, recent, missing = false }) => {
   const { t } = useLanguage();
   const id = useId();
   const scheduledIds = new Set(scheduled.map((job) => job.id));
@@ -28,12 +31,15 @@ const JobPicker: React.FC<JobPickerProps> = ({ value, onChange, scheduled, recen
           autoComplete="off"
           enterKeyHint="done"
           maxLength={100}
+          aria-invalid={missing}
+          aria-describedby={missing ? `${id}-missing` : undefined}
           value={value?.id ?? ''}
           onChange={(event) => {
             const typed = event.target.value;
             onChange(typed.trim() ? { id: typed, title: '' } : null);
           }}
         />
+        {missing && <p id={`${id}-missing`} className="look-line" role="alert">{t('clock.rule.job_needed')}</p>}
       </div>
       {groups.map((group) => (
         <div key={group.label} role="group" aria-label={group.label}>
@@ -47,7 +53,7 @@ const JobPicker: React.FC<JobPickerProps> = ({ value, onChange, scheduled, recen
                 aria-pressed={value?.id === job.id}
                 onClick={() => onChange(job)}
               >
-                <strong>{job.title || job.id}</strong>
+                <strong>{value?.id === job.id && <Check size={18} aria-hidden="true" />}{job.title || job.id}</strong>
                 {job.title && job.title !== job.id && <span>{job.id}</span>}
               </button>
             ))}
