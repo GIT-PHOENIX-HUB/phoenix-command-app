@@ -5,7 +5,7 @@ import test from 'node:test';
 import { buildDailyLog, buildJobSwitch, buildTimePunch, readClockStatus, readPunchReceipt } from '../src/api/contracts.ts';
 import { GatewayProblem } from '../src/api/errors.ts';
 import { leaving, onlyHere } from '../src/field/leaving.ts';
-import { emptyLog, stillNeeded } from '../src/field/log.ts';
+import { emptyLog, signedAs, stillNeeded } from '../src/field/log.ts';
 import { offlineOwner, openFor } from '../src/field/owner.ts';
 import { emptyRequest, requestFrom } from '../src/field/requests.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
@@ -279,4 +279,11 @@ test('trouble on the phone after the office stored a record leaves the record st
   await assert.rejects(run(), /this device is full/, 'and the trouble is passed on, to be said on the screen');
   const [kept] = list.read();
   assert.deepEqual([kept.state, kept.problem, kept.officeId], ['stored', null, 'office-1']);
+});
+
+test('a log is signed in the name of the worker whose phone copy it is, never a typed one', () => {
+  const typed = logForm({ techName: 'Sample Lead' });
+  const body = buildDailyLog(logRecord({ form: signedAs(typed, 'Sample Tech') }));
+  assert.match(body.flags, /Signed by technician: Sample Tech$/m);
+  assert.doesNotMatch(body.flags, /Sample Lead/);
 });

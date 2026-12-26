@@ -366,7 +366,7 @@ async function walk(browser, standIn, { view, lang, connected, deep, dark = fals
 
       // A log written alone goes without anybody signing as a lead.
       await open('log');
-      assert.equal(await page.getByLabel(translate(lang, 'log.techName'), { exact: true }).count(), 1);
+      assert.equal(await page.locator('.log input[type=text]').count(), 2, 'no name to type: only the job and the crew');
       assert.equal(await page.locator('input[type=checkbox]').count(), 1, 'one signature: the worker\'s own');
       await page.getByRole('button', { name: /Test Customer Alpha/ }).first().click();
       await page.getByLabel(t('log.hours'), { exact: true }).fill('8');

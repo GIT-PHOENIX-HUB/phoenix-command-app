@@ -29,6 +29,9 @@ export function isStarted(form: LogForm): boolean {
   );
 }
 
+/** The log as it is sent: signed in the name of the worker whose phone copy it is, whatever an older draft held. */
+export const signedAs = (form: LogForm, name: string): LogForm => ({ ...form, techName: name });
+
 export type LogNeed = 'date' | 'job' | 'hours' | 'crew' | 'work' | 'signs';
 
 export function stillNeeded(form: LogForm): LogNeed[] {

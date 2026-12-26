@@ -5,7 +5,7 @@ import VoiceDictationButton from '../components/VoiceDictationButton';
 import VoiceNotes from '../components/VoiceNotes';
 import { Button, Card, Choice, CopyButton, Field, HandIn, Message, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob } from '../field/job.ts';
-import { emptyLog, isStarted, stillNeeded } from '../field/log.ts';
+import { emptyLog, isStarted, signedAs, stillNeeded } from '../field/log.ts';
 import type { LogNeed } from '../field/log.ts';
 import { keepPhoto, readPhoto } from '../field/photos.ts';
 import { fileCount } from '../field/attachments.ts';
@@ -80,7 +80,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
   const send = async () => {
     // Another window may have sent this log already.
     if (draft.catchUp()) return;
-    const ready = { ...form, job: cleanJob(form.job) };
+    const ready = signedAs({ ...form, job: cleanJob(form.job) }, person.name);
     const missing = stillNeeded(ready);
     setNeeds(missing);
     setKept(false);
@@ -262,9 +262,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
           </Card>
 
           <Card title={t('log.sign')}>
-            <Field label={t('log.techName')}>
-              {(ids) => <input {...ids} type="text" autoCapitalize="words" value={form.techName} onChange={(event) => set('techName', event.target.value)} />}
-            </Field>
+            <p><span className="group-label">{t('log.techName')}</span> <strong>{person.name}</strong></p>
             <label className="check">
               <input type="checkbox" checked={form.techSigned} onChange={(event) => set('techSigned', event.target.checked)} />
               <span>{t('log.techSign')}</span>
