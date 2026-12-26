@@ -94,6 +94,12 @@ test('a punch a full phone lost is said after the app was opened again, until th
     { id: 'p-2', at: second.at, reason: 'shift_end', job: JOB_A.id },
   ]);
   assert.deepEqual(lostPunches(storage, 'tenant/other'), [], 'of this worker only');
+  // What an earlier opening of the app lost stays written down beside what this one holds, each once.
+  const other = memoryStorage();
+  noteLost(other, person, [first]);
+  noteLost(other, person, [second], lostPunches(other, person));
+  noteLost(other, person, [second], lostPunches(other, person));
+  assert.deepEqual(lostPunches(other, person).map((each) => each.id), ['p-1', 'p-2']);
   // The phone kept it after all, or the office stored it: nothing is lost.
   noteLost(storage, person, [second]);
   assert.deepEqual(lostPunches(storage, person).map((each) => each.id), ['p-2']);

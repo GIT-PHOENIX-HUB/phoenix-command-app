@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Clock, Coffee, LogIn, LogOut, MapPinOff, Repeat, Sunrise } from 'lucide-react';
 import { OFFICE_FLAGS } from '../api/contracts.ts';
 import type { Problem } from '../api/errors.ts';
@@ -122,7 +122,8 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent, onL
   const [noJob, setNoJob] = useState(0);
 
   const last = back === 1;
-  useEffect(() => {
+  // Before the screen is painted, so the green line is never seen over last week.
+  useLayoutEffect(() => {
     onLastWeek?.(last);
     return () => onLastWeek?.(false);
   }, [last, onLastWeek]);

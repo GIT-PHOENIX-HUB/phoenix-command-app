@@ -64,11 +64,11 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
   const onNow = useRef<JobRef | null>(null);
   onNow.current = jobToday(field.punches, field.state, now);
   const onNowId = onNow.current?.id ?? '';
-  useEffect(() => renew(today, onNow.current), [today, onNowId, renew]);
+  // Before the screen is painted, so yesterday's date is never seen on a log nobody started.
+  useLayoutEffect(() => renew(today, onNow.current), [today, onNowId, renew]);
 
   const day = dayFromKey(form.date);
-  const otherDay = isStarted(form) && form.date !== today;
-  const notToday = otherDay && (
+  const notToday = form.date !== today && (
     <Message tone="warn">
       <p>{t('log.notToday', { date: day ? format.day(day.toISOString()) : form.date })}</p>
       <Button look="quiet" onClick={() => set('date', today)}>{t('log.useToday')}</Button>

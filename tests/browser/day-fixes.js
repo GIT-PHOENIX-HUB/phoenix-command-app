@@ -137,7 +137,7 @@ const PARTS = {
     const start = dayStart(new Date()).getTime() + 9 * HOUR;
     standIn.state.ahead = start - Date.now();
     const { context, faults, t, format, open, tab, button, later, kept, shot } = await phone(browser, standIn, view, { start });
-    const days = [0, 1, 2, 3].map((more) => dayKey(new Date(start + more * DAY)));
+    const days = [0, 1, 2, 3, 4].map((more) => dayKey(new Date(start + more * DAY)));
     let page;
     const job = () => page.getByLabel(t('job.type')).inputValue();
     const date = () => page.locator('input[type=date]').inputValue();
@@ -164,7 +164,18 @@ const PARTS = {
       await shows(days[0], '', 'before any punch');
       assert.equal(await kept(DRAFT), null, `${view.label}: opening Log keeps no draft`);
 
-      await clockIn('TEST-1001');
+      // Clocked in from another window while Log stays open: the log follows without being opened again.
+      const other = await context.newPage();
+      await other.goto(APP);
+      await other.getByRole('button', { name: t('app.signIn'), exact: true }).tap();
+      await other.getByRole('navigation').getByRole('button', { name: t('nav.clock'), exact: true }).tap();
+      await other.getByLabel(t('job.type')).fill('TEST-1001');
+      await other.getByRole('button', { name: t('clock.start'), exact: true }).tap();
+      await other.locator('.face-in').waitFor();
+      await other.close();
+      await shows(days[0], 'TEST-1001', 'after clocking in, with Log left open');
+      assert.equal(await kept(DRAFT), null, `${view.label}: and still keeps no draft`);
+      await tab('nav.home');
       await tab('nav.log', 'log.title');
       await shows(days[0], 'TEST-1001', 'after clocking in');
       await later(REST_MS);
@@ -193,6 +204,10 @@ const PARTS = {
       await tab('nav.log', 'log.title');
       await shows(days[1], 'TEST-1001', 'the next day, on another job');
       assert.equal(await kept(DRAFT), null, `${view.label}: no draft on the second day either`);
+      // A date put in by hand is said too, before a word is written.
+      await page.locator('input[type=date]').fill(days[0]);
+      await page.getByText(t('log.notToday', { date: format.day(dayStart(new Date(start)).toISOString()) })).first().waitFor();
+      await page.locator('input[type=date]').fill(days[1]);
       // A worker who empties the field to type another job is left alone.
       await page.getByLabel(t('job.type')).fill('');
       await page.waitForTimeout(300);
@@ -238,6 +253,7 @@ const PARTS = {
       await page.locator('.message .badge-stored').waitFor();
       const log = standIn.state.writes.filter((write) => write.path === '/v1/dailylog').map((write) => write.sent);
       assert.deepEqual(log.map((each) => [each.log_date, each.job_id]), [[days[1], 'TEST-1001']], `${view.label}: the log went with the day and job the worker gave it`);
+      await shows(days[2], '', 'right after sending, an empty log of today');
 
       // After a log was sent, the next one is about today again.
       await tab('nav.home');
@@ -250,6 +266,9 @@ const PARTS = {
       await page.locator('.timecard').waitFor();
       await tab('nav.log', 'log.title');
       await shows(days[3], '', 'the day after a log was sent');
+      // Left open over midnight with nothing else changing.
+      await later(DAY);
+      await shows(days[4], '', 'left open over a midnight on which nothing else changed');
       assert.deepEqual(faults, []);
     } catch (error) {
       await shot(`${view.label}-log-stopped-here`).catch(() => undefined);
@@ -460,6 +479,7 @@ const PARTS = {
       await own.waitFor();
       assert.deepEqual(await page.locator('.week li strong').allInnerTexts(), ['0 h 00 m', '8 h 00 m', '0 h 00 m', '0 h 00 m', '0 h 00 m', '0 h 00 m', '0 h 00 m', '8 h 00 m']);
       assert.equal(await own.evaluate((words) => words.closest('.message').nextElementSibling.classList.contains('week')), true, `${view.label}: said right above the hours`);
+      await page.waitForFunction(() => document.querySelector('.sync-done') === null).catch(() => undefined);
       assert.equal(await page.locator('.sync-done').count(), 0, `${view.label}: no green line over hours nobody checked with the office`);
       assert.equal(await page.getByText(t('way.atOffice')).count(), 0);
       await shot(`${view.label}-last-week`);
@@ -469,6 +489,16 @@ const PARTS = {
       await own.waitFor();
       await tab('nav.home');
       await line('atOffice');
+      // With a log being written, the words about it stay over last week, and are not green there.
+      await tab('nav.log', 'log.title');
+      await page.getByLabel(t('log.work'), { exact: true }).fill('Sample words.');
+      await tab('nav.clock', 'clock.title');
+      await page.locator('.sync-done', { hasText: t('way.draft') }).waitFor();
+      await button(t('clock.lastWeek')).tap();
+      await own.waitFor();
+      await page.waitForFunction(() => document.querySelector('.sync-done') === null).catch(() => undefined);
+      assert.equal(await page.locator('.sync-way').innerText().then((words) => words.trim()), t('way.draft'), `${view.label}: only the words about the log`);
+      assert.equal(await page.locator('.sync-done').count(), 0, `${view.label}: and they are not green over last week`);
       assert.deepEqual(faults, []);
     } catch (error) {
       await shot(`${view.label}-week-stopped-here`).catch(() => undefined);
