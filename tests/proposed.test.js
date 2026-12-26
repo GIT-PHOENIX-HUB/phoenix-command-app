@@ -99,7 +99,7 @@ test('a review record keeps what the office wrote, and counts it did not send st
 test('billing lines and crew counts are read without inventing a number', () => {
   const billing = readBilling(live({ jobs: [
     { job_id: 'TEST-1001', title: 'Test Customer Alpha', items: [
-      { task: 'Can lights', billed: 100, logged: 120, logged_by: [{ name: 'Sample Tech', qty: 70 }, { name: 'Sample Helper', qty: 50 }, { qty: 3 }] },
+      { task: 'Can lights', billed: 100, logged: 120, logged_by: [{ name: 'Sample Tech', qty: 70 }, { name: 'Sample Helper', qty: 50 }, { qty: 3 }, { name: 'Sample Lead' }, { name: 'Sample Lead', qty: 'many' }] },
       { task: 'Switch legs', billed: 12 },
       { billed: 1, logged: 1 },
     ] },

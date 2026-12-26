@@ -179,8 +179,12 @@ export function readBilling(payload: unknown): ReadResult<BillingJob> {
         billed: count(line.billed),
         logged: count(line.logged),
         by: rows(line.logged_by)
-          .map((who) => ({ name: text(who.name), qty: count(who.qty) ?? 0 }))
-          .filter((who) => who.name),
+          // A row without its number is left out. It is never read as zero.
+          .flatMap((who) => {
+            const name = text(who.name);
+            const qty = count(who.qty);
+            return name && qty !== null ? [{ name, qty }] : [];
+          }),
       })).filter((line) => line.task),
     };
   }).filter((job) => job.id);
