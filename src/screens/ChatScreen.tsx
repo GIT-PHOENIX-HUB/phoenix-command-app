@@ -77,7 +77,7 @@ const ChatScreen: React.FC<{ conversation: Conversation }> = ({ conversation }) 
   return (
     <div className="screen chat">
       <h1>{t('chat.title')}</h1>
-      <div className="chat-log" role="log" aria-live="polite">
+      <div className="chat-log" role="log" aria-live="polite" aria-label={t('chat.title')} tabIndex={0}>
         <p className="turn turn-assistant"><strong>Phoenix</strong>{t('chat.greeting')}</p>
         {turns.map((turn, index) => (
           <React.Fragment key={index}>

@@ -145,6 +145,8 @@ export interface LogForm {
   voice?: VoiceRef[];
   techName: string;
   techSigned: boolean;
+  /** What the worker picked and the app did not fill in. A picked job ends when the date moves on. Not in logs that are sent. */
+  byHand?: { date?: boolean; job?: boolean };
   /** Only in logs written before the lead signed from their own phone. */
   leadName?: string;
   leadSigned?: boolean;

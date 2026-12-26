@@ -8,6 +8,7 @@ export function memoryStorage(initial = {}) {
     key: (index) => [...values.keys()][index] ?? null,
     getItem: (key) => (values.has(key) ? values.get(key) : null),
     setItem: (key, value) => { values.set(key, String(value)); },
+    removeItem: (key) => { values.delete(key); },
   };
 }
 
@@ -69,6 +70,7 @@ export function logForm(overrides = {}) {
     photos: [{ id: 'photo-1', name: 'panel.jpg' }],
     techName: 'Sample Tech',
     techSigned: true,
+    byHand: {},
     ...overrides,
   };
 }

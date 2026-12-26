@@ -60,6 +60,11 @@ export function parkedLogs(storage: KeyValue, person: string): Parked[] {
     .filter(({ form }) => isStarted(form));
 }
 
+/** Without a sign-in: this worker has a started log on this phone that is not the one of this visit. Only that it is there. */
+export const hiddenLog = (storage: KeyValue, person: string, visit: string): boolean => (
+  isStarted(readDraft(storage, person, blank()).form) || parkedLogs(storage, person).some((log) => log.slot !== visit)
+);
+
 /** Puts a parked log in the worker's own draft. Null when that draft already holds another log. */
 export function openParked(storage: KeyValue, person: string, slot: string): DraftSave | null {
   const own = readDraft(storage, person, blank());

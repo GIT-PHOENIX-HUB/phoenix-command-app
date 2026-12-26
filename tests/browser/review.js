@@ -90,6 +90,8 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
     const mine = await context.newPage();
     await signIn(mine);
     await clockIn(mine);
+    // Closed before the answer came, the app would rightly try the same punch again.
+    await mine.locator('.rows .badge-received, .rows .badge-stored').first().waitFor();
     await mine.close();
     const other = await context.newPage();
     await other.goto(`${app}/?screen=clock`);
@@ -137,6 +139,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
     const page = await context.newPage();
     await signIn(page);
     await clockIn(page);
+    await page.locator('.rows .badge-received, .rows .badge-stored').first().waitFor(); // As above.
     for (const screen of ['home', 'clock']) {
       const working = screen === 'home' ? '.timecard-in' : '.face-in';
       await page.goto(screen === 'home' ? app : `${app}/?screen=clock`);
@@ -318,7 +321,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
     await page.getByLabel(t('log.work'), { exact: true }).fill('Sample work with a photo');
     await page.getByLabel(t('log.techSign')).check();
     await page.getByRole('button', { name: t('log.send'), exact: true }).tap();
-    await page.getByText(t('log.kept')).waitFor();
+    await page.getByText(t('log.kept')).or(page.getByText(t('log.atOffice'))).first().waitFor();
     if (connected) {
       await page.getByText(t('log.photosAtOffice', { count: 1, total: 1 })).first().waitFor();
       await page.waitForFunction(async () => {

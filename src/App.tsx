@@ -126,6 +126,8 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
   const { t } = useLanguage();
   const [screen, setScreen] = useState<Screen>(() => screenFrom(window.location.search));
   const [settings, setSettings] = useState(false);
+  /** Last week is on the screen, with hours the office has not been asked about. */
+  const [lastWeek, setLastWeek] = useState(false);
   const field = useField(person, auth.getToken, online, visit);
   const conversation = useConversation();
   const today = dayKey(useNow(60_000));
@@ -187,7 +189,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
         onSettings={() => setSettings(true)}
         unsigned={signedIn ? null : { name: person.name, online, onSignIn: () => void auth.signIn() }}
         answers={unreadAnswers(field.requests, answersRead)}
-        bar={<SyncBar field={field} draft={draft.form} online={online} onSignIn={() => void signInToSend()} />}
+        bar={<SyncBar field={field} draft={draft.form} onSignIn={() => void signInToSend()} unchecked={lastWeek} />}
       >
         {/* On every screen: it is the first thing the worker has to answer after signing in. */}
         <ConfirmPunches field={field} />
@@ -196,6 +198,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
           <HomeScreen
             name={person.name}
             field={field}
+            logHidden={draft.hidden}
             draftStarted={isStarted(draft.form) || draft.parked.length > 0}
             jobs={jobs}
             onReloadJobs={reloadJobs}
@@ -211,7 +214,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
             onAsk={ask}
           />
         )}
-        {screen === 'clock' && <ClockScreen field={field} scheduled={scheduled} recent={recent} />}
+        {screen === 'clock' && <ClockScreen field={field} scheduled={scheduled} recent={recent} onLastWeek={setLastWeek} />}
         {screen === 'log' && (
           <LogScreen
             person={person}

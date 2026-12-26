@@ -15,7 +15,7 @@
 // the app and a second tab must come out exact. Every seed that breaks the rule is printed, and the run ends with 1.
 //
 // The last lines count the punches the office says were sent late, and how many of those a phone shows as such. "On the
-// screen" are the ones that were in the week the clock shows at some moment when the app had just asked the office.
+// screen" are the ones that were in the week the clock shows at some moment when the app had just asked the office, and "or last week" adds the ones that were in the week before it, which the worker can open.
 //
 // Several runs with their own gateways, data folders and seeds can go at the same time.
 import assert from 'node:assert/strict';
@@ -26,8 +26,8 @@ import { GatewayProblem } from '../../src/api/errors.ts';
 import { clockWatch } from '../../src/field/clockwatch.ts';
 import { clockwork } from '../../src/field/clockwork.ts';
 import { PUNCH_RESERVE, recordList } from '../../src/field/store.ts';
-import { beganEarlier, looksForgotten, needsLook, stretches } from '../../src/field/timeclock.ts';
-import { dayFromKey, dayKey, weekStart } from '../../src/field/worktime.ts';
+import { beganEarlier, looksForgotten, mondayOf, needsLook, stretches } from '../../src/field/timeclock.ts';
+import { dayFromKey, dayKey } from '../../src/field/worktime.ts';
 import { chainLock } from '../helpers.js';
 import { dayBeside, judge, workedTime } from './judge.js';
 
@@ -273,6 +273,8 @@ async function runSeed(seed) {
   const strangers = new Set();
   /** By worker: the ids that were in the week on the clock's screen, marked as sent late. */
   const onScreen = [new Set(), new Set()];
+  /** The same, with last week, which the worker can open on that screen. */
+  const onEitherWeek = [new Set(), new Set()];
   await setWorld(plan[0].at - 20 * MINUTE);
 
   /** What the app does by itself when it is opened, comes back to the screen, or its minute is up. */
@@ -281,7 +283,10 @@ async function runSeed(seed) {
     await tab.work.sendPunches({ inView: true });
     await tab.work.readOffice();
     const { who } = phones.find((each) => each.tabs.includes(tab));
-    for (const punch of tab.work.view().late) if (new Date(punch.at) >= weekStart(tab.now())) onScreen[who].add(punch.id);
+    for (const punch of tab.work.view().late) {
+      if (new Date(punch.at) >= mondayOf(tab.now())) onScreen[who].add(punch.id);
+      if (new Date(punch.at) >= mondayOf(tab.now(), 1)) onEitherWeek[who].add(punch.id);
+    }
   };
   /** Closes and opens the app. `then` is who it is opened by, and what a closed app loses is what was in it before that. */
   const reopen = (phone, then = {}) => {
@@ -403,7 +408,7 @@ async function runSeed(seed) {
 
   const [from, to] = [dayBeside(dayKey(new Date(plan[0].at)), -1), dayBeside(dayKey(new Date(world.now)), 1)];
   const wrong = [];
-  const late = { office: 0, shown: 0, screen: 0, elsewhere: 0, missing: [] };
+  const late = { office: 0, shown: 0, screen: 0, either: 0, elsewhere: 0, missing: [] };
   for (const who of people) {
     const { rows, punches } = await office(workerOf(seed, who), from, to);
     const ids = new Set(punches.filter((punch) => (
@@ -414,6 +419,7 @@ async function runSeed(seed) {
     for (const id of ids) {
       if (showsLate[who].has(id)) late.shown += 1; else late.missing.push(id);
       if (onScreen[who].has(id)) late.screen += 1;
+      if (onEitherWeek[who].has(id)) late.either += 1;
       if (fromElsewhere[who].has(id)) late.elsewhere += 1;
     }
     wrong.push(...judge({ worked: workedTime(plan.filter((step) => step.who === who)), rows, punches, pressed, phoneDays: says[who] }).map((each) => ({ who, ...each })));
@@ -431,11 +437,11 @@ async function runSeed(seed) {
   return { seed, days, troubles: Object.keys(troubles).filter((name) => troubles[name]), verdict, wrong, story, late };
 }
 
-const tally = { days: 0, exact: 0, flagged: 0, told: [], failed: [], late: { office: 0, shown: 0, screen: 0, elsewhere: 0, missing: [] } };
+const tally = { days: 0, exact: 0, flagged: 0, told: [], failed: [], late: { office: 0, shown: 0, screen: 0, either: 0, elsewhere: 0, missing: [] } };
 for (let seed = firstSeed; seed <= lastSeed; seed += 1) {
   const result = await runSeed(seed);
   tally.days += result.days;
-  for (const name of ['office', 'shown', 'screen', 'elsewhere']) tally.late[name] += result.late[name];
+  for (const name of ['office', 'shown', 'screen', 'either', 'elsewhere']) tally.late[name] += result.late[name];
   tally.late.missing.push(...result.late.missing);
   if (result.verdict === 'exact') tally.exact += 1;
   else if (result.verdict === 'flagged') tally.flagged += 1;
@@ -453,6 +459,6 @@ const seeds = lastSeed - firstSeed + 1;
 console.log(`${seeds} seeds, ${tally.days} days: ${tally.exact} seeds exact, ${tally.flagged} flagged at the office and on the phone, ${tally.told.length} lost with a full phone after it told the worker, ${tally.failed.length} broke the rule`);
 if (tally.told.length > 0) console.log(`seeds lost with a full phone after it told the worker: ${tally.told.map((each) => each.seed).join(', ')}`);
 if (tally.failed.length > 0) console.log(`seeds that broke the rule: ${tally.failed.map((each) => each.seed).join(', ')}`);
-console.log(`${tally.late.office} punches sent late: ${tally.late.shown} shown as such by a phone, ${tally.late.screen} on the screen, ${tally.late.elsewhere} also by a phone that does not have the punch`);
+console.log(`${tally.late.office} punches sent late: ${tally.late.shown} shown as such by a phone, ${tally.late.screen} on the screen in this week, ${tally.late.either} in this week or last week, ${tally.late.elsewhere} also by a phone that does not have the punch`);
 if (tally.late.missing.length > 0) console.log(`sent late and shown by no phone: ${tally.late.missing.join(', ')}`);
 process.exit(tally.failed.length > 0 || tally.late.missing.length > 0 ? 1 : 0);

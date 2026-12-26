@@ -21,18 +21,19 @@ const ConfirmPunches: React.FC<{ field: Field }> = ({ field }) => {
     <section className="confirm" aria-labelledby="confirm-title">
       <h2 id="confirm-title"><ShieldQuestion size={26} aria-hidden="true" /> {t('confirm.title')}</h2>
       <p>{t('confirm.lead')}</p>
+      <p>{t('confirm.help')}</p>
+      <p><strong>{t('confirm.soon')}</strong></p>
       <ul className="confirm-list">
         {rows.map(({ kind, id, text }) => (
           <li key={id} className="confirm-one">
-            <span>{text}</span>
-            <div className="confirm-buttons">
+            <span id={`confirm-${id}`}>{text}</span>
+            <div className="confirm-buttons" role="group" aria-labelledby={`confirm-${id}`}>
               <Button look="primary" onClick={() => void field.answer(kind, id, 'mine')}>{t('confirm.mine')}</Button>
               <Button look="dark" onClick={() => void field.answer(kind, id, 'not_mine')}>{t('confirm.notMine')}</Button>
             </div>
           </li>
         ))}
       </ul>
-      <p className="help">{t('confirm.help')}</p>
     </section>
   );
 };

@@ -8,6 +8,8 @@ import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
 import { keptList } from '../field/late.ts';
 import type { LatePunch } from '../field/late.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
+import { keepRoom, lostMore, lostPunches, noteLost } from '../field/lost.ts';
+import type { LostPunch } from '../field/lost.ts';
 import { logRecordFrom } from '../field/log.ts';
 import { nothingGoes, sendWaiting } from '../field/outbox.ts';
 import type { OutboxResult } from '../field/outbox.ts';
@@ -24,6 +26,8 @@ import { DeviceFullError, PUNCH_RESERVE, deviceLock, recordList, windowShare } f
 import { markAhead, markClock } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { Claim, JobRef, LogForm, LogRecord, OpenShift, PhotoSend, Punch, Sendable } from '../field/types.ts';
+import { wayToOffice } from '../field/waiting.ts';
+import type { Way } from '../field/waiting.ts';
 import { answerLog, logsToConfirm, shownLogs } from '../field/unsigned.ts';
 import type { ClockStatus, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
@@ -42,9 +46,17 @@ export interface Field {
   /** Punches this device had no room for. They are sent like the others, and are gone from here when the app closes. */
   unkept: Punch[];
   keepAgain: () => Promise<void>;
+  /** Punches a full phone did not keep before the app was closed. The office may have one whose answer never came. */
+  lost: LostPunch[];
+  /** How many more it lost, without room for their times. */
+  lostMore: number;
+  /** The worker has told the office about them. */
+  toldOffice: () => void;
   logs: LogRecord[];
   requests: RequestRecord[];
   waiting: number;
+  /** What is on its way to the office, of everything this worker has on this phone. Without a sign-in only how many. */
+  way: Way;
   /** Punches somebody added without signing in, which the worker has not answered for yet. Empty without a sign-in. */
   toConfirm: Punch[];
   /** Daily logs added the same way, not answered for yet. */
@@ -391,6 +403,40 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const shown = useMemo(() => shownLogs(logs, visit), [logs, visit]);
   const mine = useMemo(() => (visit === null ? requests : []), [requests, visit]);
   const { punches } = view;
+  const asked = visit === null ? logsToConfirm(logs) : [];
+
+  // What is only in the open app is written down, so the phone can still say so after it was closed. The note is
+  // read at every draw, as the punches are, so a second window says the same.
+  const onlyInApp = view.unkept.filter((punch) => punch.state !== 'stored');
+  const inAppNow = useRef(onlyInApp);
+  inAppNow.current = onlyInApp;
+  const inAppIds = onlyInApp.map((punch) => punch.id).join('|');
+  /** Punches this window has held itself. One of them that is no longer held was kept or stored, not lost. */
+  const heldHere = useRef(new Set<string>());
+  const noted = useRef('');
+  useEffect(() => keepRoom(localStorage), []);
+  // Looked at after every draw. `noted` keeps it to one write for each change.
+  useEffect(() => {
+    if (noted.current === inAppIds) return;
+    noted.current = inAppIds;
+    for (const punch of inAppNow.current) heldHere.current.add(punch.id);
+    noteLost(
+      localStorage, id, inAppNow.current,
+      lostPunches(localStorage, id).filter((punch) => !heldHere.current.has(punch.id)), lostMore(localStorage, id, heldHere.current),
+    );
+  });
+  const notLost = new Set([...heldHere.current, ...onlyInApp.map((punch) => punch.id)]);
+  const lost = signedIn ? lostPunches(localStorage, id).filter((punch) => !notLost.has(punch.id)) : [];
+  const more = signedIn ? lostMore(localStorage, id, notLost) : 0;
+  const toldOffice = () => {
+    noteLost(localStorage, id, inAppNow.current);
+    redraw();
+  };
+
+  const way = wayToOffice({
+    punches: punchList.read(), logs, requests, online, signedIn, asks: view.toConfirm.length + asked.length > 0,
+    lost: lost.length + more, older: olderCount(older),
+  });
 
   return {
     visit,
@@ -398,11 +444,15 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     punches,
     unkept: view.unkept,
     keepAgain,
+    lost,
+    lostMore: more,
+    toldOffice,
     logs: shown,
     requests: mine,
     waiting: [...punches, ...shown, ...mine].filter(isWaiting).length,
+    way,
     toConfirm: view.toConfirm,
-    logsToConfirm: visit === null ? logsToConfirm(logs) : [],
+    logsToConfirm: asked,
     answer,
     held: view.held,
     office: view.office,

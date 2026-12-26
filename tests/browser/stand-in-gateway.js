@@ -87,6 +87,12 @@ const JOBS = [
 ];
 const FILES = { '': [{ name: 'shop', path: 'shop', type: 'dir' }, { name: 'sample-sheet.md', path: 'sample-sheet.md', type: 'file', size: 42 }], shop: [] };
 
+/** What the office's list says a phone sent with a punch. */
+const sentRow = (sent) => ({
+  client_id: sent.client_id, punched_at: sent.punched_at, without_sign_in: sent.without_sign_in ?? null,
+  in_client_id: sent.in_client_id ?? null, needs_look: sent.needs_look ?? null,
+});
+
 export function createStandIn({ connected = false } = {}) {
   const state = {
     connected, writes: [], punches: [], count: 0,
@@ -95,6 +101,8 @@ export function createStandIn({ connected = false } = {}) {
     requests: sampleRequests(), logs: sampleLogs(),
     /** The made-up worker's last punch, for reading the clock back. */
     lastPunch: null,
+    /** How far the office's clock is ahead of this machine's, for a walk that moves the phone's clock to another day. */
+    ahead: 0,
   };
 
   const server = createServer(async (request, response) => {
@@ -138,7 +146,7 @@ export function createStandIn({ connected = false } = {}) {
     }
 
     if (!signedIn) return problem(401, 'UNAUTHORIZED', 'Sign in');
-    const now = new Date().toISOString();
+    const now = new Date(Date.now() + state.ahead).toISOString();
     const scaffold = (body) => ({ _readiness: 'scaffold', _scaffold: true, ...body });
     const { connected: all } = state;
     if (path === '/v1/timeclock' && request.method === 'POST') {
@@ -151,7 +159,7 @@ export function createStandIn({ connected = false } = {}) {
       if (!held) state.lastPunch = sent;
       const flags = [typeof sent.lat === 'number' ? '' : 'no_place', sent.without_sign_in ? 'without_sign_in' : '', held ? sent.without_sign_in : ''].filter(Boolean);
       const kept = { stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags, on_hold: held };
-      state.punches.push({ client_id: sent.client_id, answer: kept, sent: { client_id: sent.client_id, punched_at: sent.punched_at, without_sign_in: sent.without_sign_in ?? null } });
+      state.punches.push({ client_id: sent.client_id, answer: kept, sent: sentRow(sent), action: sent.action, reason: sent.reason ?? null, job_id: sent.job_id ?? null });
       return answer(200, live(kept));
     }
     if (path === '/v1/timeclock/switch' && request.method === 'POST') {
@@ -212,7 +220,10 @@ export function createStandIn({ connected = false } = {}) {
       return answer(200, live({ status: on ? 'in' : 'out', since: last?.punched_at ?? null, job_id: on ? last.job_id ?? null : null, in_client_id: on ? last.client_id : null, today_hours: 0, week_hours: 0, on_hold: 0 }));
     }
     if (all && path === '/v1/timeclock/punches') {
-      return answer(200, live({ punches: state.punches.map((each) => ({ punch_id: each.answer.punch_id, flags: each.answer.flags, on_hold: each.answer.on_hold, sent: each.sent })) }));
+      return answer(200, live({ punches: state.punches.map((each) => ({
+        punch_id: each.answer.punch_id, action: each.action, reason: each.reason, punched_at: each.answer.punched_at, job_id: each.job_id,
+        flags: each.answer.flags, on_hold: each.answer.on_hold, counts: !each.answer.on_hold, sent: each.sent,
+      })) }));
     }
     if (all && path === '/v1/me') return answer(200, live({ id: STAND_IN_WORKER.id, name: 'Sample Tech', role: state.role }));
     if (all && path === '/v1/requests/mine') return answer(200, live({ items: state.requests.filter((each) => each.client_id) }));
@@ -238,8 +249,13 @@ export function createStandIn({ connected = false } = {}) {
 
   return {
     state,
+    /** Puts a punch in the office's list as if a phone had sent it before. */
+    keep: ({ id, at, action, reason, job, officeId, officeFlags = [], inId }) => state.punches.push({
+      client_id: id, action, reason, job_id: job?.id ?? null, sent: sentRow({ client_id: id, punched_at: at, in_client_id: inId }),
+      answer: { stored: true, punch_id: officeId, punched_at: at, received_at: at, flags: officeFlags, on_hold: false },
+    }),
     /** Forgets what earlier walks sent. */
-    reset: () => Object.assign(state, { writes: [], punches: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner' }),
+    reset: () => Object.assign(state, { writes: [], punches: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner', ahead: 0 }),
     listen: (port) => new Promise((resolve) => { server.listen(port, '127.0.0.1', () => resolve(server.address().port)); }),
     close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
   };

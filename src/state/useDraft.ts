@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { draftKey, readDraft, saveDraft } from '../field/draft.ts';
-import { isStarted } from '../field/log.ts';
-import { isParkedKey, openParked, openPlace, parkedLogs, parkedOwner } from '../field/parked.ts';
+import { isStarted, renewed } from '../field/log.ts';
+import { hiddenLog, isParkedKey, openParked, openPlace, parkedLogs, parkedOwner } from '../field/parked.ts';
 import type { Parked } from '../field/parked.ts';
-import type { LogForm } from '../field/types.ts';
+import type { JobRef, LogForm } from '../field/types.ts';
 
 export interface DraftState {
   form: LogForm;
   change: (edit: (form: LogForm) => LogForm) => void;
+  /** Gives a log nobody has started today's date and job, see `renewed`. Shown, not kept: opening the screen writes no draft. */
+  renew: (date: string, job: JobRef | null, open: boolean) => void;
   /** False when this device could not keep the last change. */
   kept: boolean;
   /** What was on this screen when a newer draft from another window took its place. */
@@ -17,6 +19,8 @@ export interface DraftState {
   catchUp: () => boolean;
   /** Unfinished logs of this worker that are not the one on the screen. */
   parked: Parked[];
+  /** Without a sign-in: a log this worker started is on this phone and not shown. */
+  hidden: boolean;
   /** Puts one of them on the screen. Nothing happens while another log is being written. */
   openParked: (slot: string) => void;
 }
@@ -68,6 +72,12 @@ export function useDraft(person: string, visit: string | null, empty: () => LogF
     }
   }, [person, visit, owner, show]);
 
+  const renew = useCallback((date: string, job: JobRef | null, open: boolean) => {
+    const { version, form: current, kept: wasKept } = latest.current!;
+    const next = renewed(current, date, job, open);
+    if (next !== current) show(version, next, wasKept);
+  }, [show]);
+
   const catchUp = useCallback(() => {
     const { version, form: current, kept: wasKept } = latest.current!;
     const newest = readDraft(localStorage, owner, current);
@@ -77,6 +87,7 @@ export function useDraft(person: string, visit: string | null, empty: () => LogF
     return true;
   }, [owner, show]);
 
+  const hidden = useMemo(() => visit !== null && hiddenLog(localStorage, person, visit), [person, visit]);
   const [parked, setParked] = useState<Parked[]>([]);
   const lookForParked = useCallback(() => setParked(visit === null ? parkedLogs(localStorage, person) : []), [person, visit]);
 
@@ -98,11 +109,13 @@ export function useDraft(person: string, visit: string | null, empty: () => LogF
   return {
     form,
     change,
+    renew,
     kept,
     replaced,
     clearReplaced: () => setReplaced(null),
     catchUp,
     parked,
+    hidden,
     openParked: (slot) => {
       const save = openParked(localStorage, person, slot);
       if (save?.kept) show(save.draft.version, save.draft.form, true);
