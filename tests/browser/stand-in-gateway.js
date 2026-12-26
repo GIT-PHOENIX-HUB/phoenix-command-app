@@ -4,8 +4,12 @@
 // It is not the gateway's own code and proves nothing about it: tests/live/ does
 // that against the real one. It exists so that every screen can be opened, in
 // both states, without the office's services:
-//   - "not connected": the routes in src/api/proposed.ts answer 404, as they do today.
-//   - "connected": they answer with made-up records marked live.
+//   - "not connected": it answers the way the gateway's main code does today.
+//     A clock punch and a daily log get an answer that stores nothing, a job
+//     switch, a photo and every route in src/api/proposed*.ts answer 404, and
+//     signing a log answers "not approved".
+//   - "connected": every route answers with made-up records marked live, takes
+//     a punch without a location, and names the marks it kept.
 //
 // node tests/browser/stand-in-gateway.js <port> [--connected]
 import { createServer } from 'node:http';
@@ -58,6 +62,22 @@ export function proposedAnswers(day) {
   };
 }
 
+/** Today as the crew counts days, whatever this machine is set to. */
+const workDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(new Date());
+const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** Made-up requests from a made-up crew, so the inbox and the brief have something to show. */
+const sampleRequests = () => [
+  { request_id: 'request-sample-1', kind: 'office', category: 'extra', urgency: 'today', job_id: 'TEST-1001', job_title: 'Test Customer Alpha', text: 'Sample request: two more outlets in the pantry. OK to add?', lang: 'en', needs_decision: true, created_at: minutesAgo(120), by_name: 'Sample Helper', photos: 1, voice_notes: 0 },
+  { request_id: 'request-sample-2', kind: 'material', category: 'wire', urgency: 'now', job_id: 'TEST-1002', job_title: 'Test Customer Beta', qty: 2, text: 'Pedido de muestra: dos rollos de 12/2.', lang: 'es', needs_decision: false, created_at: minutesAgo(50), by_name: 'Sample Apprentice', photos: 0, voice_notes: 1 },
+  { request_id: 'request-sample-3', kind: 'material', category: 'breakers', urgency: 'now', job_id: 'TEST-1001', job_title: 'Test Customer Alpha', qty: 3, text: '', lang: 'en', needs_decision: false, created_at: minutesAgo(35), by_name: 'Sample Helper', photos: 0, voice_notes: 0, status: 'working', reply: 'Sample answer: on the truck, there by 3.', replied_by: 'Sample Office', updated_at: minutesAgo(20) },
+  { request_id: 'request-sample-4', kind: 'help', category: 'plans', urgency: 'tomorrow', job_id: 'TEST-1002', job_title: 'Test Customer Beta', text: 'Sample question about the panel schedule.', lang: 'en', needs_decision: false, created_at: minutesAgo(300), by_name: 'Sample Apprentice', photos: 0, voice_notes: 0, status: 'done', reply: 'Sample answer: sheet E-2 is right.', replied_by: 'Sample Office', updated_at: minutesAgo(200) },
+];
+const sampleLogs = () => [
+  { log_id: 'log-sample-1', worker_name: 'Sample Helper', job_id: 'TEST-1001', job_title: 'Test Customer Alpha', log_date: workDay(), hours: 7.5, work_performed: 'Sample log: pulled wire on the second floor.' },
+  { log_id: 'log-sample-2', worker_name: 'Sample Apprentice', job_id: 'TEST-1002', job_title: 'Test Customer Beta', log_date: workDay(), hours: 8, work_performed: 'Sample log: trim-out, kitchen and hall.', signed_by: 'Sample Lead' },
+];
+
 const JOBS = [
   { number: 'TEST-1001', customer_name: 'Test Customer Alpha', description: 'Sample rough-in', status: 'Scheduled' },
   { number: 'TEST-1002', customer_name: 'Test Customer Beta', description: 'Sample trim-out', status: 'Scheduled' },
@@ -65,7 +85,14 @@ const JOBS = [
 const FILES = { '': [{ name: 'shop', path: 'shop', type: 'dir' }, { name: 'sample-sheet.md', path: 'sample-sheet.md', type: 'file', size: 42 }], shop: [] };
 
 export function createStandIn({ connected = false } = {}) {
-  const state = { connected, writes: [], count: 0 };
+  const state = {
+    connected, writes: [], count: 0,
+    /** The role the connected stand-in gives the made-up worker. */
+    role: 'owner',
+    requests: sampleRequests(), logs: sampleLogs(),
+    /** The made-up worker's last punch, for reading the clock back. */
+    lastPunch: null,
+  };
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
@@ -98,6 +125,7 @@ export function createStandIn({ connected = false } = {}) {
     // Chat and the idea box take no sign-in.
     if (path === '/v3/chat' && request.method === 'POST') {
       const question = sent?.messages?.at(-1)?.content ?? '';
+      if (question === 'force upstream error') return problem(502, 'UPSTREAM', 'Made-up failure for the test');
       return answer(200, { text: `Stand-in answer. ${SAMPLE} You asked: ${question}` });
     }
     if (path === '/v1/improvements' && request.method === 'POST') {
@@ -108,16 +136,58 @@ export function createStandIn({ connected = false } = {}) {
 
     if (!signedIn) return problem(401, 'UNAUTHORIZED', 'Sign in');
     const now = new Date().toISOString();
-    if ((path === '/v1/timeclock' || path === '/v1/timeclock/switch') && request.method === 'POST') {
-      if (!sent?.client_id || typeof sent.lat !== 'number') return problem(422, 'VALIDATION_ERROR', 'client_id and a location are required');
-      return answer(200, live({ stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now }));
+    const scaffold = (body) => ({ _readiness: 'scaffold', _scaffold: true, ...body });
+    const { connected: all } = state;
+    if (path === '/v1/timeclock' && request.method === 'POST') {
+      if (!sent?.client_id) return problem(422, 'VALIDATION_ERROR', 'client_id is required');
+      if (typeof sent.lat !== 'number' && !(all && sent.no_location)) return problem(422, 'VALIDATION_ERROR', 'lat: Field required');
+      if (!all) return answer(200, scaffold({ action: sent.action, user: 'sample.tech@example.test' }));
+      state.lastPunch = sent;
+      const flags = [sent.no_location ? 'no_location' : '', sent.without_sign_in ? 'without_sign_in' : ''].filter(Boolean);
+      return answer(200, live({ stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags }));
+    }
+    if (path === '/v1/timeclock/switch' && request.method === 'POST') {
+      if (!all) return problem(404, 'NOT_FOUND', 'Not Found');
+      state.lastPunch = { ...sent, action: 'in', job_id: sent.to_job_id };
+      return answer(200, live({ stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags: sent.no_location ? ['no_location'] : [] }));
     }
     if (path === '/v1/dailylog' && request.method === 'POST') {
       if (!sent?.client_id || !sent.job_id) return problem(422, 'VALIDATION_ERROR', 'client_id and job_id are required');
-      return answer(200, live({ stored: true, log_id: next('log'), received_at: now }));
+      return answer(200, all ? live({ stored: true, log_id: next('log'), received_at: now }) : scaffold({ stored: false, job_id: sent.job_id }));
     }
+    const approve = /^\/v1\/dailylog\/([^/]+)\/approve$/.exec(path);
+    if (approve && request.method === 'POST') {
+      const log = state.logs.find((each) => each.log_id === approve[1]);
+      if (!all || !log) return answer(200, scaffold({ log_id: approve[1], approved: false }));
+      log.signed_by = 'Sample Tech';
+      return answer(200, live({ log_id: log.log_id, approved: true }));
+    }
+    if (!all && request.method === 'POST') return problem(404, 'NOT_FOUND', 'Not Found');
     if (/^\/v1\/dailylog\/[^/]+\/photos$/.test(path) && request.method === 'POST') {
       return answer(200, live({ stored: true, photo_id: next('photo'), received_at: now }));
+    }
+    if (/^\/v1\/(dailylog|requests)\/[^/]+\/voice$/.test(path) && request.method === 'POST') {
+      return answer(200, live({ stored: true, voice_id: next('voice'), received_at: now }));
+    }
+    if (/^\/v1\/requests\/[^/]+\/photos$/.test(path) && request.method === 'POST') {
+      return answer(200, live({ stored: true, photo_id: next('photo'), received_at: now }));
+    }
+    if (path === '/v1/requests' && request.method === 'POST') {
+      if (!sent?.client_id || !sent.category) return problem(422, 'VALIDATION_ERROR', 'client_id and category are required');
+      const had = state.requests.find((each) => each.client_id === sent.client_id);
+      const kept = had ?? { ...sent, request_id: next('request'), by_name: 'Sample Tech', job_title: JOBS.find((job) => job.number === sent.job_id)?.customer_name };
+      if (!had) state.requests.push(kept);
+      return answer(200, live({ stored: true, request_id: kept.request_id, received_at: now }));
+    }
+    const answered = /^\/v1\/requests\/([^/]+)\/answer$/.exec(path);
+    if (answered && request.method === 'POST') {
+      const found = state.requests.find((each) => each.request_id === answered[1]);
+      if (!found) return problem(404, 'NOT_FOUND', 'No such request');
+      Object.assign(found, {
+        status: sent.status ?? found.status ?? 'seen', reply: sent.reply ?? found.reply, decision: sent.decision ?? found.decision,
+        replied_by: 'Sample Office', updated_at: now,
+      });
+      return answer(200, live({ stored: true }));
     }
     if (request.method !== 'GET') return problem(405, 'METHOD_NOT_ALLOWED', 'Method Not Allowed');
     if (path === '/v1/sf/jobs') return answer(200, live({ items: JOBS, _meta: { totalCount: JOBS.length } }));
@@ -128,6 +198,28 @@ export function createStandIn({ connected = false } = {}) {
     }
     if (path === '/v1/files/file') return answer(200, { content: `# Sample sheet\n\n${SAMPLE}`, size: 42 });
 
+    if (all && path === '/v1/timeclock/status') {
+      const last = state.lastPunch;
+      const on = last?.action === 'in';
+      return answer(200, live({ status: on ? 'in' : 'out', since: last?.punched_at ?? null, job_id: on ? last.job_id ?? null : null, in_client_id: on ? last.client_id : null, today_hours: 0, week_hours: 0, on_hold: 0 }));
+    }
+    if (all && path === '/v1/me') return answer(200, live({ id: STAND_IN_WORKER.id, name: 'Sample Tech', role: state.role }));
+    if (all && path === '/v1/requests/mine') return answer(200, live({ items: state.requests.filter((each) => each.client_id) }));
+    if (all && path === '/v1/office/inbox') return answer(200, live({ items: state.requests }));
+    if (all && path === '/v1/office/logs') return answer(200, live({ logs: state.logs }));
+    if (all && path === '/v1/office/brief') {
+      return answer(200, live({
+        as_of: now,
+        crew: [
+          { name: 'Sample Tech', status: state.lastPunch?.action === 'in' ? 'in' : 'none', since: state.lastPunch?.punched_at, minutes_today: 0, job_title: 'Test Customer Alpha', log_in: false },
+          { name: 'Sample Helper', status: 'in', since: minutesAgo(400), minutes_today: 400, job_title: 'Test Customer Alpha', log_in: true },
+          { name: 'Sample Apprentice', status: 'out', minutes_today: 465, job_title: 'Test Customer Beta', log_in: false },
+        ],
+        photos: 3, voice_notes: 1,
+        finished: [{ task: 'Can lights', qty: 8 }, { task: 'Switch legs', qty: 6 }],
+        requests: state.requests,
+      }));
+    }
     const proposed = proposedAnswers(url.searchParams.get('day') ?? now.slice(0, 10));
     if (state.connected && Object.hasOwn(proposed, path)) return answer(200, proposed[path]);
     return problem(404, 'NOT_FOUND', 'Not Found');
@@ -135,6 +227,8 @@ export function createStandIn({ connected = false } = {}) {
 
   return {
     state,
+    /** Forgets what earlier walks sent. */
+    reset: () => Object.assign(state, { writes: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner' }),
     listen: (port) => new Promise((resolve) => { server.listen(port, '127.0.0.1', () => resolve(server.address().port)); }),
     close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
   };

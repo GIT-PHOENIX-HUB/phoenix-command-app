@@ -61,13 +61,14 @@ assert.equal(
 // Routes the gateway does not have yet. The app must still ask for them, so the
 // day the gateway answers, the screens fill in without a new build.
 const proposedCalls = [
-  '/v1/learn/today', '/v1/learn/lessons', '/v1/weather/today', '/v1/me/review', '/v1/office/billing', '/v1/office/performance', '/v1/improvements'
+  '/v1/learn/today', '/v1/learn/lessons', '/v1/weather/today', '/v1/me/review', '/v1/office/billing', '/v1/office/performance', '/v1/improvements',
+  '/v1/timeclock/status', '/v1/requests', '/v1/requests/mine', '/v1/office/inbox', '/v1/office/logs', '/v1/office/brief', '/voice', '/answer', '/approve'
 ];
 for (const path of proposedCalls) {
   assert.equal(bundle.includes(path), true, `production bundle is missing ${path}`);
 }
 
-for (const marker of ['phoenix-test-identity', 'phoenixTestWorker', 'phoenix-stand-in', 'stand-in-token', 'Made up for testing', 'Sample lesson']) {
+for (const marker of ['phoenix-test-identity', 'phoenixTestWorker', 'phoenix-stand-in', 'stand-in-token', 'Made up for testing', 'Sample lesson', 'Sample request', 'Sample answer', 'Sample Helper']) {
   assert.equal(bundle.includes(marker), false, `production bundle must not contain test data (${marker})`);
 }
 assert.equal(bundle.includes('x-functions-key'), false, 'production bundle must not send a function key');

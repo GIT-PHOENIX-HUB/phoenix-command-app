@@ -4,7 +4,6 @@ import type { LucideIcon } from 'lucide-react';
 import type { Job, ReadResult } from '../api/contracts.ts';
 import type { Weather } from '../api/proposed.ts';
 import ConfirmButton from '../components/ConfirmButton';
-import ConfirmPunches from '../components/ConfirmPunches';
 import OlderRecords from '../components/OlderRecords';
 import { Button, Card, HandIn, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
@@ -42,6 +41,12 @@ interface HomeScreenProps {
   onGo: (screen: Screen) => void;
   onAsk: (view: AskView) => void;
 }
+
+/** Hours as 7:45, for the one number that has to be read at arm's length. */
+const asClock = (hours: number): string => {
+  const minutes = Math.round(hours * 60);
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+};
 
 const Tile: React.FC<{ icon: LucideIcon; title: string; sub: string; main?: boolean; count?: number; onClick: () => void }> = ({
   icon: Icon, title, sub, main = false, count = 0, onClick,
@@ -90,8 +95,6 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         <p className="date">{format.day(now)}</p>
       </header>
 
-      <ConfirmPunches field={field} />
-
       <section className={`timecard timecard-${state.status}`} aria-label={t('home.clock')}>
         <div className="timecard-top">
           <div className="timecard-state">
@@ -104,7 +107,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
           {signedIn && (
             <div className="timecard-hours">
               <p className="timecard-label">{t('home.today')}</p>
-              <p className="timecard-number">{format.hours(todayHours)}</p>
+              <p className="timecard-number" aria-label={format.hours(todayHours)}>{asClock(todayHours)}</p>
               {todayLooks && <LookBadge />}
             </div>
           )}
@@ -152,8 +155,8 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
             <span>{t('home.countedHere')}</span>
           </p>
         )}
-        {signedIn && field.office?.todayHours !== null && field.office?.todayHours !== undefined && (
-          <p className="timecard-week">{t('home.officeHours', { today: format.hours(field.office.todayHours), week: format.hours(field.office.weekHours ?? 0) })}</p>
+        {signedIn && Boolean(field.office?.todayHours || field.office?.weekHours) && field.office && (
+          <p className="timecard-week">{t('home.officeHours', { today: format.hours(field.office.todayHours ?? 0), week: format.hours(field.office.weekHours ?? 0) })}</p>
         )}
         <HandIn records={field.punches} kind="clock" />
       </section>
@@ -170,7 +173,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         <section className="group">
           <div className="group-head">
             <h2>{t(answered.length ? 'home.answers' : 'home.requests')}</h2>
-            <Button look="quiet" onClick={() => onAsk('mine')}>{t('home.allRequests', { count: field.requests.length })} <ChevronRight size={18} aria-hidden="true" /></Button>
+            <Button look="quiet" onClick={() => onAsk('mine')}>{t('home.allRequests')} <ChevronRight size={18} aria-hidden="true" /></Button>
           </div>
           {(answered.length ? answered : open).slice(0, 2).map((request) => <MyRequest key={request.id} request={request} />)}
         </section>

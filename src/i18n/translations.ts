@@ -535,7 +535,7 @@ export const en = {
   "home.tapAgainOut": "Tap again to clock out",
   "home.answers": "Answers from the office",
   "home.requests": "Your open requests",
-  "home.allRequests": "All {count}",
+  "home.allRequests": "All requests",
   "home.officeHours": "The office has {today} for you today and {week} this week.",
   "clock.elsewhere": "The office has you clocked in from another phone. This phone has no punch for it, so the hours here start at zero.",
   "clock.noRoute": "The office system cannot take this kind of punch yet. It stays here and is tried again by itself.",
@@ -690,6 +690,7 @@ export const en = {
   "link.readWeather": "Weather",
   "link.neverTitle": "One rule",
   "link.never": "The app says \"stored\" only when the office system answered that it stored the record. Until every line above that you rely on says so, hand in your hours and logs the usual way too.",
+  "ask.changeJob": "Change",
 } as const;
 
 export type TextKey = keyof typeof en;
@@ -1227,7 +1228,7 @@ export const es: Record<TextKey, string> = {
   "home.tapAgainOut": "Toca otra vez para marcar salida",
   "home.answers": "Respuestas de la oficina",
   "home.requests": "Tus pedidos abiertos",
-  "home.allRequests": "Ver los {count}",
+  "home.allRequests": "Ver todos",
   "home.officeHours": "La oficina te tiene {today} hoy y {week} esta semana.",
   "clock.elsewhere": "La oficina te tiene con entrada marcada desde otro teléfono. Este teléfono no tiene esa marca, así que aquí las horas empiezan en cero.",
   "clock.noRoute": "El sistema de la oficina todavía no recibe este tipo de marca. Se queda aquí y se intenta sola otra vez.",
@@ -1382,4 +1383,5 @@ export const es: Record<TextKey, string> = {
   "link.readWeather": "Clima",
   "link.neverTitle": "Una regla",
   "link.never": "La app dice \"guardado\" solo cuando el sistema de la oficina contestó que guardó el registro. Mientras los renglones de arriba que te importan no lo digan, entrega también tus horas y reportes como siempre.",
+  "ask.changeJob": "Cambiar",
 };

@@ -44,6 +44,8 @@ const AskScreen: React.FC<AskScreenProps> = ({ person, field, draft, view, onVie
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
   const [photoFailed, setPhotoFailed] = useState(false);
+  // The job the worker is on is filled in. The whole list opens only when they want another.
+  const [pickingJob, setPickingJob] = useState(false);
   const mine = [...field.requests].reverse();
   const office = view === 'tell';
 
@@ -200,9 +202,16 @@ const AskScreen: React.FC<AskScreenProps> = ({ person, field, draft, view, onVie
             {photoFailed && <Message tone="warn">{t('log.photoFailed')}</Message>}
           </Card>
 
-          <Card title={t('ask.job')}>
-            <JobPicker value={form.job} onChange={(job) => change((current) => ({ ...current, job }))} scheduled={scheduled} recent={recent} />
-          </Card>
+          {form.job && !pickingJob ? (
+            <div className="job-line">
+              <p><span className="group-label">{t('ask.job')}</span><strong>{jobName(form.job)}</strong></p>
+              <Button onClick={() => setPickingJob(true)}>{t('ask.changeJob')}</Button>
+            </div>
+          ) : (
+            <Card title={t('ask.job')}>
+              <JobPicker value={form.job} onChange={(job) => change((current) => ({ ...current, job }))} scheduled={scheduled} recent={recent} />
+            </Card>
+          )}
 
           {needs.length > 0 && <Message tone="warn">{needs.map((need) => t(NEED_TEXT[need])).join(' ')}</Message>}
           {recording && <Message tone="info">{t('note.finishFirst')}</Message>}

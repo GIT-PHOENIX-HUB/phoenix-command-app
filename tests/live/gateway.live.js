@@ -159,3 +159,39 @@ test('a secured gateway takes the worker\'s punches and logs but not the reads',
   await assert.rejects(secured.files('memory', '', securedWorker), problem('signin', 401));
   await assert.rejects(secured.crew(securedWorker), problem('signin', 401));
 });
+
+test('the office tells a second phone that the worker is clocked in, and since when', async () => {
+  const [, , , , , fresh] = workers.map(({ token }) => token);
+  assert.equal((await gateway.clockStatus(fresh)).status, 'out');
+  const started = punch({ id: 'status-1', at: new Date(Date.now() - 3_600_000).toISOString() });
+  assert.equal((await gateway.sendPunch(started, fresh)).stored, true);
+  const status = await gateway.clockStatus(fresh);
+  assert.deepEqual([status.known, status.status, status.job, status.inId, status.since], [true, 'in', JOB_A.id, 'status-1', started.at]);
+});
+
+// What the gateway does not do yet. Each of these is expected to fail the day it does, and the app's screens then fill in by themselves.
+test('NOT YET: a punch without a location is refused by the gateway, and the app keeps it and says so', async () => {
+  const [, , , , , , blind] = workers.map(({ token }) => token);
+  await assert.rejects(gateway.sendPunch(punch({ id: 'blind-1', place: null, noPlace: 'denied' }), blind), problem('invalid', 400));
+});
+
+test('NOT YET: the mark on a punch added without a sign-in is taken and not named back', async () => {
+  const [, , , , , , , other] = workers.map(({ token }) => token);
+  const receipt = await gateway.sendPunch(punch({ id: 'mark-1', unsigned: 'visit-1', claim: 'not_mine' }), other);
+  assert.equal(receipt.stored, true);
+  assert.equal(receipt.flags.includes('without_sign_in'), false, 'so the app does not say the office kept the mark');
+});
+
+test('NOT YET: signing a log changes nothing at the gateway, and the app does not call it signed', async () => {
+  assert.equal(await gateway.signLog('log_any', worker), false);
+});
+
+test('NOT YET: requests, answers, voice notes, the inbox, the brief and the role have no route', async () => {
+  const missing = problem('missing', 404);
+  await assert.rejects(gateway.myAnswers(worker), missing);
+  await assert.rejects(gateway.inbox(worker), missing);
+  await assert.rejects(gateway.brief(dayKey(new Date()), worker), missing);
+  await assert.rejects(gateway.logsToSign(dayKey(new Date()), worker), missing);
+  await assert.rejects(gateway.me(worker), missing);
+  await assert.rejects(gateway.sendVoice('log', 'log_any', { id: 'voice-1', seconds: 3, lang: 'en', blob: new Blob(['x'], { type: 'audio/webm' }) }, worker), missing);
+});

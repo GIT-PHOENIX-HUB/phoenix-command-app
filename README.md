@@ -8,9 +8,9 @@
 
 ## Running the app in this repository
 
-The Phoenix Command App is the phone and tablet app for the crew: time clock, daily log, files, team and chat, and from Home the daily lesson, where I stand, job notes, the idea box, a private journal and the office's billing check, in English and Spanish. It talks to the Phoenix gateway.
+The Phoenix Command App is the phone and tablet app for the crew, the office and the owner. Five tabs: Today, Clock, Log, Ask ("I need…" and "Tell the office", each with the office's answer) and More. Under More: chat, files, team, the office inbox, the lead's signature, the owner's brief, what is connected, and the daily lesson, where I stand, job notes, the idea box, a private journal and the office's billing check, in English and Spanish. It talks to the Phoenix gateway.
 
-What works, what is built but not connected, and what is missing is listed feature by feature in `VERIFICATION.md`.
+What works, what is built but not connected, and what is missing is listed feature by feature in `VERIFICATION.md`. What the office's system stores today, route by route, and what it still needs, is in `docs/CONNECTED.md`. Pictures of the screens are in `docs/screenshots/`.
 
 | Do this | Command |
 |---|---|
@@ -28,15 +28,20 @@ How records are kept, and why:
 
 - A punch or a log is written to the phone first, with its own number and the time it was made. It is sent when there is a signal, oldest first.
 - The app says **Stored by the office** only when the gateway says it stored the record and gives it a number. Until then the record stays on the phone and the app says so.
-- A location is never made up. A punch without one is kept and waits for it.
+- A location is never made up. A punch waits up to 20 seconds for the phone to say where it is, then goes to the office marked "no location". It never waits longer and never holds back the punches after it.
+- Hours go first. A record the office refuses, or one it has no route for, is passed over and the records behind it still go. Photos and voice notes are sent beside the hours, never in front of them.
+- A punch somebody adds without signing in carries that mark. At the next sign-in the worker is asked "Was this you?", and the answer goes to the office with the punch.
+- A daily log needs one signature, the worker's own. A lead signs from the lead's own phone, with the lead's own sign-in; there is no name to type.
+- A request, and a voice note, is kept on the phone first like a punch. The five steps on a request (on this phone, sent, seen, being handled, done) light up only from the office's own answers.
 - Records belong to a worker's tenant id and object id, and are sent only with that worker's sign-in. Records an older app kept under a username are never sent or counted. The Home screen shows that they are there and copies them for the office.
 - Signing out shuts a worker's records on that device until the same worker signs in again, which needs a signal. Whoever opens an app that was only closed can go on as that worker, with the name in view, but sees and adds only new records until that worker signs in.
-- After the office refuses a punch, the punches that build on it wait, the clock shows what the office has, and the worker goes on from there.
+- After the office refuses a punch, the clock shows what the office has, and the worker goes on from there. A clock-out after a job switch the office did not take ends the clock-in the office does have, and says a punch is missing.
+- A phone with no punches of its own asks the office whether the worker is clocked in, and shows that when the office answers.
 - A clock-out, a break and a job switch name the clock-in they end (`in_client_id`).
 - Photos go one at a time after the office has stored their log. One the office does not take is turned into a JPEG first, or stays on the phone with the reason.
 - Days and weeks are Denver days, whatever the phone is set to. When the phone's clock was changed or a punch is missing, the punch stays as it was made and the total says it needs a look.
 - Switching jobs is one record and one request, so the office has both halves or neither.
-- What each request must look like is in `src/api/contracts.ts`. Requests for routes the gateway does not have yet are in `src/api/proposed.ts`. A screen that asks for one says "Not connected yet" and shows nothing in its place until the gateway answers with a live record.
+- What each request must look like is in `src/api/contracts.ts`. Requests for routes the gateway does not have yet are in `src/api/proposed.ts` and `src/api/proposed-requests.ts`. A screen that asks for one says "Not connected yet" and shows nothing in its place until the gateway answers with a live record.
 - The app ships no lesson of its own. Lessons come only from the office.
 - Goals, job notes and the journal stay on the phone. The journal is encrypted with a passcode only the worker knows. An idea for the idea box is sent without the sign-in and without a name.
 

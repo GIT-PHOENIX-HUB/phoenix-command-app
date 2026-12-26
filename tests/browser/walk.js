@@ -15,29 +15,31 @@ const WORDS = {
   en: {
     signIn: 'Sign in with your work account', jobType: 'Job number or address', clockIn: 'Clock in', clockOut: 'Clock out',
     breakStart: 'Take a break', back: 'Back to work', switchJob: 'Switch job', switchTo: 'Switch to this job',
-    nav: { home: 'Home', clock: 'Clock', log: 'Log', files: 'Files', team: 'Team', chat: 'Chat' },
+    nav: { home: 'Today', clock: 'Clock', log: 'Log', more: 'More' }, more: { files: 'Files', team: 'Team', chat: 'Ask Phoenix (chat)' },
+    wasThisYou: 'Was this you?', yesMine: 'Yes, that was me', elsewhere: 'The office has you clocked in from another phone.', markNotSaid: 'You said it was you. The office did not say it kept this mark.',
     notStored: 'Sent, not stored', waiting: 'Waiting to send', noSignal: 'No signal.', work: 'Work done', crew: 'Crew on the job',
-    hours: 'Hours on this job', materials: 'Material used', needed: 'Needed next', lead: 'Lead', techSign: 'I did this work',
-    leadSign: 'I checked this work', send: 'Send the log', kept: 'Your log is kept on this device.', missing: 'Still needed:',
+    hours: 'Hours on this job', materials: 'Material used', needed: 'Needed next', techSign: 'I did this work',
+    send: 'Send the log', kept: 'Your log is kept on this device.', missing: 'Still needed:',
     ask: 'Your question', askSend: 'Send', settings: 'Settings', close: 'Close', dark: 'Dark', sun: 'Sun', offline: 'Keep working as Sample Tech',
     addTask: 'Add a task', task: 'Task', qty: 'Count',
     cannot: 'write your times down', signOut: 'Sign out', signOutNow: 'Sign out now', stay: 'Stay signed in', unsent: 'Not sent yet:', notKept: 'Sent, but the office does not store them:',
     handIn: 'Hand in your times the usual way too.', handInLog: 'Hand in your log the usual way too.', unkept: 'did NOT keep this', keepAgain: 'Try to keep it again',
-    onlyHere: /exists? only on this device/, sendAgain: 'Send them again', signInFirst: 'Sign in to open this.', parked: /Another unfinished log/, parkedOpen: 'Open it', photos: 'Photos at the office: 2 of 3', stuck: 'Photos that did not get there: 1', older: 'Found on this phone from before', olderCopy: 'Copy for the office', check: 'The office needs to check your last punch.', officeHas: /The office has: Clocked in.*FAKE-1002/, held: 'Held back', retry: 'Try again',
+    onlyHere: /exists? only on this device/, sendAgain: 'Send them again', signInFirst: 'Sign in to open this.', parked: /Another unfinished log/, parkedOpen: 'Open it', photos: 'Photos at the office: 2 of 3', stuck: 'Photos that did not get there: 1', older: 'Found on this phone from before', olderCopy: 'Copy for the office', check: 'The office needs to check your last punch.', officeHas: /The office has: Clocked in.*FAKE-1002/, retry: 'Try again',
     copyIt: 'Copy it', copied: 'Copied.', oldBreak: 'never ended. What happened?', oldBreakMissed: 'I went back to work and did not punch', look: 'Needs a look',
   },
   es: {
     signIn: 'Entra con tu cuenta del trabajo', jobType: 'Número o dirección del trabajo', clockIn: 'Marcar entrada', clockOut: 'Marcar salida',
     breakStart: 'Tomar descanso', back: 'Regresar al trabajo', switchJob: 'Cambiar de trabajo', switchTo: 'Cambiar a este trabajo',
-    nav: { home: 'Inicio', clock: 'Reloj', log: 'Reporte', files: 'Archivos', team: 'Equipo', chat: 'Chat' },
+    nav: { home: 'Hoy', clock: 'Reloj', log: 'Reporte', more: 'Más' }, more: { files: 'Archivos', team: 'Equipo', chat: 'Pregúntale a Phoenix (chat)' },
+    wasThisYou: '¿Fuiste tú?', yesMine: 'Sí, fui yo', elsewhere: 'La oficina te tiene con entrada marcada desde otro teléfono.', markNotSaid: 'Dijiste que fuiste tú. La oficina no dijo que guardó esta nota.',
     notStored: 'Mandado, no guardado', waiting: 'Por mandar', noSignal: 'Sin señal.', work: 'Trabajo hecho', crew: 'Cuadrilla en el trabajo',
-    hours: 'Horas en este trabajo', materials: 'Material usado', needed: 'Qué hace falta', lead: 'Encargado', techSign: 'Yo hice este trabajo',
-    leadSign: 'Yo revisé este trabajo', send: 'Mandar el reporte', kept: 'Tu reporte está guardado en este aparato.', missing: 'Todavía falta:',
+    hours: 'Horas en este trabajo', materials: 'Material usado', needed: 'Qué hace falta', techSign: 'Yo hice este trabajo',
+    send: 'Mandar el reporte', kept: 'Tu reporte está guardado en este aparato.', missing: 'Todavía falta:',
     ask: 'Tu pregunta', askSend: 'Mandar', settings: 'Ajustes', close: 'Cerrar', dark: 'Oscuro', sun: 'Sol', offline: 'Seguir trabajando como Sample Tech',
     addTask: 'Agregar tarea', task: 'Tarea', qty: 'Cantidad',
     cannot: 'apunta tus horas', signOut: 'Salir', signOutNow: 'Salir ahora', stay: 'Quedarme', unsent: 'Sin mandar:', notKept: 'Mandado, pero la oficina no lo guarda:',
     handIn: 'Entrega también tus horas como siempre.', handInLog: 'Entrega también tu reporte como siempre.', unkept: 'NO guardó esto', keepAgain: 'Intentar guardarlo',
-    onlyHere: /solo en este aparato/, sendAgain: 'Mandarlos otra vez', signInFirst: 'Entra con tu cuenta para abrir esto.', parked: /Hay otro reporte sin terminar/, parkedOpen: 'Abrirlo', photos: 'Fotos en la oficina: 2 de 3', stuck: 'Fotos que no llegaron: 1', older: 'Estaba en este teléfono desde antes', olderCopy: 'Copiar para la oficina', check: 'La oficina tiene que revisar tu última marca.', officeHas: /La oficina tiene: .*FAKE-1002/, held: 'En espera', retry: 'Intentar otra vez',
+    onlyHere: /solo en este aparato/, sendAgain: 'Mandarlos otra vez', signInFirst: 'Entra con tu cuenta para abrir esto.', parked: /Hay otro reporte sin terminar/, parkedOpen: 'Abrirlo', photos: 'Fotos en la oficina: 2 de 3', stuck: 'Fotos que no llegaron: 1', older: 'Estaba en este teléfono desde antes', olderCopy: 'Copiar para la oficina', check: 'La oficina tiene que revisar tu última marca.', officeHas: /La oficina tiene: .*FAKE-1002/, retry: 'Intentar otra vez',
     copyIt: 'Copiar', copied: 'Copiado.', oldBreak: 'nunca terminó. ¿Qué pasó?', oldBreakMissed: 'Regresé al trabajo y no marqué', look: 'Hay que revisar',
   },
 };
@@ -65,6 +67,8 @@ const newWorker = async (context) => {
 };
 const PHOTO = Buffer.from(await readFile(new URL('../../public/icon-192.png', import.meta.url)));
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+/** Routes the app asks for and the gateway does not have. See src/api/proposed.ts and proposed-requests.ts. */
+const NOT_YET = /^\/v1\/(me|learn|weather|office|requests|improvements)(\/|$)/;
 const results = [];
 let current;
 const only = process.env.ONLY?.split(',');
@@ -90,7 +94,13 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   const outside = [];
   const watch = (target) => {
     target.on('pageerror', (error) => faults.push(`page: ${error.message}`));
-    target.on('console', (message) => { if (message.type() === 'error') faults.push(`console: ${message.text()}`); });
+    target.on('console', (message) => {
+      if (message.type() !== 'error') return;
+      // A route the gateway does not have yet answers 404, and the browser notes that itself.
+      const { url } = message.location();
+      const notYet = /404/.test(message.text()) && url.startsWith(GATEWAY) && NOT_YET.test(new URL(url).pathname);
+      if (!notYet) faults.push(`console: ${message.text()} ${url}`);
+    });
     target.on('request', (request) => {
       const { hostname, protocol } = new URL(request.url());
       if (protocol.startsWith('http') && hostname !== '127.0.0.1') outside.push(request.url());
@@ -98,7 +108,13 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   };
   watch(page);
   const button = (name, exact = true) => page.getByRole('button', { name, exact });
-  const tab = (name) => page.getByRole('navigation').getByRole('button', { name: w.nav[name], exact: true }).click();
+  /** Opens a screen: by its tab, or from More for the ones without a tab. */
+  const tab = async (name) => {
+    const nav = (label) => page.getByRole('navigation').getByRole('button', { name: label, exact: true }).click();
+    if (w.nav[name]) return nav(w.nav[name]);
+    await nav(w.nav.more);
+    return page.getByRole('button', { name: w.more[name], exact: true }).click();
+  };
   let shot = 0;
   const shoot = async (name, full = true) => {
     const { wide, small } = await page.evaluate(() => {
@@ -212,9 +228,14 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await shoot('unsigned-log');
   await tab('clock');
   await context.setOffline(false);
-  // This page was never signed in, so the punches wait for the worker's account.
+  // This page was never signed in, so the punches wait for the worker's account. Then the worker is asked about the one added without it.
   await page.locator('.unsigned').getByRole('button').click();
+  await page.getByRole('heading', { name: w.wasThisYou }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 5);
+  await shoot('was-this-you');
+  await button(w.yesMine).click();
   await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 6);
+  await page.getByText(w.markNotSaid).waitFor();
   assert.equal(await page.locator('.unsigned').count(), 0);
   await page.waitForTimeout(1_500);
   const sent = (await writes('/v1/timeclock')).slice(punchesBefore);
@@ -228,6 +249,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   assert.deepEqual([sent[3].body.from_job_id, sent[3].body.to_job_id], ['FAKE-1001', 'FAKE-1002']);
   assert.ok(Math.abs(Date.parse(sent[4].body.punched_at) - pressed) < 1_500, 'with the time it was pressed');
   assert.equal(new Set(sent.map((row) => row.body.client_id)).size, 6);
+  assert.deepEqual(sent.map((row) => row.body.without_sign_in), [undefined, undefined, undefined, undefined, undefined, 'mine'], 'the mark and the answer go with the punch');
   await shoot('clock-week');
 
   // The log: what is missing, a closed tab, a photo, and sending.
@@ -277,8 +299,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await second.close();
 
   await page.getByLabel(w.techSign).check();
-  await page.getByLabel(w.lead, { exact: true }).fill('Sample Lead');
-  await page.getByLabel(w.leadSign).check();
+  assert.equal(await page.locator('.log input[type=checkbox]').count() - await page.locator('.log .item input[type=checkbox]').count(), 1, 'one signature, the worker\'s own');
   await shoot('log-filled');
   await button(w.send).click();
   await page.getByText(w.kept).waitFor();
@@ -294,6 +315,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   assert.equal(logs[0].body.hours, 7.5);
   assert.match(logs[0].body.log_date, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(logs[0].body.work_performed, /Can lights, qty 8/);
+  assert.match(logs[0].body.flags, /Lead has not signed/);
   await page.locator('.past summary').first().click();
   await page.locator('.past .photos img').first().waitFor();
   await page.getByText(w.stuck).waitFor();
@@ -312,16 +334,17 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await shoot('team');
 
   await tab('chat');
-  await page.getByLabel(w.ask).fill('What size wire for a 20 A circuit?');
+  await page.getByLabel(w.ask, { exact: true }).fill('What size wire for a 20 A circuit?');
   await button(w.askSend).click();
   await page.getByText('runtime exact', { exact: false }).waitFor();
   await shoot('chat');
-  await page.getByLabel(w.ask).fill('force upstream error');
+  await page.getByLabel(w.ask, { exact: true }).fill('force upstream error');
   await button(w.askSend).click();
   await page.locator('.message-warn').waitFor();
   await page.waitForTimeout(300);
   const [failure, form] = await Promise.all([page.locator('.message-warn').boundingBox(), page.locator('.chat-form').boundingBox()]);
   assert.ok(failure.y + failure.height <= form.y + 1, `${view.name}: the question box covers what went wrong`);
+  assert.ok(failure.y >= 0 && failure.y + failure.height <= view.height, `${view.name}: what went wrong is on the screen`);
   await shoot('chat-failed');
 
   await tab('home');
@@ -367,7 +390,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   watch(other);
   await other.goto(APP);
   await other.getByRole('button', { name: w.offline, exact: true }).click();
-  await other.locator('.face').first().waitFor();
+  await other.locator('.timecard').first().waitFor();
   await page.locator('.bar').getByRole('button', { name: w.settings }).click();
   await button(w.signOut).click();
   await page.locator('.leaving').waitFor();
@@ -375,7 +398,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await button(w.signOutNow).click();
   await button(w.signIn).waitFor();
   await other.getByRole('button', { name: w.signIn, exact: true }).waitFor();
-  assert.equal(await other.locator('.face').count(), 0, 'the other window is shut too');
+  assert.equal(await other.locator('.timecard').count(), 0, 'the other window is shut too');
   await other.close();
   for (const offline of [false, true]) {
     await context.setOffline(offline);
@@ -476,33 +499,53 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await shoot('clock-changed');
   await odd.close();
 
-  // The office already has this worker clocked in, from another phone: the punch is refused and the ones after it wait.
+  // The office already has this worker clocked in, from another phone.
   const phone = {
     viewport: { width: view.width, height: view.height }, locale: view.lang === 'es' ? 'es-MX' : 'en-US', hasTouch: true,
     deviceScaleFactor: 2, geolocation: { latitude: 33.45, longitude: -112.07, accuracy: 9 },
     permissions: ['geolocation', 'clipboard-read', 'clipboard-write'],
   };
-  const clash = await browser.newContext(phone);
-  const { token } = await newWorker(clash);
-  const otherPhone = async (action, hoursAgo) => {
+  const otherPhone = async (token, action, hoursAgo) => {
+    const body = {
+      client_id: crypto.randomUUID(), punched_at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(), action,
+      job_id: 'FAKE-1002', lat: 33.45, lng: -112.07,
+    };
     const answer = await fetch(`${GATEWAY}/v1/timeclock`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        client_id: crypto.randomUUID(), punched_at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(), action,
-        job_id: 'FAKE-1002', lat: 33.45, lng: -112.07,
-      }),
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     assert.equal(answer.status, 200);
+    return body.client_id;
   };
-  await otherPhone('in', 2);
-  const clashBefore = (await writes('/v1/timeclock')).length;
-  page = await clash.newPage();
+
+  // With a signal, this phone reads the clock-in back and the worker can end it here.
+  const moved = await browser.newContext(phone);
+  const firstPhoneIn = await otherPhone((await newWorker(moved)).token, 'in', 2);
+  page = await moved.newPage();
   await page.goto(`${APP}/?screen=clock`);
   await button(w.signIn).click();
-  await page.getByText('Test Customer Alpha').waitFor();
+  await page.locator('.face-in .face-job', { hasText: 'FAKE-1002' }).waitFor();
+  await page.getByText(w.elsewhere, { exact: false }).waitFor();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shoot('clocked-in-on-another-phone');
+  await button(w.clockOut).click();
+  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 1);
+  await button(w.clockIn).waitFor();
+  const ended = (await writes('/v1/timeclock')).at(-1);
+  assert.deepEqual([ended.status, ended.body.action, ended.body.in_client_id], [200, 'out', firstPhoneIn], 'the clock-out ends the other phone\'s clock-in');
+  await moved.close();
+
+  // When the phone could not read the clock back, it cannot know: its clock-in is refused, and the break behind it still goes.
+  const clash = await browser.newContext(phone);
+  const { token } = await newWorker(clash);
+  await otherPhone(token, 'in', 2);
+  const clashBefore = (await writes('/v1/timeclock')).length;
+  page = await clash.newPage();
+  await page.route('**/v1/timeclock/status', (route) => route.abort());
+  await page.goto(`${APP}/?screen=clock`);
+  await button(w.signIn).click();
+  await page.getByLabel(w.jobType).waitFor();
   await clash.setOffline(true);
-  await page.getByRole('button', { name: /Test Customer Alpha/ }).click();
+  await page.getByLabel(w.jobType).fill('FAKE-1001');
   await button(w.clockIn).click();
   await button(w.breakStart).waitFor();
   await page.waitForTimeout(3_200);
@@ -511,17 +554,16 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await clash.setOffline(false);
   await page.locator('.rows .badge-refused').waitFor();
   await page.getByText(w.officeHas).waitFor();
-  await page.locator('.rows').getByText(w.held, { exact: true }).waitFor();
-  await page.waitForTimeout(1_000);
+  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 1);
   const mine = (await writes('/v1/timeclock')).slice(clashBefore);
-  assert.deepEqual(mine.map((row) => row.status), [409], 'the break that depends on the refused punch is not sent');
+  assert.deepEqual(mine.map((row) => row.status), [409, 200], 'the refused clock-in does not hold back the break behind it');
   // The clock shows what the office has, and the worker can go on from there.
   await page.getByText(w.check).waitFor();
   await page.locator('.face-in .face-job', { hasText: 'FAKE-1002' }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await shoot('refused-and-held');
+  await shoot('refused-and-not-held');
   await button(w.clockOut).click();
-  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 1);
+  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 2);
   await button(w.clockIn).waitFor();
   await page.getByText(w.check).waitFor();
   const last = (await writes('/v1/timeclock')).at(-1);

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { gateway } from './api/gateway.ts';
 import { Shell } from './components/Shell';
+import ConfirmPunches from './components/ConfirmPunches';
 import SettingsPanel from './components/SettingsPanel';
 import SignInFirst from './components/SignInFirst';
 import SyncBar from './components/SyncBar';
@@ -184,6 +185,8 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
         answers={unreadAnswers(field.requests, answersRead)}
         bar={<SyncBar field={field} draft={draft.form} online={online} onSignIn={() => void signInToSend()} />}
       >
+        {/* On every screen: it is the first thing the worker has to answer after signing in. */}
+        <ConfirmPunches field={field} />
         {screen === 'home' && (
           <HomeScreen
             name={person.name}
