@@ -5,6 +5,7 @@ import { clockWatch } from '../field/clockwatch.ts';
 import { clockwork } from '../field/clockwork.ts';
 import type { Notice } from '../field/clockwork.ts';
 import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
+import type { LatePunch } from '../field/late.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
 import { logRecordFrom } from '../field/log.ts';
 import { nothingGoes, sendWaiting } from '../field/outbox.ts';
@@ -51,6 +52,8 @@ export interface Field {
   answer: (kind: 'punch' | 'log', id: string, answer: Claim) => Promise<void>;
   /** Shifts that were never clocked out and wait for the office to fix. */
   leftOpen: OpenShift[];
+  /** Punches the office says were sent late, from this phone or another one of this worker's. */
+  late: LatePunch[];
   /** Punches the worker said were not theirs, kept here and not sent. Empty without a sign-in. */
   held: Punch[];
   /** The office's last answer about this worker's clock. Null until it gives one. */
@@ -402,6 +405,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     held: view.held,
     office: view.office,
     leftOpen: view.leftOpen,
+    late: view.late,
     onlyHere: onlyHere(leaving(punches, shown, null, mine)) + olderCount(older),
     lasting,
     sending,

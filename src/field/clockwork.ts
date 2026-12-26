@@ -4,9 +4,11 @@
  * and the office's own word about the worker's clock is laid beside them.
  * The screens call this through state/useField.ts.
  */
-import type { ClockStatus, OfficeRecord, WriteReceipt } from '../api/contracts.ts';
+import type { ClockStatus, OfficeRecord, PunchAtOffice, WriteReceipt } from '../api/contracts.ts';
 import type { Problem } from '../api/errors.ts';
 import type { ClockWatch } from './clockwatch.ts';
+import { latePunches } from './late.ts';
+import type { LatePunch } from './late.ts';
 import { sendWaiting } from './outbox.ts';
 import type { OutboxResult } from './outbox.ts';
 import { givenUpOnPlace } from './place.ts';
@@ -25,6 +27,7 @@ export interface ClockGateway {
   clockStatus(token: string): Promise<ClockStatus>;
   keepsSignInMark(token: string): Promise<boolean | null>;
   punchAtOffice(punch: Punch, token: string): Promise<OfficeRecord | null>;
+  punchesAtOffice(token: string): Promise<PunchAtOffice[] | null>;
 }
 
 export interface ClockworkOptions {
@@ -57,6 +60,8 @@ export interface ClockView {
   office: ClockStatus | null;
   /** Shifts that were never clocked out and wait for the office. */
   leftOpen: OpenShift[];
+  /** Punches the office says were sent late, from this phone and, for a signed-in worker, from any other. */
+  late: LatePunch[];
 }
 
 export interface Clockwork {
@@ -79,6 +84,9 @@ export interface Clockwork {
 
 /** What the office's answer about the clock was asked against. A change on this phone since then makes the answer old. */
 const basisOf = (punches: Punch[]): string => punches.map((punch) => `${punch.id}:${punch.state}:${punch.claim ?? ''}`).join('|');
+
+/** The office's list of punches is long, so it is read again only after this, or when something changed. */
+const LIST_AGE_MS = 10 * 60_000;
 
 /** A punch as the office holds it, written over the phone's copy, so the phone says what the office has. */
 const asAtOffice = (record: OfficeRecord): Partial<Punch> => ({
@@ -108,6 +116,8 @@ export function clockwork(options: ClockworkOptions): Clockwork {
   let marksKept: boolean | null = null;
   let reading = false;
   let officeAnsweredAt = 0;
+  /** The office's own list of this worker's punches, and what the clock looked like when it was read. */
+  let listed: { punches: PunchAtOffice[]; basis: string; at: number } | null = null;
 
   const change = (work: (punches: Punch[]) => Punch[]) => list.update(work, { carry: true });
   const freshOffice = (punches: Punch[]): ClockStatus | null => (
@@ -125,6 +135,19 @@ export function clockwork(options: ClockworkOptions): Clockwork {
       // No such route, or no signal: nothing is known, and a "not mine" punch stays on the phone.
     }
     return officeKeepsMark(punches, marksKept);
+  };
+
+  const readList = async (status: ClockStatus, basis: string): Promise<void> => {
+    const { status: is, since, inId, onHold, leftOpen } = status;
+    const seen = JSON.stringify([basis, is, since, inId, onHold, leftOpen]);
+    const age = listed === null ? Infinity : now().getTime() - listed.at;
+    if (listed?.basis === seen && age >= 0 && age < LIST_AGE_MS) return;
+    try {
+      const punches = await gateway.punchesAtOffice(await quietToken());
+      if (punches) listed = { punches, basis: seen, at: now().getTime() };
+    } catch {
+      // No signal: the phone goes by the answers it kept with its own punches.
+    }
   };
 
   /** Writes the notes the office is owed about its punches. True when there is one to send. */
@@ -230,6 +253,7 @@ export function clockwork(options: ClockworkOptions): Clockwork {
         if (status.known) {
           office = { status, basis };
           officeAnsweredAt = now().getTime();
+          await readList(status, basis);
         }
       } catch {
         // No such route yet, or no signal: the phone goes by its own punches, as the screen says.
@@ -269,6 +293,7 @@ export function clockwork(options: ClockworkOptions): Clockwork {
         held: who === null ? heldPunches(all) : [],
         office: who === null ? office?.status ?? null : null,
         leftOpen: who !== null ? [] : status ? status.leftOpen : leftOpenHere(all),
+        late: latePunches(punches, who === null ? listed?.punches ?? null : null),
       };
     },
   };

@@ -68,7 +68,7 @@ test('review 1: a location that never comes stops nothing for longer than the wa
 test('review 1: the office says it kept the mark, or the phone does not claim it', () => {
   const kept = readPunchReceipt({ _readiness: 'live', stored: true, punch_id: 'punch_1', flags: ['no_place'] });
   assert.deepEqual(kept.flags, ['no_place']);
-  assert.deepEqual(OFFICE_FLAGS, { noPlace: 'no_place', withoutSignIn: 'without_sign_in' }, 'the office\'s own names for the marks');
+  assert.deepEqual(OFFICE_FLAGS, { noPlace: 'no_place', withoutSignIn: 'without_sign_in', sentLate: 'sent_late' }, 'the office\'s own names for the marks');
   assert.deepEqual(readPunchReceipt({ _readiness: 'live', stored: true, punch_id: 'punch_1' }).flags, []);
 });
 

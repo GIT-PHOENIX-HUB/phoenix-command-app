@@ -61,7 +61,8 @@ The gateway keeps records, so every run needs new data folders. It needs the gat
 4. `tests/browser/walk.js` walks every screen. Its first lines list what it needs.
 5. `tests/browser/second-review.js` tries the second review's fixes on the screen. Its first lines list what it needs.
 6. `tests/browser/third-review.js` tries the third review's fixes on the screen, with browser storage that is really full. Its first lines list what it needs.
-7. Whole seeded working days with a bad signal: `python tests/live/serve_gateway.py <copy of python-runtime> .run/days 9361 --workers 1200 --clock`, then `DAYS_GATEWAY=http://127.0.0.1:9361 DAYS_DATA=.run/days npm run test:days`. It prints every seed that breaks the rule at the top of `tests/live/days.js`.
+7. `tests/browser/late-punch.js` tries a punch that was sent late, on the phone it was pressed on and on another one. Its first lines list what it needs.
+8. Whole seeded working days with a bad signal: `python tests/live/serve_gateway.py <copy of python-runtime> .run/days 9361 --workers 1200 --clock`, then `DAYS_GATEWAY=http://127.0.0.1:9361 DAYS_DATA=.run/days npm run test:days`. It prints every seed that breaks the rule at the top of `tests/live/days.js`.
 
 The headings are set in Barlow Condensed (SIL Open Font License 1.1), bundled with the app from `@fontsource/barlow-condensed`. No font is fetched from outside.
 

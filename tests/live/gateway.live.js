@@ -228,6 +228,47 @@ test('an id the office already has with other contents is a conflict, and the of
   assert.equal(await gateway.punchAtOffice(punch({ id: 'never-sent' }), late), null);
 });
 
+const correct = async (body) => {
+  const answer = await fetch(`${process.env.LIVE_GATEWAY}/v1/timeclock/corrections`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${reviewer.token}` }, body: JSON.stringify(body),
+  });
+  assert.equal(answer.status, 200, await answer.text());
+};
+const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+test('a punch sent late is named so in the answer and on the office\'s list, until the office settles its time', async () => {
+  const { token } = workers[12];
+  const first = punch({ id: 'late-1', at: hoursAgo(3) });
+  const receipt = await gateway.sendPunch(first, token);
+  assert.deepEqual([receipt.stored, receipt.officeLook, receipt.flags.includes(OFFICE_FLAGS.sentLate)], [true, false, true]);
+  await gateway.sendPunch(punch({ id: 'late-2', inId: 'late-1', action: 'switch', reason: 'switch', fromJob: JOB_A, job: JOB_B, at: hoursAgo(2) }), token);
+  await gateway.sendPunch(punch({ id: 'late-3', inId: 'late-2', action: 'out', reason: 'shift_end', job: JOB_B, at: hoursAgo(0) }), token);
+  const list = () => gateway.punchesAtOffice(token).then((all) => all.map(({ id, reason, late, strong }) => [id, reason, late, strong]));
+  assert.deepEqual(await list(), [['late-1', 'shift_start', true, false], ['late-2', 'switch', true, false], ['late-3', 'shift_end', false, false]]);
+  await correct({ client_id: 'settle-late-1', kind: 'change', why: 'The worker gave the right time', punch_id: receipt.officeId, punched_at: hoursAgo(2.5) });
+  assert.deepEqual((await list())[0], ['late-1', 'shift_start', false, false]);
+});
+
+test('a note the office sets aside changes no hours, and one it gives a time ends the shift there', async () => {
+  const { token } = workers[13];
+  const hours = async () => {
+    const [from, to] = [dayKey(new Date(hoursAgo(48))), dayKey(new Date(hoursAgo(-24)))];
+    const answer = await fetch(`${process.env.LIVE_GATEWAY}/v1/field/export?from=${from}&to=${to}&format=json`, { headers: { Authorization: `Bearer ${reviewer.token}` } });
+    return (await answer.json()).rows.filter((row) => row.worker_id.endsWith(workers[13].id)).reduce((sum, row) => sum + row.clock_hours, 0);
+  };
+  const note = (id, at) => gateway.sendPunch(punch({ id, action: 'out', reason: 'note_missed', look: 'missed', at }), token);
+  const at = hoursAgo(8);
+  await gateway.sendPunch(punch({ id: 'noted-1', at: hoursAgo(10) }), token);
+  const [aside, timed] = [await note('noted-2', at), await note('noted-3', at)];
+  await gateway.sendPunch(punch({ id: 'noted-4', inId: 'noted-1', action: 'out', reason: 'shift_end', at: hoursAgo(1) }), token);
+  assert.equal(await hours(), 9);
+  assert.equal((await gateway.punchesAtOffice(token)).find(({ id }) => id === 'noted-2').late, false, 'nobody is asked to check the time of a note');
+  await correct({ client_id: 'aside-1', kind: 'void', why: 'Read', punch_id: aside.officeId });
+  assert.equal(await hours(), 9);
+  await correct({ client_id: 'timed-1', kind: 'change', why: 'What not to do', punch_id: timed.officeId, punched_at: at });
+  assert.equal(await hours(), 2);
+});
+
 test('a worker who is not a reviewer cannot sign a log', async () => {
   await assert.rejects(gateway.signLog('log_any', worker), problem('refused', 403));
 });

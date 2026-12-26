@@ -543,7 +543,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
   await page.evaluate(() => window.scrollTo(0, 0));
   await shoot('clocked-in-on-another-phone');
   await clockOut();
-  await page.waitForFunction(() => document.querySelectorAll('.rows .badge-stored').length === 1);
+  await page.waitForFunction(() => document.querySelectorAll('.rows:not(.late-elsewhere) .badge-stored').length === 1);
   await button(w.clockIn).waitFor();
   const ended = (await writes('/v1/timeclock')).at(-1);
   assert.deepEqual([ended.status, ended.body.action, ended.body.in_client_id], [200, 'out', firstPhoneIn], 'the clock-out ends the other phone\'s clock-in');

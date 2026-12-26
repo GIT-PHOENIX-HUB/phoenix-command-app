@@ -9,7 +9,7 @@
  * docs/CONNECTED.md lists route by route what is and is not there. Whatever
  * the gateway is, a record counts as stored only when its answer says so.
  */
-import type { LogRecord, OpenShift, Punch } from '../field/types.ts';
+import type { LogRecord, OpenShift, Punch, PunchReason } from '../field/types.ts';
 
 export const MAX_CHAT_LENGTH = 4000;
 export const MAX_CHAT_MESSAGES = 200;
@@ -59,7 +59,7 @@ export interface JobSwitchBody {
  * The office's own names, in an answer's `flags`, for the marks the phone
  * shows. A mark counts as kept only when the office names it.
  */
-export const OFFICE_FLAGS = { noPlace: 'no_place', withoutSignIn: 'without_sign_in' } as const;
+export const OFFICE_FLAGS = { noPlace: 'no_place', withoutSignIn: 'without_sign_in', sentLate: 'sent_late' } as const;
 
 /**
  * A punch without a location still goes: it carries no `lat` and `lng`, and the
@@ -264,6 +264,50 @@ export function readPunchAtOffice(payload: unknown, clientId: string): OfficeRec
     inId: typeof sent.in_client_id === 'string' ? sent.in_client_id : null,
     look: typeof sent.needs_look === 'string' ? sent.needs_look : null,
   };
+}
+
+/** One punch on the office's own list of the worker's punches, from whichever phone it came. */
+export interface PunchAtOffice {
+  /** The id a phone sent it with. */
+  id: string;
+  /** Its time as the office counts it now. */
+  at: string;
+  reason: PunchReason;
+  /** The job number, or empty. */
+  job: string;
+  /** The office says it was sent late, and the worker can still say whether the time is right. */
+  late: boolean;
+  /** The office does not count it, or the phone that sent it said it needs a look. */
+  strong: boolean;
+}
+
+const SENT_REASONS: ReadonlySet<unknown> = new Set<PunchReason>(['shift_start', 'shift_end', 'break_start', 'break_end']);
+
+/**
+ * The office's list, from `GET /v1/timeclock/punches`. A job switch is two rows
+ * under one id and one punch here. Null when the answer is not live.
+ */
+export function readPunchesAtOffice(payload: unknown): PunchAtOffice[] | null {
+  const body = (payload ?? {}) as Stamped;
+  if (!isLive(body) || !Array.isArray(body.punches)) return null;
+  const found = new Map<string, PunchAtOffice>();
+  for (const row of body.punches as (Record<string, unknown> | null)[]) {
+    const sent = (row?.sent ?? {}) as Record<string, unknown>;
+    if (!row || typeof sent.client_id !== 'string' || typeof row.punched_at !== 'string' || Number.isNaN(Date.parse(row.punched_at))) continue;
+    const flags: unknown[] = Array.isArray(row.flags) ? row.flags : [];
+    // See `isNote` in field/timeclock.ts: a clock-out that names no clock-in and only says that something is wrong.
+    const note = row.action === 'out' && !sent.in_client_id && Boolean(sent.needs_look) && (!row.reason || row.reason === 'break_start');
+    const before = found.get(sent.client_id);
+    found.set(sent.client_id, {
+      id: sent.client_id,
+      at: row.punched_at,
+      reason: before ? 'switch' : SENT_REASONS.has(row.reason) ? row.reason as PunchReason : row.action === 'in' ? 'shift_start' : 'shift_end',
+      job: typeof row.job_id === 'string' ? row.job_id : '',
+      late: before?.late === true || (flags.includes(OFFICE_FLAGS.sentLate) && !flags.includes('void') && !note && sent.without_sign_in !== 'not_mine'),
+      strong: before?.strong === true || row.on_hold === true || row.counts === false || Boolean(sent.needs_look),
+    });
+  }
+  return [...found.values()];
 }
 
 /**
