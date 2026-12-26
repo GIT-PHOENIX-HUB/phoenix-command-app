@@ -11,15 +11,21 @@ describe('build settings', () => {
   });
 
   it('accepts only a plain https address', () => {
-    expect(gatewayOrigin(' https://gw.example/api/ ')).toBe('https://gw.example');
-    for (const bad of ['http://gw.example', 'https://user:pw@gw.example', 'https://gw.example/?k=1', 'gw.example']) {
+    expect(gatewayOrigin(' https://gw.phoenix-sample.com/api/ ')).toBe('https://gw.phoenix-sample.com');
+    for (const bad of ['http://gw.phoenix-sample.com', 'https://user:pw@gw.phoenix-sample.com', 'https://gw.phoenix-sample.com/?k=1', 'gw.phoenix-sample.com']) {
       expect(() => gatewayOrigin(bad), bad).toThrow();
     }
   });
 
+  it('refuses a local or private gateway address', () => {
+    for (const bad of ['https://localhost', 'https://gateway', 'https://box.internal', 'https://127.0.0.1', 'https://10.1.2.3', 'https://192.168.1.5', 'https://172.20.0.1', 'https://[::1]', 'https://gw.example']) {
+      expect(() => gatewayOrigin(bad), bad).toThrow(/public/);
+    }
+  });
+
   it('adds the gateway to connect-src once, and nowhere else', () => {
-    const once = allowGateway(config, 'https://gw.example');
-    expect(once.globalHeaders['Content-Security-Policy']).toBe("default-src 'self'; connect-src 'self' https://login.microsoftonline.com https://gw.example; img-src 'self'");
-    expect(allowGateway(once, 'https://gw.example')).toEqual(once);
+    const once = allowGateway(config, 'https://gw.phoenix-sample.com');
+    expect(once.globalHeaders['Content-Security-Policy']).toBe("default-src 'self'; connect-src 'self' https://login.microsoftonline.com https://gw.phoenix-sample.com; img-src 'self'");
+    expect(allowGateway(once, 'https://gw.phoenix-sample.com')).toEqual(once);
   });
 });

@@ -220,6 +220,10 @@ export class Outbox {
    * Runs fn alone: sending an entry and amending an entry never overlap, so an amend can
    * never be written over an entry that was sent in between its check and its write.
    */
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    return this.deps.withLock ? this.deps.withLock(fn) : fn();
+  }
+
   private gate: Promise<unknown> = Promise.resolve();
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.gate.then(fn, fn);
@@ -247,7 +251,8 @@ export class Outbox {
    * Does nothing if the hold already ran out and the entry may have been sent.
    */
   amend<K extends EntryKind>(id: string, patch: Partial<PayloadByKind[K]>): Promise<boolean> {
-    return this.exclusive(() => this.amendNow<K>(id, patch));
+    // Under the same cross-tab lock as sending, so another tab cannot send this entry in between.
+    return this.locked(() => this.exclusive(() => this.amendNow<K>(id, patch)));
   }
 
   private async amendNow<K extends EntryKind>(id: string, patch: Partial<PayloadByKind[K]>): Promise<boolean> {
@@ -263,7 +268,7 @@ export class Outbox {
 
   /** Release a hold without changing the entry. */
   release(id: string): Promise<void> {
-    return this.exclusive(() => this.releaseNow(id));
+    return this.locked(() => this.exclusive(() => this.releaseNow(id)));
   }
 
   private async releaseNow(id: string): Promise<void> {

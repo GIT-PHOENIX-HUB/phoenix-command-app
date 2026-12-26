@@ -253,6 +253,29 @@ describe('outbox: an entry on hold (waiting a moment for a location)', () => {
     expect(server.calls).toHaveLength(1);
   });
 
+  it('amend waits for the cross-tab lock, so it cannot land on top of a send from another tab', async () => {
+    const store = new MemoryStore();
+    let tail: Promise<unknown> = Promise.resolve();
+    const withLock = <T,>(fn: () => Promise<T>) => {
+      const run = tail.then(fn, fn);
+      tail = run.catch(() => undefined);
+      return run;
+    };
+    let now = new Date('2026-01-15T12:00:00.000Z');
+    const sent: string[] = [];
+    const mk = () => new Outbox({ store, send: async (e) => (sent.push(e.id), { ok: true, duplicate: false }), ownerId: () => 'alex', now: () => now, withLock });
+    const tabA = mk();
+    const tabB = mk();
+    const e = await tabA.add('clock', punchIn, { holdMs: 1000 });
+    await tabB.load();
+    now = new Date('2026-01-15T12:00:02.000Z');
+    const [, amended] = await Promise.all([tabB.flush(), tabA.amend<'clock'>(e.id, { location: { lat: 1, lng: 2 } })]);
+    expect(amended).toBe(false);
+    expect((await store.get<OutboxEntry>('outbox', e.id))?.state).toBe('sent');
+    await tabA.flush();
+    expect(sent).toHaveLength(1);
+  });
+
   it('release() lets it go without a location', async () => {
     const { outbox } = setup();
     const e = await outbox.add('clock', punchIn, { holdMs: 6000 });

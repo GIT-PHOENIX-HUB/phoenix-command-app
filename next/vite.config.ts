@@ -11,6 +11,18 @@ function listFiles(dir: string): string[] {
   });
 }
 
+/** Local, private-network and reserved names. Same rule as build/runtime-origin.js in the existing app. */
+export function isPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || /\.(localhost|local|internal|invalid|test|example)$/.test(host) || (!host.includes('.') && !host.includes(':'))) return true;
+  const o = host.split('.').map(Number);
+  if (o.length === 4 && o.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+    const [a, b] = o;
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
+  }
+  return host.includes(':') && (host === '::' || host === '::1' || /^(fc|fd|fe[89ab])/.test(host));
+}
+
 /**
  * The gateway's origin, or null when the gateway is served from the app's own address
  * (VITE_API_BASE left empty). Throws on anything that is not a plain https:// address.
@@ -22,6 +34,7 @@ export function gatewayOrigin(raw: string | undefined): string | null {
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
     throw new Error('VITE_API_BASE must be a plain https:// address');
   }
+  if (isPrivateHost(url.hostname)) throw new Error('VITE_API_BASE must be a public address, not a private or local one');
   return url.origin;
 }
 
