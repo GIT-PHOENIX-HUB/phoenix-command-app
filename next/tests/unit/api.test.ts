@@ -79,6 +79,22 @@ describe('api: what each answer means for the outbox', () => {
     expect(f).not.toHaveBeenCalled();
   });
 
+  it('does not send if the signed-in person changed while the token was being fetched', async () => {
+    const f = vi.fn(async () => json(200));
+    let who: string | null = 'alex';
+    const a = createApi({
+      base: '',
+      fetch: f as never,
+      getToken: async () => {
+        who = 'rosa'; // the switch happens during the wait
+        return 'rosa-token';
+      },
+      currentOwner: () => who,
+    });
+    expect(await a.send(entry('clock', {}), undefined)).toMatchObject({ ok: false, reason: 'auth' });
+    expect(f).not.toHaveBeenCalled();
+  });
+
   it('a replayed write is reported as a duplicate', async () => {
     const { api: a } = api((async () => json(200, { ok: true, duplicate: true }, { 'Idempotent-Replay': 'true' })) as never);
     expect(await a.send(entry('clock', {}), undefined)).toEqual({ ok: true, duplicate: true });

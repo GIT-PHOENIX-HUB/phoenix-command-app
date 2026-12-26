@@ -72,11 +72,14 @@ export class Runtime {
       base,
       getToken: () => this.auth.getToken(),
       onAuthFailed: () => this.authExpired(),
+      currentOwner: () => this.state.me?.id ?? null,
     });
     this.outbox = new Outbox({
       store: this.store,
       send: (e, b) => this.api.send(e, b),
       ownerId: () => this.state.me?.id ?? null,
+      // Web Locks keep two open tabs from sending at once. On the rare browser without them,
+      // the outbox still re-reads each entry before sending and the server keeps one record per id.
       withLock: navigator.locks ? (fn) => navigator.locks.request('pcn-outbox', fn) as never : undefined,
     });
     const me = readJson<Me>(LS.me);

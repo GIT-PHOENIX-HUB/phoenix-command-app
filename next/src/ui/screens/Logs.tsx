@@ -31,7 +31,8 @@ export function Logs() {
               <span className="tag">{t(`phase.${l.phase}`)}</span>
             </div>
             <WorkRows rows={l.completedWork} />
-            {l.notes && (
+            <WorkRows rows={l.incompleteWork} heading={t('log.notDone')} />
+            {l.notes && l.incompleteWork.length === 0 && (
               <div>
                 <b>{t('log.notDone')}:</b> {l.notes}
               </div>

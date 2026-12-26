@@ -14,7 +14,7 @@ interface Draft extends Omit<LogDraft, 'voiceNoteIds'> {
   jobTouched: boolean;
 }
 
-export function WorkRows({ rows }: { rows: WorkRow[] }) {
+export function WorkRows({ rows, heading }: { rows: WorkRow[]; heading?: string }) {
   const t = useT();
   if (!rows.length) return null;
   return (
@@ -22,7 +22,7 @@ export function WorkRows({ rows }: { rows: WorkRow[] }) {
       <thead>
         <tr>
           <th>{t('common.qty')}</th>
-          <th>{t('log.done')}</th>
+          <th>{heading ?? t('log.done')}</th>
           <th>{t('common.time')}</th>
         </tr>
       </thead>

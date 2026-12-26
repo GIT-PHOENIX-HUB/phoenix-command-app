@@ -404,28 +404,6 @@ export function CameraButton(props: { onFile: (file: File) => void; className?: 
   );
 }
 
-/** A photo that lives on the server and needs the person's sign-in to load. */
-export function RemotePhoto({ id }: { id: string }) {
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    let url: string | null = null;
-    let on = true;
-    runtime.api
-      .getBlob(`/v1/attachments/${id}`)
-      .then((b) => {
-        if (!on) return;
-        url = URL.createObjectURL(b);
-        setSrc(url);
-      })
-      .catch(() => undefined);
-    return () => {
-      on = false;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [id]);
-  return src ? <img className="photo-full" src={src} alt="" data-testid="remote-photo" /> : <div className="photo-full" />;
-}
-
 // ---- after saving ------------------------------------------------------------------
 /** Shown after an entry is saved. Tells the truth: still on the phone, or arrived. */
 export function Saved({ entryIds, title, children }: { entryIds: string[]; title?: string; children?: ReactNode }) {

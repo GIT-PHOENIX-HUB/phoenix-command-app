@@ -63,7 +63,8 @@ export function MeScreen() {
                   <span className="tag">{t(`phase.${l.phase}`)}</span>
                 </div>
                 <WorkRows rows={l.completedWork} />
-                {l.notes && <div>{l.notes}</div>}
+                <WorkRows rows={l.incompleteWork} heading={t('log.notDone')} />
+                {l.notes && l.incompleteWork.length === 0 && <div>{l.notes}</div>}
                 {l.materialNeeded && <div>{t('log.material')}: {l.materialNeeded}</div>}
                 {l.voiceNoteIds.length > 0 && <div className="muted small">{t.n('unit.voice', l.voiceNoteIds.length)}</div>}
                 <div className="muted small">{l.leadSignature ? t('me.leadSigned', { name: l.leadSignedBy ?? '' }) : t('me.leadUnsigned')}</div>

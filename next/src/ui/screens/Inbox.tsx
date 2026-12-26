@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { applyLocalUpdates } from '../../app/actions';
 import { useApp, useNow, useOutbox, useRemote, useT } from '../../app/hooks';
 import { runtime } from '../../app/runtime';
@@ -6,7 +6,7 @@ import { ageText, minutesSince } from '../../core/brief';
 import { formatDuration } from '../../core/clock';
 import { sortInbox } from '../../core/items';
 import type { CrewFact, Decision, Item, ItemUpdatePayload } from '../../core/types';
-import { Chips, ClipButton, RemotePhoto, SavedCopyNote, Shell, TextBox } from '../parts';
+import { Chips, ClipButton, SavedCopyNote, Shell, TextBox } from '../parts';
 
 export function update(payload: ItemUpdatePayload) {
   return runtime.enqueue('itemUpdate', payload);
@@ -33,27 +33,34 @@ export function ItemFiles({ item }: { item: Item }) {
 }
 
 function FileOf({ id, show }: { id: string; show: boolean }) {
-  const [kind, setKind] = useState<'photo' | 'voice' | null>(null);
-  const [blob, setBlob] = useState<Blob | null>(null);
-  if (!show) return null;
-  if (!kind) {
-    void runtime.api
+  // One download per file: the same bytes are used to tell photo from voice and to show or play it.
+  const [file, setFile] = useState<{ blob: Blob; url: string } | null>(null);
+  useEffect(() => {
+    if (!show) return;
+    let on = true;
+    let url: string | null = null;
+    runtime.api
       .getBlob(`/v1/attachments/${id}`)
-      .then((b) => {
-        setBlob(b);
-        setKind(b.type.startsWith('audio') ? 'voice' : 'photo');
+      .then((blob) => {
+        if (!on) return;
+        url = URL.createObjectURL(blob);
+        setFile({ blob, url });
       })
       .catch(() => undefined);
-    return null;
-  }
-  if (kind === 'voice') {
+    return () => {
+      on = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [id, show]);
+  if (!show || !file) return null;
+  if (file.blob.type.startsWith('audio')) {
     return (
       <div className="clip">
-        <ClipButton load={async () => blob ?? undefined} />
+        <ClipButton load={async () => file.blob} />
       </div>
     );
   }
-  return <RemotePhoto id={id} />;
+  return <img className="photo-full" src={file.url} alt="" data-testid="remote-photo" />;
 }
 
 export function DecisionButtons({ item }: { item: Item }) {

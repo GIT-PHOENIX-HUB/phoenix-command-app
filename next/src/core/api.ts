@@ -26,6 +26,8 @@ export interface ApiDeps {
   getToken: () => Promise<string | null>;
   fetch?: typeof fetch;
   onAuthFailed?: () => void;
+  /** Who is signed in right now. When given, an entry is only sent while its owner is. */
+  currentOwner?: () => string | null;
   timeoutMs?: number;
 }
 
@@ -93,6 +95,11 @@ export function createApi(deps: ApiDeps) {
   async function send(entry: OutboxEntry, blob: Blob | undefined): Promise<SendResult> {
     const token = await deps.getToken();
     if (!token) return { ok: false, reason: 'auth', message: 'sign-in needed' };
+    // Getting the token can take a moment. If the person signed out or someone else signed in
+    // meanwhile, this token is not this entry's owner's: do not send.
+    if (deps.currentOwner && deps.currentOwner() !== entry.ownerId) {
+      return { ok: false, reason: 'auth', message: 'signed-in person changed' };
+    }
     let req;
     try {
       req = requestFor(entry, blob);
