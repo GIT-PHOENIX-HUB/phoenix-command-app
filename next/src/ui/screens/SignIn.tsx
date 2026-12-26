@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useApp, useT } from '../../app/hooks';
+import { go, useApp, useT } from '../../app/hooks';
 import { runtime } from '../../app/runtime';
 import type { Me } from '../../core/types';
-import { Chips } from '../parts';
+import { Chips, homeRoute } from '../parts';
 
 export function SignIn() {
   const t = useT();
@@ -32,6 +32,8 @@ export function SignIn() {
     setError(null);
     try {
       await runtime.signIn(userId);
+      const me = runtime.getState().me;
+      if (me) go(homeRoute(me.role)); // always start on the person's own first screen
     } catch {
       setError(navigator.onLine ? 'signin.failed' : 'signin.needsSignal');
     } finally {

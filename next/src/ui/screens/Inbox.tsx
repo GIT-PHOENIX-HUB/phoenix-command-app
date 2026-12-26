@@ -4,19 +4,9 @@ import { useApp, useNow, useOutbox, useRemote, useT } from '../../app/hooks';
 import { runtime } from '../../app/runtime';
 import { ageText, minutesSince } from '../../core/brief';
 import { formatDuration } from '../../core/clock';
+import { sortInbox } from '../../core/items';
 import type { CrewFact, Decision, Item, ItemUpdatePayload } from '../../core/types';
 import { Chips, ClipButton, RemotePhoto, SavedCopyNote, Shell, TextBox } from '../parts';
-
-const URGENCY_ORDER = { now: 0, today: 1, tomorrow: 2 } as const;
-
-export function sortInbox(items: Item[]): Item[] {
-  return [...items].sort(
-    (a, b) =>
-      Number(b.needsDecision && !b.decision) - Number(a.needsDecision && !a.decision) ||
-      URGENCY_ORDER[a.urgency] - URGENCY_ORDER[b.urgency] ||
-      a.createdAt.localeCompare(b.createdAt),
-  );
-}
 
 export function update(payload: ItemUpdatePayload) {
   return runtime.enqueue('itemUpdate', payload);

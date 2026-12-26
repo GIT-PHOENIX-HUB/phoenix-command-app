@@ -6,6 +6,7 @@ import { DemoAuth, MsalAuth, readMsalSettings, type AuthProvider } from '../core
 import { IdbStore } from '../core/idbStore';
 import { detectLang } from '../core/i18n';
 import { Outbox, backoffSeconds } from '../core/outbox';
+import { stopSpeaking } from '../core/speech';
 import type { Store } from '../core/store';
 import type { EntryKind, Lang, Me, OutboxEntry, PayloadByKind } from '../core/types';
 
@@ -196,6 +197,7 @@ export class Runtime {
 
   // ---- settings ----
   setLang(lang: Lang) {
+    stopSpeaking(); // never keep reading in the language the person just left
     localStorage.setItem(LS.lang, lang);
     this.set({ lang });
     this.applyDocument();

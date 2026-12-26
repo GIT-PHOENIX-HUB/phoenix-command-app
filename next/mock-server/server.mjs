@@ -26,7 +26,12 @@ const TOKEN_HOURS = 8;
 const offsetMs = process.env.MOCK_NOW ? new Date(process.env.MOCK_NOW).getTime() - Date.now() : 0;
 const nowMs = () => Date.now() + offsetMs;
 const iso = (ms = nowMs()) => new Date(ms).toISOString();
-const minsAgo = (m) => iso(nowMs() - m * 60000);
+// Sample entries are placed "m minutes ago", squeezed to fit after midnight so the
+// sample day still makes sense if you try the app very early in the morning.
+const minsAgo = (m) => {
+  const sinceMidnight = (nowMs() - startOfToday()) / 60000;
+  return iso(nowMs() - m * 60000 * Math.min(1, (sinceMidnight - 1) / 420));
+};
 
 const PEOPLE = [
   { id: 'alex', displayName: 'Alex', role: 'tech', lang: 'en' },
@@ -50,7 +55,7 @@ let faults;
 let expireBefore;
 
 function seed() {
-  db = { punches: [], logs: [], attachments: new Map(), items: [], idem: new Map() };
+  db = { punches: [], logs: [], attachments: new Map(), items: [], idem: new Map(), replays: 0 };
   faults = [];
   expireBefore = 0;
   const punch = (userId, action, mAgo, jobId) =>
@@ -216,6 +221,7 @@ async function api(req, res, url) {
   const raw = await readBody(req, isBinary ? 15e6 : 2e5);
 
   const replay = db.idem.get(idemKey);
+  if (replay) db.replays++;
   if (replay) return send(res, replay.status, { ...replay.body, duplicate: true }, { 'Idempotent-Replay': 'true' });
 
   const fault = faults.find((f) => f.count > 0 && (!f.path || p.startsWith(f.path)));
@@ -329,6 +335,7 @@ async function testHooks(req, res, url) {
       punches: db.punches, logs: db.logs, items: db.items,
       attachments: [...db.attachments.values()].map((a) => ({ ...a.meta, userId: a.userId, bytes: a.bytes.length })),
       writes: db.idem.size,
+      replays: db.replays,
     });
   }
   return send(res, 404, { error: 'unknown test hook' });

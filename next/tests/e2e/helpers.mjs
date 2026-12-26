@@ -12,7 +12,15 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 // A real 1x1 PNG is too small to look like a photo; this draws one in the page instead.
 export const PHONE = { width: 390, height: 844 };
 
+/** Today at 2:10 in the afternoon, so the sample day reads the same whenever the tests run. */
+export function pinnedNow() {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 14, 10, 0);
+}
+
 export async function startServer(port, env = {}) {
+  const offset = pinnedNow().getTime() - Date.now();
+  env = { MOCK_NOW: new Date(Date.now() + offset).toISOString(), ...env };
   const proc = spawn(process.execPath, [path.join(ROOT, 'mock-server/server.mjs')], {
     env: { ...process.env, PORT: String(port), ...env },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -25,6 +33,9 @@ export async function startServer(port, env = {}) {
   const base = `http://127.0.0.1:${port}`;
   return {
     base,
+    offset,
+    /** The time the server and the phones believe it is. */
+    now: () => Date.now() + offset,
     stop: () => proc.kill(),
     state: async () => (await fetch(`${base}/__test/state`)).json(),
     reset: () => fetch(`${base}/__test/reset`, { method: 'POST' }),
@@ -39,7 +50,8 @@ export async function launch() {
   });
 }
 
-export async function newPhone(browser, base, opts = {}) {
+export async function newPhone(browser, server, opts = {}) {
+  const base = server.base;
   const context = await browser.newContext({
     viewport: PHONE,
     deviceScaleFactor: opts.scale ?? 1,
@@ -51,6 +63,21 @@ export async function newPhone(browser, base, opts = {}) {
     baseURL: base,
     serviceWorkers: 'allow',
   });
+  // The phone's clock is moved by the same amount as the server's. Only the reading of
+  // the time changes: timers, retries and waits all run in real time.
+  await context.addInitScript((offset) => {
+    const Real = Date;
+    class Shifted extends Real {
+      constructor(...a) {
+        if (a.length === 0) super(Real.now() + offset);
+        else super(...a);
+      }
+      static now() {
+        return Real.now() + offset;
+      }
+    }
+    window.Date = Shifted;
+  }, server.offset);
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(String(e)));

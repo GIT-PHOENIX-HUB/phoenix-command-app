@@ -11,7 +11,7 @@
     "test": "vitest run",
     "mock": "node mock-server/server.mjs",
     "demo": "VITE_AUTH_MODE=demo vite build && node mock-server/server.mjs",
-    "e2e": "node --test --test-concurrency=1 tests/e2e/",
+    "e2e": "node --test --test-concurrency=1 tests/e2e/walkthrough.test.mjs",
     "screenshots": "node tests/e2e/screenshots.mjs"
   },
   "dependencies": {

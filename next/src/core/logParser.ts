@@ -14,8 +14,8 @@ const TIME_RE = new RegExp(
   [
     // "an hour and a half", "hora y media", "2 hours and a half"
     String.raw`(?:\d+(?:[.,]\d+)?|an?|una?)\s+(?:hours?|hrs?|horas?)\s+(?:and\s+a\s+half|y\s+media)`,
-    // "half an hour", "media hora"
-    String.raw`half\s+an?\s+hour|media\s+hora`,
+    // "half an hour", "media hora", and a bare "hora y media"
+    String.raw`half\s+an?\s+hour|media\s+hora|hora\s+y\s+media|hour\s+and\s+a\s+half`,
     // "2 hours", "1.5 hrs", "45 minutes", "2 horas", "30 minutos", "an hour", "una hora"
     String.raw`(?:\d+(?:[.,]\d+)?|an?|una?)\s*(?:hours?|hrs?|hr|minutes?|mins?|min|horas?|minutos?)\b`,
   ].join('|'),
@@ -26,7 +26,7 @@ const LEAD_IN_RE = /\b(?:took|takes|tom[oó]|tard[eéó]|me\s+tom[oó]|me\s+tard
 
 function splitSegments(text: string): string[] {
   return text
-    .replace(/\s+/g, ' ')
+    .replace(/[^\S\n]+/g, ' ')
     .split(/(?<!\d)[.;!?]+(?!\d)|\n+|\s+(?:and then|then|luego|despu[eé]s)\s+/i)
     .map((s) => s.trim().replace(/^[,\-–•*\d]+[.)]\s+/, '').replace(/^(?:and|y|also|tambi[eé]n)\s+/i, ''))
     .filter((s) => s.length > 1);
