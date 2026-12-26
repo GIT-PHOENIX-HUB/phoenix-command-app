@@ -1,9 +1,9 @@
 // What the check of the whole day found, on the screen: a log that nobody started always opens on today and on the
 // job of today, "Choose a job first." comes into view, and the green line is not shown over a punch the phone knows is
 // missing, over a punch a full phone lost, over records that were never sent, or over last week's own hours. A date
-// picked by hand stays, a job picked by hand ends with its day, a job that was not clocked that day is said in red, and
-// midnight changes nothing on an open log. A full phone says how many punches it lost, also while another punch waits,
-// and its red bar covers none of the clock's buttons.
+// picked by hand stays, a job picked by hand ends with its day, a job that was not clocked that day, on this phone or any
+// other, is said in red, and midnight changes nothing on an open log. A full phone says how many punches it lost, also
+// while another punch waits, and its red bar covers none of the clock's buttons.
 // In English and Spanish, 360 and 390 pixels wide, with normal text and both kinds of large text.
 //
 //   node tests/browser/day-fixes.js                                  all of them
@@ -586,6 +586,38 @@ const PARTS = {
       }
       standIn.reset();
       standIn.state.connected = true;
+    }
+  },
+
+  // 1c. Yesterday was clocked in and out on another phone. The office's list says so, so the log of that day and job gets no
+  // red line, and one for another job does.
+  elsewhere: async (browser, standIn, view) => {
+    const yesterday = dayStart(new Date(), -1);
+    const at = (hour) => new Date(yesterday.getTime() + hour * HOUR).toISOString();
+    standIn.keep(stored('other-1', { at: at(7) }));
+    standIn.keep(stored('other-2', { at: at(15), action: 'out', reason: 'shift_end', inId: 'other-1' }));
+    const { context, faults, t, format, open, tab, shot } = await phone(browser, standIn, view);
+    try {
+      const list = context.waitForEvent('response', (response) => new URL(response.url()).pathname === '/v1/timeclock/punches' && response.request().method() === 'GET');
+      await open();
+      await list;
+      const page = context.pages().at(-1);
+      await tab('nav.log', 'log.title');
+      const said = page.getByText(t('log.notClocked', { date: format.day(yesterday.toISOString()) }));
+      await page.locator('input[type=date]').fill(dayKey(yesterday));
+      await page.getByLabel(t('job.type')).fill('TEST-1002');
+      await said.first().waitFor();
+      assert.equal(await said.count(), 2, `${view.label}: a job nobody clocked is said at the list and at the button`);
+      await page.getByLabel(t('job.type')).fill('TEST-1001');
+      await said.first().waitFor({ state: 'detached' });
+      await page.waitForTimeout(300);
+      assert.equal(await said.count(), 0, `${view.label}: the job clocked on the other phone is not called wrong`);
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await shot(`${view.label}-elsewhere-stopped-here`).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
     }
   },
 
