@@ -308,7 +308,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
                       <strong>{format.dayTime(punch.at)}</strong>
                       <StateBadge state="stored" />
                     </div>
-                    {punch.strong && <span className="look-line">{t('look.office')}</span>}
+                    {punch.strong && <span className="look-line">{t(punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : 'look.office')}</span>}
                     <LateLine />
                     <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
                     <span className="help">{t('late.elsewhere')}</span>

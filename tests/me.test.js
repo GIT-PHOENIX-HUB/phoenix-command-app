@@ -105,6 +105,7 @@ const log = (date, state) => logRecord({ id: `log-${date}`, state, form: logForm
 test('where I stand is counted from the worker\'s own punches, logs, goals and answers', () => {
   const found = progress({
     punches: week(),
+    late: [],
     logs: [log('2026-12-14', 'stored'), log('2026-12-15', 'waiting'), log('2026-10-01', 'stored')],
     goals: [{ id: 'a', day: '2026-12-15', text: 'a', done: true }, { id: 'b', day: '2026-12-16', text: 'b', done: false }, { id: 'old', day: '2026-01-01', text: 'c', done: true }],
     answers: [{ id: 'x', right: true, at: at(8, 15).toISOString() }, { id: 'old', right: false, at: '2026-01-01T00:00:00Z' }],
@@ -121,7 +122,7 @@ test('where I stand is counted from the worker\'s own punches, logs, goals and a
 });
 
 test('good news comes first, there is always some, and little is asked for at once', () => {
-  const base = { from: at(0), weeks: 4, daysWorked: 0, hours: 0, daysLogged: 0, logs: 0, logsStored: 0, looks: 0, goals: { set: 0, met: 0 }, quiz: { answered: 0, right: 0 } };
+  const base = { from: at(0), weeks: 4, daysWorked: 0, hours: 0, daysLogged: 0, logs: 0, logsStored: 0, looks: 0, unsure: 0, goals: { set: 0, met: 0 }, quiz: { answered: 0, right: 0 } };
   assert.deepEqual(feedback(base), { good: ['showedUp'], better: ['noGoals'] });
 
   const strong = { ...base, daysWorked: 10, hours: 80, daysLogged: 10, logs: 10, logsStored: 10, goals: { set: 6, met: 5 }, quiz: { answered: 8, right: 6 } };

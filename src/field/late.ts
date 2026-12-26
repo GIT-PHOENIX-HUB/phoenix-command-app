@@ -8,7 +8,7 @@
 import { OFFICE_FLAGS } from '../api/contracts.ts';
 import type { PunchAtOffice } from '../api/contracts.ts';
 import { isNote, needsLook } from './timeclock.ts';
-import type { JobRef, Punch, PunchReason } from './types.ts';
+import type { JobRef, Look, Punch, PunchReason } from './types.ts';
 import { dayKey } from './worktime.ts';
 
 export interface LatePunch {
@@ -20,6 +20,8 @@ export interface LatePunch {
   here: boolean;
   /** Something stronger is said about it too, so no word that it may be fine. */
   strong: boolean;
+  /** Why, when the punch or the office's list says so. */
+  look: Look | null;
 }
 
 /**
@@ -36,10 +38,11 @@ export function latePunches(punches: Punch[], office: PunchAtOffice[] | null): L
     .map((punch) => ({
       id: punch.id, at: punch.at, reason: punch.reason, job: punch.job, here: true,
       strong: needsLook(punch) || listed.get(punch.id)?.strong === true,
+      look: punch.look ?? listed.get(punch.id)?.look ?? null,
     }));
   const elsewhere = (office ?? [])
     .filter((each) => each.late && !own.has(each.id))
-    .map(({ id, at, reason, job, strong }) => ({ id, at, reason, job: job ? { id: job, title: '' } : null, here: false, strong }));
+    .map(({ id, at, reason, job, strong, look }) => ({ id, at, reason, job: job ? { id: job, title: '' } : null, here: false, strong, look }));
   return [...here, ...elsewhere];
 }
 

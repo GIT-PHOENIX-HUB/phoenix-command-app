@@ -10,6 +10,7 @@ import { clockwork } from '../src/field/clockwork.ts';
 import { calmLate, lateOnDay } from '../src/field/late.ts';
 import { recordList } from '../src/field/store.ts';
 import { needsLook, weekDays } from '../src/field/timeclock.ts';
+import { feedback, progress } from '../src/me/progress.ts';
 import { JOB_A, PLACE, chainLock, counter, memoryStorage, punch } from './helpers.js';
 
 const MINUTE = 60_000;
@@ -198,4 +199,39 @@ test('the client reads the worker\'s own punches back', async () => {
   const [found] = await client.punchesAtOffice('test-token');
   assert.deepEqual([found.id, found.late], ['p-1', true]);
   assert.deepEqual(seen, [['GET', 'http://office.test/v1/timeclock/punches', 'Bearer test-token']]);
+});
+
+test('another phone gives no calm words about a punch from a wrong clock, and says why', () => {
+  const note = row({ id: 'p-1-clock', action: 'out', reason: null, on_hold: true, counts: false, sent: { needs_look: 'clock' } });
+  const read = (...rows) => readPunchesAtOffice(live({ punches: rows })).filter(({ late }) => late).map(({ id, strong, look }) => [id, strong, look]);
+  assert.deepEqual(read(row(), note), [['p-1', true, 'clock']], 'the phone said so in a note of its own');
+  assert.deepEqual(read(note, row()), [['p-1', true, 'clock']], 'in either order');
+  assert.deepEqual(read(row({ flags: ['sent_late', 'time_ahead'] })), [['p-1', true, 'clock']]);
+  assert.deepEqual(read(row({ sent: { needs_look: 'missed' } })), [['p-1', true, 'missed']]);
+  assert.deepEqual(read(row({ id: 'other' }), note), [['other', false, null]], 'a note is about its own punch only');
+  assert.deepEqual(read(row(), { ...note, flags: ['void'] }), [['p-1', false, null]], 'the office has set the note aside');
+});
+
+test('an answer that leaves something out is not read as good news', () => {
+  const { flags, ...noFlags } = row();
+  assert.deepEqual(flags, ['sent_late']);
+  assert.deepEqual(readPunchesAtOffice(live({ punches: [noFlags] })), [], 'the phone keeps its own mark');
+  const { counts, ...noCounts } = row();
+  assert.equal(counts, true);
+  assert.equal(readPunchesAtOffice(live({ punches: [noCounts] }))[0].strong, true);
+});
+
+test('"Every punch is clean" is not said while a punch was sent late or is not at the office', () => {
+  const now = new Date(START + 9 * HOUR);
+  const day = (change = {}) => [
+    punch({ id: 'a', state: 'stored' }),
+    punch({ id: 'b', action: 'out', reason: 'shift_end', at: new Date(START + 8 * HOUR).toISOString(), state: 'stored', ...change }),
+  ];
+  const clean = (punches, late = []) => feedback(progress({ punches, late, logs: [], goals: [], answers: [], now })).good.includes('cleanClock');
+  const late = (at) => [{ id: 'a', at: new Date(at).toISOString(), reason: 'shift_start', job: null, here: true, strong: false, look: null }];
+  assert.equal(clean(day()), true);
+  assert.equal(clean(day(), late(START)), false);
+  assert.equal(clean(day(), late(START - 60 * 24 * HOUR)), true, 'one from before the weeks shown says nothing about them');
+  for (const state of ['waiting', 'needs_place', 'received']) assert.equal(clean(day({ state })), false, state);
+  assert.equal(clean([...day(), punch({ id: 'c', state: 'local', action: 'out', reason: 'shift_end', at: new Date(START + 8 * HOUR).toISOString() })]), true, 'a local note is never sent');
 });
