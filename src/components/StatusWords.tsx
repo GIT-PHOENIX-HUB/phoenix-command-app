@@ -10,7 +10,7 @@ const longest = (words: string[]): string => words.reduce((one, other) => (other
 /**
  * The clock's status, in room of one size whichever word stands there, so nothing below it moves and no word is cut off,
  * however large the text. The room comes from unseen words in the phone's own font, which is there from the start: the
- * heading font may arrive late, and would move the buttons then. `card` is the card on Today, beside the hours.
+ * heading font may arrive late, and would move the buttons then. The style sheet draws them, so they are no text on the page. `card` is the card on Today, beside the hours.
  */
 const StatusWords: React.FC<{ word: TextKey; card?: boolean }> = ({ word, card = false }) => {
   const { t } = useLanguage();
@@ -21,8 +21,8 @@ const StatusWords: React.FC<{ word: TextKey; card?: boolean }> = ({ word, card =
       </p>
       <div className="status-ruler" aria-hidden="true">
         {card
-          ? <><span>{longest(STATUS_WORDS.flatMap((key) => t(key).split(' ')))}</span><span /></>
-          : STATUS_WORDS.map((key) => <span key={key}>{t(key)}</span>)}
+          ? <><span data-word={longest(STATUS_WORDS.flatMap((key) => t(key).split(' ')))} /><span /></>
+          : STATUS_WORDS.map((key) => <span key={key} data-word={t(key)} />)}
       </div>
     </div>
   );
