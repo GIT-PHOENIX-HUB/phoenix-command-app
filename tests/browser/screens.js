@@ -420,7 +420,8 @@ async function walk(browser, standIn, { view, lang, connected, deep, dark = fals
       await second.getByRole('button', { name: /Test Customer Alpha/ }).first().click();
       await second.getByRole('button', { name: t('clock.start'), exact: true }).click();
       await second.getByText(t('clock.placeDenied')).waitFor();
-      await second.locator(connected ? '.rows .badge-stored' : '.rows .badge-refused').waitFor();
+      // An office that refuses the punch refuses the note about it too, so there may be two.
+      await second.locator(connected ? '.rows .badge-stored' : '.rows .badge-refused').first().waitFor();
       await second.getByText(t('mark.noPlaceDenied'), { exact: false }).waitFor();
       if (connected) await second.getByText(t('mark.kept')).waitFor();
       await second.screenshot({ path: join(SHOTS, `${label}-no-location.png`), fullPage: true });

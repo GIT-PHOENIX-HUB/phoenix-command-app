@@ -1,5 +1,51 @@
 # VERIFICATION.md — phoenix-command-app
 
+## 2026-12-26: the fixes for the third independent review
+
+Against the gateway's pull request #163 at `8a4d137`, now in its main code. Where this section and an older one below disagree, this one is right.
+
+### What was run
+
+| Check | Command | Result |
+|---|---|---|
+| Types, lint, tests | `npm run check` | clean, 327 tests passed |
+| Real requests, against the gateway's code on this machine | `npm run test:live` | 25 passed, 2 of them named "NOT YET" |
+| Made-up workers, seeds 4000 to 5999 and 6000 to 7999, each in 20 independent parts | `npm run test:days` | the table below |
+| The third review's fixes on the screen, at 390 px with touch, in English and Spanish, with browser storage that is really full | `tests/browser/third-review.js` | passed |
+| The second review's fixes on the screen | `tests/browser/second-review.js` | passed |
+| Every screen in a browser | `npm run test:screens` | 20 walks of 17 screens, and the first review's fixes |
+| The full browser walk | `tests/browser/walk.js` | 6 views, 32 screens each |
+| Production build and its checks, with made-up settings | `npm run build`, `npm run verify:production` | passed |
+
+### The findings
+
+| Finding | Fixed how | Proved by |
+|---|---|---|
+| 1. A phone whose clock is wrong | A punch the office already has gets a note with the "phone clock" mark at the punch's own time. A repeated answer is read too. A try that never left the phone leaves the punch free to take the mark. After a jump every punch is marked until the office shows the clock is right. `notesOwed`, `markClock` in `src/field/timeclock.ts`; `src/field/clockwork.ts`; `src/field/clockwatch.ts` | `tests/third-review.test.js`, the "1:" tests; `third-review.js`, `slow-clock` |
+| 2 and 3. A phone that does not know the shift | "A break or a punch is missing" on Today and Clock sends the office a note that changes no hours. `src/components/MissedPunch.tsx`, `noteFor` in `src/field/timeclock.ts` | the "2:" tests; `third-review.js`, `second-phone` |
+| 4. A punch the office refuses or fails on | The clock says to hand in the hours after a refusal or three failures. After five failures over half an hour the punches behind it go on, and the office gets a note. `HandInPunches` in `src/components/ui.tsx`; `notTakenYet`, `officeKeepsFailing`; `mayPass` in `src/field/outbox.ts` | the "4:" tests; `third-review.js`, `office-fails` |
+| The full phone | 16,384 characters are kept back and given up piece by piece. "Not saved" stands where "Clocked out" stood. `src/field/store.ts`; `ClockFace` in `src/screens/ClockScreen.tsx` | the "full phone" tests; `third-review.js`, `full-phone` and `not-saved` |
+
+The unit tests were written first and seen to fail. `third-review.js` was written after the fixes.
+
+### The made-up workers
+
+`tests/live/judge.js` compares every stretch of time and its job. A flag excuses only the hours of the punch that carries it. `tests/judge.test.js` holds it to that. New in `days.js`: punches without a sign-in, a stranger's punches, two workers on one phone, a punch refused as written, a punch that fails every time, and storage that counts its room as a browser does. In a quarter of the full phones the storage takes no write at all.
+
+| Seeds | Exact | Different, flagged at the office and on a phone | Flagged at the office, forgotten by the phone | Lost after "Not saved" | Wrong, no flag |
+|---|---|---|---|---|---|
+| 4000 to 5999, first run | 1,183 | 809 | 1 (5962) | 2 (4632, 4765) | 5 (4238, 4308, 5701, 5782, 5963) |
+| 4000 to 5999, after the fixes those five led to | 1,183 | 812 | 1 (5962) | 3 (4632, 4765, 5701) | 1 (5782) |
+| 6000 to 7999, first and only run | 1,147 | 846 | 0 | 6 (6039, 6162, 6725, 7070, 7300, 7694) | 1 (7714) |
+
+- **5782, 7714, and the reviewer's 920:** a punch pressed with no signal on a wrong clock, the app closed, and the clock right again before the punch was sent. The phone has nothing to tell it by. The office sees "sent late, check the time" on that punch, which is not counted as a flag here.
+- **Lost after "Not saved":** only phones that take no write at all, where the app was closed before the punch was sent.
+- **4238:** the last punch of a worker failed every time, with nothing behind it. The note now goes as soon as the office answers anything else.
+- **4308, 5963:** a second phone with old information said "already on that job". It now points to "A break or a punch is missing", and the made-up worker presses that.
+- **5701:** a loss after "Not saved" that the simulator did not recognise as one.
+
+Of the reviewer's twelve seeds, eleven are now exact or flagged; 920 is not. The simulator has changed, so a seed no longer plays out exactly as it did for the reviewer.
+
 ## 2026-12-26: the fixes for the second independent review, and the next-morning clock-in
 
 Branch `claude/command-app-one`, with the gateway's pull requests #163 (next-morning clock-in) and #167 (office screen) as they stand beside it. Where this section and an older one below disagree, this one is right.

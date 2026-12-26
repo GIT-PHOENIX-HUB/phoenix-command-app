@@ -28,6 +28,8 @@ export interface Problem {
   detail: string;
   retryAfter: number | null;
   requestId: string;
+  /** The phone had no signal, so the request never left it and cannot have arrived. */
+  neverLeft?: true;
   /** On a conflict, the punch the office has before this one. Null when it has none, left out when it did not say. */
   office?: OfficePunch | null;
 }

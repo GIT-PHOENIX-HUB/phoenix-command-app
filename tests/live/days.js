@@ -1,33 +1,42 @@
 // Whole working days of made-up workers, with bad signal, through the app's own clock (src/field/clockwork.ts, the
 // code the screens call) and its own client, to the real gateway code running on this machine.
 //
-//   python tests/live/serve_gateway.py <copy of python-runtime> .run/days 9361 --workers 700 --clock
+//   python tests/live/serve_gateway.py <copy of python-runtime> .run/days 9361 --workers 1200 --clock
 //   DAYS_GATEWAY=http://127.0.0.1:9361 DAYS_DATA=.run/days node tests/live/days.js [first seed] [last seed]
 //
 // Each seed is one worker for one to three days in a row. The seed decides the day, the shifts, and what goes wrong:
 // requests that never leave, answers that are lost, slow answers, the app closed and opened, a second tab, a full
-// phone, a second phone, a phone clock set wrong, a forgotten clock-out. Then the office's export is read.
+// phone, a second phone, a phone clock set wrong, a forgotten clock-out, punches without a sign-in, a stranger's
+// punches on the phone, a second worker with an own sign-in on the same phone, a punch the office will not take as
+// written, and a punch the office fails on every time. The second half of the made-up workers are those second workers.
 //
-// The rule checked for every day of every seed: the hours the office counts equal the hours the worker worked, or
-// the difference is flagged both at the office and on the phone. A seed whose only troubles are the signal, closing
+// The rule, checked by judge.js for every stretch of every day: the office counts the hours the worker worked, on the
+// job worked, or it flags that very stretch, and so does a phone. A seed whose only troubles are the signal, closing
 // the app and a second tab must come out exact. Every seed that breaks the rule is printed, and the run ends with 1.
+//
+// Several runs with their own gateways, data folders and seeds can go at the same time.
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 
 import { createGatewayClient } from '../../src/api/client.ts';
+import { GatewayProblem } from '../../src/api/errors.ts';
 import { clockWatch } from '../../src/field/clockwatch.ts';
 import { clockwork } from '../../src/field/clockwork.ts';
-import { recordList } from '../../src/field/store.ts';
-import { beganEarlier, looksForgotten, needsLook } from '../../src/field/timeclock.ts';
+import { PUNCH_RESERVE, recordList } from '../../src/field/store.ts';
+import { beganEarlier, looksForgotten, needsLook, stretches } from '../../src/field/timeclock.ts';
 import { dayFromKey, dayKey } from '../../src/field/worktime.ts';
 import { chainLock } from '../helpers.js';
+import { dayBeside, judge, workedTime } from './judge.js';
 
 const base = process.env.DAYS_GATEWAY;
 assert.match(base ?? '', /^http:\/\/127\.0\.0\.1:\d+$/, 'DAYS_GATEWAY must be a gateway on this machine');
 const data = process.env.DAYS_DATA;
 const { workers, reviewer } = JSON.parse(await readFile(`${data}/tokens.json`, 'utf8'));
 const [firstSeed, lastSeed] = [Number(process.argv[2] ?? 1), Number(process.argv[3] ?? 600)];
-assert.ok(lastSeed <= workers.length, `the gateway was started with ${workers.length} workers; --workers must cover the last seed`);
+/** The first half of the made-up workers are the seeds of this run, the second half share a phone with them. */
+const MATES = Math.floor(workers.length / 2);
+assert.ok(lastSeed - firstSeed < MATES, `the gateway was started with ${workers.length} workers; --workers must be twice the number of seeds`);
+const workerOf = (seed, who) => workers[seed - firstSeed + who * MATES];
 const VERBOSE = process.env.DAYS_VERBOSE === '1';
 
 const MINUTE = 60_000;
@@ -35,12 +44,6 @@ const HOUR = 60 * MINUTE;
 const JOBS = [{ id: 'TEST-1001', title: 'Test Customer Alpha' }, { id: 'TEST-1002', title: 'Test Customer Beta' }, { id: 'TEST-1003', title: 'Test Customer Gamma' }];
 /** Days on and around both clock changes come up often; the rest are spread over two years. */
 const EDGE_DAYS = ['2026-03-07', '2026-03-08', '2026-10-31', '2026-11-01', '2027-03-13', '2027-03-14', '2027-11-06', '2027-11-07'];
-/** What the office says when hours are not counted. A mark such as "sent late" does not show that hours are missing. */
-const OFFICE_SAYS_NOT_COUNTED = new Set([
-  'still_in', 'no_out', 'no_in', 'left_open', 'long_stretch', 'unmatched', 'inside_shift', 'phone_clock', 'clock_behind',
-  'refused', 'phone_missed', 'time_ahead', 'ended_on_break',
-]);
-
 function random(seed) {
   let state = seed >>> 0;
   const next = () => {
@@ -71,48 +74,79 @@ function windows() {
   };
 }
 
-function makePhone(seed, name, rng, troubles) {
+/** Storage as a browser counts it: a full one still lets a value get shorter. A dead one takes nothing. */
+function phoneStorage() {
   const values = new Map();
-  const phone = {
-    name, online: true, full: false, clockOff: 0, lock: chainLock(), tabs: [], ids: 0, calm: false, share: windows(),
-    storage: {
-      getItem: (key) => (values.has(key) ? values.get(key) : null),
-      setItem: (key, value) => {
-        if (phone.full) throw new Error('QuotaExceededError');
-        values.set(key, String(value));
-      },
+  let room = Infinity;
+  const used = () => [...values].reduce((sum, [key, value]) => sum + key.length + value.length, 0);
+  return {
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => {
+      const before = values.has(key) ? key.length + values.get(key).length : 0;
+      const after = key.length + String(value).length;
+      if (room === 0 || (after > before && used() - before + after > room)) throw new Error('QuotaExceededError');
+      values.set(key, String(value));
     },
+    full: (is, dead) => { room = !is ? Infinity : dead ? 0 : used(); },
   };
+}
+
+function makePhone(seed, name, rng, troubles, office, pressed) {
+  const phone = { name, online: true, full: false, clockOff: 0, lock: chainLock(), tabs: [], ids: 0, calm: false, shares: {}, storage: phoneStorage(), visit: null, signedInAt: 1, who: 0 };
   /** One request through a bad signal. The gateway's answer is real whenever the request arrives. */
   const fetchBadly = async (url, init) => {
     const roll = phone.calm ? 1 : rng.next();
     if (troubles.signal && roll < 0.10) throw new TypeError('the request never left');
     if (troubles.signal && roll < 0.22) await setWorld(world.now + rng.between(5, 90) * 1000);
+    const turnedAway = init.method === 'POST' ? office.turnsAway(JSON.parse(init.body).client_id) : 0;
+    if (turnedAway) return new Response(JSON.stringify({ error: { code: 'MADE_UP', message: 'made up' } }), { status: turnedAway });
     const answer = await fetch(url, init);
     if (troubles.signal && roll >= 0.22 && roll < 0.30) return new Response('', { status: 504 });
     if (troubles.signal && roll >= 0.30 && roll < 0.33) return new Response('cut off', { status: 200 });
     return answer;
   };
+  /** The app opened by worker 0, whose phone it is, or by worker 1, who shares it. */
   phone.open = () => {
+    const { who } = phone;
     const now = () => new Date(world.now + phone.clockOff);
+    phone.shares[who] ??= windows();
     const work = clockwork({
-      list: recordList(phone.storage, `phoenix-punches:${seed}`, phone.lock, phone.share()),
+      list: recordList(phone.storage, `phoenix-punches:${who}`, phone.lock, phone.shares[who](), PUNCH_RESERVE),
       lock: phone.lock,
       gateway: createGatewayClient({ base, fetch: fetchBadly, isOnline: () => phone.online }),
-      getToken: async () => workers[seed - 1].token,
+      getToken: async () => {
+        if (phone.visit !== null) throw new GatewayProblem({ kind: 'signin' });
+        return workerOf(seed, who).token;
+      },
       watch: clockWatch(phone.storage, { now: () => world.now + phone.clockOff, elapsed: () => world.now }),
-      visit: () => null,
-      signedInAt: () => 1,
+      visit: () => phone.visit,
+      signedInAt: () => phone.signedInAt,
       readPlace: async () => (troubles.place && rng.chance(0.3)
         ? { failed: rng.pick(['denied', 'failed']) }
         : { place: { lat: 39.7, lng: -104.9, accuracy: 15, at: now().toISOString() } }),
       now,
-      newId: () => `s${seed}-${name}-${++phone.ids}`,
+      newId: () => {
+        const id = `s${seed}-${name}${who || ''}-${++phone.ids}`;
+        pressed.set(id, world.now);
+        return id;
+      },
     });
     return { work, now };
   };
   phone.tabs.push(phone.open());
   return phone;
+}
+
+/** The office as this worker meets it: one of the first punches may be turned away every time it comes. */
+function officeFor(troubles, own) {
+  const ids = [];
+  const [which, status] = [own.between(0, 5), troubles.broken ? 500 : troubles.refused ? 422 : 0];
+  return {
+    turnsAway(id) {
+      if (!ids.includes(id)) ids.push(id);
+      return ids[which] === id ? status : 0;
+    },
+  };
 }
 
 /** One worker's plan: when they truly start, pause, change jobs and stop. `forgot` leaves the last stop unpressed. */
@@ -137,99 +171,91 @@ function planDay(rng, day, night) {
   return steps;
 }
 
-/** The hours the worker truly worked on each Colorado day, from the plan alone. */
-function trueHours(steps) {
-  const byDay = new Map();
-  let since = null;
-  const add = (from, to) => {
-    let cursor = from;
-    while (cursor < to) {
-      const key = dayKey(new Date(cursor));
-      const next = dayFromKey(dayKey(new Date(dayFromKey(key).getTime() + 36 * HOUR))).getTime();
-      const end = Math.min(to, next);
-      byDay.set(key, (byDay.get(key) ?? 0) + (end - cursor) / HOUR);
-      cursor = end;
-    }
-  };
-  for (const { at, want } of steps) {
-    if ((want === 'start' || want === 'resume') && since === null) since = at;
-    if ((want === 'break' || want === 'stop') && since !== null) { add(since, at); since = null; }
-  }
-  return byDay;
-}
-
-/** What a person would press, given what they mean to do and what the screen offers. Null when the screen offers nothing for it. */
-function button(want, state, now, forgotYesterday) {
+/**
+ * What a person presses, given what they mean to do and what the screen offers, in order. Where the screen has no
+ * button for it, they say that a break or a punch is missing.
+ */
+function buttons(want, state, now, forgotYesterday) {
+  const { status } = state;
   if (want === 'start') {
-    if (state.status === 'out') return 'start';
-    if (state.status === 'break') return 'resume';
-    return beganEarlier(state, now) && forgotYesterday ? 'restart' : null;
+    if (status === 'out') return ['start'];
+    if (status === 'break') return ['resume'];
+    return [beganEarlier(state, now) && forgotYesterday ? 'restart' : 'note_missed'];
   }
-  if (want === 'resume') return state.status === 'break' ? 'resume' : state.status === 'out' ? 'start' : null;
-  if (want === 'break') return state.status === 'in' ? 'break' : null;
-  if (want === 'switch') return state.status === 'in' ? 'switch' : null;
-  return state.status === 'out' ? null : 'stop';
+  if (want === 'resume') return [status === 'break' ? 'resume' : status === 'out' ? 'start' : 'note_break'];
+  if (want === 'break') return [status === 'in' ? 'break' : 'note_break'];
+  if (want === 'switch') return [status === 'in' ? 'switch' : status === 'out' ? 'start' : 'resume'];
+  return status === 'in' ? ['stop'] : status === 'break' ? ['note_missed', 'stop'] : ['note_missed'];
 }
 
-/** What the worker can see on this phone that says hours may be missing. */
-function phoneShows(tab) {
+/** The days on which the worker can see on this phone that something is wrong. */
+function phoneSays(tab) {
   const { state, punches, unkept, leftOpen, held } = tab.work.view();
   const now = tab.now();
-  const seen = [];
-  if (punches.some(needsLook)) seen.push('needs a look');
-  if (punches.some((punch) => ['waiting', 'needs_place', 'refused', 'received'].includes(punch.state))) seen.push('not at the office');
-  if (unkept.length > 0) seen.push('not kept');
-  if (held.length > 0) seen.push('held');
-  if (leftOpen.length > 0) seen.push('left open');
-  if (state.disagrees) seen.push('office disagrees');
-  if (state.check) seen.push('check');
-  if (beganEarlier(state, now) || looksForgotten(state, now)) seen.push('open since an earlier day');
-  return seen;
+  const times = [
+    ...punches.filter((punch) => needsLook(punch) || ['waiting', 'needs_place', 'refused', 'received'].includes(punch.state)).map((punch) => punch.at),
+    ...unkept.map((punch) => punch.at), ...held.map((punch) => punch.at), ...leftOpen.map((shift) => shift.at),
+    // The days the week's list marks "Needs a look".
+    ...stretches(punches, now).filter((stretch) => stretch.look).flatMap((stretch) => [stretch.from, stretch.punchedTo]),
+  ];
+  if ((state.disagrees || state.check || beganEarlier(state, now) || looksForgotten(state, now)) && state.since) times.push(state.since);
+  return times.map((at) => dayKey(new Date(at)));
 }
 
-async function office(seed, from, to) {
-  const answer = await fetch(`${base}/v1/field/export?from=${from}&to=${to}&format=json`, { headers: { Authorization: `Bearer ${reviewer.token}` } });
-  assert.equal(answer.status, 200, `the export answered ${answer.status}`);
-  const rows = (await answer.json()).rows.filter((row) => row.worker_id.endsWith(workers[seed - 1].id));
-  const hours = new Map();
-  for (const row of rows) hours.set(row.day, (hours.get(row.day) ?? 0) + row.clock_hours);
-  const flags = [...new Set(rows.flatMap((row) => row.flags))];
-  // The office screen, where the gateway has one (its field-office work), a pay week at a time. It must name the same doubt.
-  let page = null;
-  const weeks = new Set();
-  const last = dayFromKey(to).getTime();
-  for (const day of [...Array.from({ length: Math.ceil((last - dayFromKey(from).getTime()) / (7 * 24 * HOUR)) }, (_, index) => last - (index + 1) * 7 * 24 * HOUR), last]) {
-    const screen = await fetch(`${base}/v1/field/office?week=${dayKey(new Date(day + 12 * HOUR))}`, { headers: { Authorization: `Bearer ${reviewer.token}` } });
-    if (screen.status !== 200) break;
-    const week = await screen.json();
-    if (weeks.has(week.from)) continue;
-    weeks.add(week.from);
-    page = `${page ?? ''}${JSON.stringify(week.workers.filter((worker) => worker.worker_id.endsWith(workers[seed - 1].id)))}`;
-  }
-  return { hours, flags, page };
+async function askOffice(path) {
+  const answer = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${reviewer.token}` } });
+  assert.equal(answer.status, 200, `${path} answered ${answer.status}`);
+  return answer.json();
+}
+
+/** The office's list for one worker, and its own record of the punches. */
+async function office(worker, from, to) {
+  const rows = (await askOffice(`/v1/field/export?from=${from}&to=${to}&format=json`)).rows.filter((row) => row.worker_id.endsWith(worker.id));
+  if (rows.length === 0) return { rows, punches: [] };
+  const { punches } = await askOffice(`/v1/timeclock/punches?from=${from}&to=${to}&worker_id=${rows[0].worker_id}`);
+  return { rows, punches };
 }
 
 async function runSeed(seed) {
   const rng = random(seed * 7919 + 13);
+  /** Choices added later draw from their own row of numbers, so an older seed keeps its days. */
+  const own = random(seed * 104_729 + 71);
   const troubles = {
     signal: rng.chance(0.75), offline: rng.chance(0.5), reload: rng.chance(0.4), tabs: rng.chance(0.25), place: rng.chance(0.3),
     full: rng.chance(0.2), phones: rng.chance(0.15), clock: rng.chance(0.12), forgot: rng.chance(0.2), night: rng.chance(0.1),
+    unsigned: own.chance(0.12), stranger: own.chance(0.1), shared: own.chance(0.1), refused: own.chance(0.08), broken: own.chance(0.08),
   };
-  const exactExpected = !troubles.full && !troubles.phones && !troubles.clock && !troubles.forgot;
+  troubles.dead = troubles.full && own.chance(0.25);
+  const exactExpected = Object.entries(troubles).every(([name, is]) => !is || ['signal', 'offline', 'reload', 'tabs', 'place', 'night', 'shared'].includes(name));
   const first = rng.chance(0.3) ? rng.pick(EDGE_DAYS) : dayKey(new Date(Date.UTC(2026, 0, 5) + rng.between(0, 700) * 24 * HOUR));
   const days = rng.between(1, 3);
   const keys = Array.from({ length: days }, (_, index) => dayKey(new Date(dayFromKey(first).getTime() + index * 24 * HOUR + 12 * HOUR)));
   const forgotOn = troubles.forgot ? rng.between(0, days - 1) : -1;
-  const plan = keys.flatMap((key) => planDay(rng, key, troubles.night));
+  const plan = keys.flatMap((key) => planDay(rng, key, troubles.night)).map((step) => ({ ...step, who: 0 }));
   const stops = plan.filter((step) => step.want === 'stop');
   if (forgotOn >= 0) stops[forgotOn].forgot = true;
+  if (troubles.shared) {
+    plan.push(
+      { who: 1, want: 'start', at: plan[0].at + 7 * MINUTE, job: own.pick(JOBS) }, { who: 1, want: 'stop', at: stops[0].at - 11 * MINUTE },
+    );
+    plan.sort((one, other) => one.at - other.at);
+  }
 
-  const phones = [makePhone(seed, 'a', rng, troubles)];
+  const met = officeFor(troubles, own);
+  /** The true moment of every press, by the id of its punch. */
+  const pressed = new Map();
+  const phones = [makePhone(seed, 'a', rng, troubles, met, pressed)];
   if (troubles.tabs) phones[0].tabs.push(phones[0].open());
-  if (troubles.phones) phones.push(makePhone(seed, 'b', rng, troubles));
+  if (troubles.phones) phones.push(makePhone(seed, 'b', rng, troubles, met, pressed));
   const story = [];
-  let toldThenClosed = false;
+  /** When the punches were pressed that a phone said it did not keep, and that were gone with the closed app. */
+  const toldThenLost = [];
   let forgotYesterday = false;
+  let visits = 0;
+  /** The job each worker is truly on. */
+  const onJob = [null, null];
+  /** Punches the stranger made: the worker says "No, not me" to these and "Yes" to the rest. */
+  const strangers = new Set();
   await setWorld(plan[0].at - 20 * MINUTE);
 
   /** What the app does by itself when it is opened, comes back to the screen, or its minute is up. */
@@ -238,26 +264,48 @@ async function runSeed(seed) {
     await tab.work.sendPunches({ inView: true });
     await tab.work.readOffice();
   };
+  /** Closes and opens the app. `then` is who it is opened by, and what a closed app loses is what was in it before that. */
+  const reopen = (phone, then = {}) => {
+    const lost = phone.tabs.flatMap((tab) => tab.work.view().unkept.filter((punch) => punch.state !== 'stored'));
+    if (lost.length > 0) {
+      toldThenLost.push(...lost.map((punch) => pressed.get(punch.id) ?? Date.parse(punch.at)));
+      story.push(`${phone.name}: closed with a punch it had told the worker it could not keep`);
+    }
+    Object.assign(phone, then);
+    phone.tabs = phone.tabs.map(() => phone.open());
+  };
+  /** The app is closed and somebody goes on without signing in. */
+  const withoutSignIn = (phone) => { visits += 1; reopen(phone, { visit: `visit-${visits}` }); };
+  const signIn = async (phone, who, answers = true) => {
+    if (phone.visit === null && phone.who === who) return;
+    reopen(phone, { visit: null, who, signedInAt: world.now });
+    story.push(`${phone.name}: worker ${who} signs in${answers ? '' : ' and does not answer "Was this you?"'}`);
+    if (!answers) return;
+    for (const punch of phone.tabs[0].work.view().toConfirm) await phone.tabs[0].work.answer(punch.id, strangers.has(punch.id) ? 'not_mine' : 'mine');
+  };
 
   for (const step of plan) {
     // Between two presses: the things that go wrong.
     const phone = troubles.phones && rng.chance(0.25) ? phones[1] : phones[0];
     for (const each of phones) {
       if (troubles.offline) each.online = rng.chance(each.online ? 0.75 : 0.5);
-      if (troubles.full && rng.chance(0.25)) each.full = !each.full;
+      if (troubles.full && rng.chance(0.25)) { each.full = !each.full; each.storage.full(each.full, troubles.dead); }
       if (troubles.clock && rng.chance(0.2)) each.clockOff = rng.pick([0, 0, -3 * HOUR, -25 * MINUTE, 40 * MINUTE, 2 * HOUR]);
-      if (troubles.reload && rng.chance(0.3)) {
-        if (each.tabs.some((tab) => tab.work.view().unkept.some((punch) => punch.state !== 'stored'))) {
-          toldThenClosed = true;
-          story.push(`${each.name}: closed with a punch it had told the worker it could not keep`);
-        }
-        each.tabs = each.tabs.map(() => each.open());
-        story.push(`${each.name}: app closed and opened`);
-      }
+      if (troubles.reload && rng.chance(0.3)) { reopen(each); story.push(`${each.name}: app closed and opened`); }
     }
     if (world.now < step.at - 5 * MINUTE && rng.chance(0.5)) {
       await setWorld(world.now + Math.floor((step.at - world.now) / 2));
-      await tick(rng.pick(phone.tabs));
+      if (troubles.stranger && own.chance(0.3)) {
+        withoutSignIn(phones[0]);
+        const [tab] = phones[0].tabs;
+        const { status } = tab.work.view().state;
+        const press = status === 'in' ? own.pick(['break', 'stop']) : status === 'break' ? own.pick(['resume', 'stop']) : 'start';
+        const known = new Set(tab.work.view().punches.map((punch) => punch.id));
+        await tab.work.press(press, own.pick(JOBS), { inView: true });
+        await tick(tab);
+        for (const punch of tab.work.view().punches) if (!known.has(punch.id)) strangers.add(punch.id);
+        story.push(`${new Date(world.now).toISOString()} a stranger presses ${press} without a sign-in`);
+      } else await tick(rng.pick(phone.tabs));
     }
     await setWorld(Math.max(world.now + 4000, step.at));
     if (step.forgot) {
@@ -265,56 +313,79 @@ async function runSeed(seed) {
       story.push(`${new Date(step.at).toISOString()} forgot to clock out`);
       continue;
     }
-    // A worker whose second phone offers no button for what they mean to do picks up the first one.
-    let [tab, held] = [rng.pick(phone.tabs), phone];
+    const held = step.who === 1 ? phones[0] : phone;
+    if (troubles.unsigned && step.who === 0 && own.chance(0.4)) { await signIn(held, 0); withoutSignIn(held); } else await signIn(held, step.who, !own.chance(0.1));
+    let tab = rng.pick(held.tabs);
+    let using = held;
     await tab.work.readOffice();
-    if (phone !== phones[0] && button(step.want, tab.work.view().state, tab.now(), forgotYesterday) === null) {
-      [tab, held] = [rng.pick(phones[0].tabs), phones[0]];
+    const offers = () => buttons(step.want, tab.work.view().state, tab.now(), step.who === 0 && forgotYesterday);
+    // A worker whose second phone offers no button for what they mean to do picks up the first one.
+    if (held !== phones[0] && offers()[0].startsWith('note_')) {
+      using = phones[0];
+      await signIn(using, step.who);
+      tab = rng.pick(using.tabs);
       await tab.work.readOffice();
     }
-    const { state } = tab.work.view();
-    const press = button(step.want, state, tab.now(), forgotYesterday);
-    story.push(`${new Date(step.at).toISOString()} ${held.name}${held.online ? '' : ' offline'}${held.full ? ' full' : ''}${held.clockOff ? ` clock ${held.clockOff / MINUTE}m` : ''}: wants ${step.want}, sees ${state.status}${state.disagrees ? ' (office)' : ''}, presses ${press ?? 'nothing'}`);
-    if (press === null) continue;
     // The moment the worker's thumb lands, which a slow answer just before may have moved.
     step.at = world.now;
-    const { ok, notice } = await tab.work.press(press, step.job ?? JOBS[0], { inView: true });
-    if (!ok) story.push(`  refused on the phone: ${notice}`);
-    if (press === 'restart' || press === 'start') forgotYesterday = false;
+    const jobBefore = onJob[step.who];
+    if (step.job) onJob[step.who] = step.job;
+    const { state } = tab.work.view();
+    const presses = offers();
+    story.push(`${new Date(step.at).toISOString()} worker ${step.who} on ${using.name}${using.online ? '' : ' offline'}${using.full ? ' full' : ''}${using.clockOff ? ` clock ${using.clockOff / MINUTE}m` : ''}${using.visit ? ' without a sign-in' : ''}: wants ${step.want}, sees ${state.status}${state.disagrees ? ' (office)' : ''}, presses ${presses.join(', then ')}`);
+    for (const press of presses) {
+      const { ok, notice } = await tab.work.press(press, onJob[step.who], { inView: true });
+      if (!ok) story.push(`  refused on the phone: ${notice}`);
+      // The phone says "already on that job", but the worker was on another one: the phone's information is old.
+      if (notice === 'same_job' && jobBefore.id !== step.job.id) {
+        await tab.work.press('note_missed', null, { inView: true });
+        story.push('  presses note_missed');
+      }
+      if ((press === 'restart' || press === 'start') && step.who === 0) forgotYesterday = false;
+    }
     await tick(tab);
   }
 
   // The morning after the last day, with a good signal: the phone is opened, and its minute comes round a few times.
   await setWorld(plan.at(-1).at + 18 * HOUR);
-  for (const each of phones) Object.assign(each, { online: true, full: false, clockOff: 0, calm: true });
-  for (let round = 0; round < 4; round += 1) {
-    for (const each of phones) for (const tab of each.tabs) await tick(tab);
-    await setWorld(world.now + MINUTE);
+  const lastDay = [];
+  for (const each of phones) {
+    each.storage.full(false);
+    Object.assign(each, { online: true, full: false, clockOff: 0, calm: true });
   }
+  const people = troubles.shared ? [1, 0] : [0];
+  const says = [new Set(), new Set()];
+  for (const who of people) {
+    for (const each of phones) if (who === 0 || each === phones[0]) await signIn(each, who);
+    // Half an hour is what the app gives the office before it goes on without a punch it fails on.
+    for (let round = 0; round < (troubles.broken ? 8 : 4); round += 1) {
+      for (const each of phones) if (each.who === who) for (const tab of each.tabs) await tick(tab);
+      await setWorld(world.now + (round > 3 ? 12 : 1) * MINUTE);
+    }
+    for (const each of phones) if (each.who === who) each.tabs.forEach((tab) => phoneSays(tab).forEach((day) => says[who].add(day)));
+    for (const each of phones) {
+      if (each.who === who) each.tabs.forEach((tab, index) => lastDay.push(`at the end, worker ${who} on ${each.name} tab ${index + 1} has: ${tab.work.view().punches.map((punch) => `${punch.at.slice(5, 16)} ${punch.reason} ${punch.state}${needsLook(punch) ? ' (look)' : ''}`).join('; ')}`));
+    }
+  }
+  story.push(...lastDay);
 
-  const truth = trueHours(plan);
-  const from = dayKey(new Date(plan[0].at - 24 * HOUR));
-  const to = dayKey(new Date(world.now + 24 * HOUR));
-  const { hours, flags, page } = await office(seed, from, to);
-  const wrong = [...new Set([...truth.keys(), ...hours.keys()])].sort()
-    .map((day) => ({ day, worked: Number((truth.get(day) ?? 0).toFixed(2)), counted: Number((hours.get(day) ?? 0).toFixed(2)) }))
-    .filter(({ worked, counted }) => Math.abs(worked - counted) > 0.03);
-  const atOffice = flags.filter((flag) => OFFICE_SAYS_NOT_COUNTED.has(flag));
-  const onPhone = [...new Set(phones.flatMap((each) => each.tabs.flatMap(phoneShows)))];
-  const onScreen = page === null ? null : atOffice.length > 0 && atOffice.every((flag) => page.includes(flag));
+  const [from, to] = [dayBeside(dayKey(new Date(plan[0].at)), -1), dayBeside(dayKey(new Date(world.now)), 1)];
+  const wrong = [];
+  for (const who of people) {
+    const { rows, punches } = await office(workerOf(seed, who), from, to);
+    wrong.push(...judge({ worked: workedTime(plan.filter((step) => step.who === who)), rows, punches, pressed, phoneDays: says[who] }).map((each) => ({ who, ...each })));
+    story.push(`the office counted for worker ${who}: ${JSON.stringify(rows.map((row) => [row.day, row.job, row.clock_hours, row.flags.join(' ')]))}`);
+  }
   let verdict = 'exact';
   if (wrong.length > 0) {
-    verdict = atOffice.length > 0 && onPhone.length > 0 && onScreen !== false ? 'flagged' : 'SILENT';
-    if (exactExpected && verdict === 'flagged') verdict = 'NOT EXACT';
-    // The one loss nothing can flag afterwards: a full phone said "NOT kept, write it down", and the app was closed
-    // before that punch reached the office. It is counted apart and never as a pass.
-    if (verdict === 'SILENT' && toldThenClosed) verdict = 'TOLD, THEN LOST';
+    verdict = wrong.some((each) => each.flags.length === 0) ? 'SILENT' : wrong.some((each) => !each.phone) ? 'NOT ON THE PHONE' : exactExpected ? 'NOT EXACT' : 'flagged';
+    // A phone that took no write at all said "NOT saved, write it down", and the app was closed before that punch
+    // reached the office. Nothing can flag it afterwards. Hours that begin or end with such a punch are counted apart,
+    // and never as a pass.
+    const beside = (each) => toldThenLost.some((at) => at >= each.from - 5 * MINUTE && at <= each.to + 5 * MINUTE);
+    if (verdict !== 'flagged' && wrong.every((each) => (each.flags.length > 0 && each.phone) || beside(each))) verdict = 'TOLD, THEN LOST';
   }
-  for (const each of phones) {
-    each.tabs.forEach((tab, index) => story.push(`at the end, ${each.name} tab ${index + 1} has: ${tab.work.view().punches.map((punch) => `${punch.at.slice(5, 16)} ${punch.reason} ${punch.state}${needsLook(punch) ? ' (look)' : ''}`).join('; ')}`));
-  }
-  story.push(`the office counted: ${JSON.stringify([...hours])}; it says: ${flags.join(', ')}`);
-  return { seed, days, troubles: Object.keys(troubles).filter((name) => troubles[name]), verdict, wrong, atOffice, onPhone, onScreen, story };
+  return { seed, days, troubles: Object.keys(troubles).filter((name) => troubles[name]), verdict, wrong, story };
 }
 
 const tally = { days: 0, exact: 0, flagged: 0, told: [], failed: [] };
@@ -327,8 +398,9 @@ for (let seed = firstSeed; seed <= lastSeed; seed += 1) {
   else tally.failed.push(result);
   if (VERBOSE || !['exact', 'flagged'].includes(result.verdict)) {
     console.log(`seed ${seed}: ${result.verdict} [${result.troubles.join(', ')}]`);
-    console.log(`  hours that differ: ${JSON.stringify(result.wrong)}`);
-    console.log(`  the office says: ${result.atOffice.join(', ') || 'nothing'}; the office screen names it: ${result.onScreen}; the phone shows: ${result.onPhone.join(', ') || 'nothing'}`);
+    for (const { who, from, to, kind, hours, flags, phone } of result.wrong) {
+      console.log(`  worker ${who}, ${new Date(from).toISOString()} to ${new Date(to).toISOString()}, ${hours.toFixed(2)} h ${kind}; the office says: ${flags.join(', ') || 'NOTHING'}; a phone shows it: ${phone}`);
+    }
     for (const line of result.story) console.log(`  ${line}`);
   }
 }

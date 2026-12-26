@@ -113,6 +113,22 @@ export function setAside(storage: KeyValue, key: string): void {
   }
 }
 
+/**
+ * Room kept back for the hours. A browser that has no room for one more record
+ * still lets a value get shorter, so a full phone gives up a piece of this and
+ * has room for the next punch.
+ */
+export interface Reserve {
+  key: string;
+  /** In characters, as browsers count local storage. */
+  size: number;
+}
+
+/** About twenty punches with everything that is kept about them. */
+export const PUNCH_RESERVE: Reserve = { key: 'phoenix-reserve', size: 16_384 };
+/** Given up beyond what a record needs, for the small notes written with it. */
+const RESERVE_STEP = 512;
+
 export interface RecordList<T extends { id: string }> {
   key: string;
   read(): T[];
@@ -146,10 +162,41 @@ export function windowShare<T>(name: string): Share<T> | undefined {
   };
 }
 
-export function recordList<T extends { id: string }>(storage: KeyValue, key: string, lock: Lock = deviceLock, share?: Share<T>): RecordList<T> {
+export function recordList<T extends { id: string }>(storage: KeyValue, key: string, lock: Lock = deviceLock, share?: Share<T>, reserve?: Reserve): RecordList<T> {
   let known: T[] = [];
   /** What this window could not write down, and each record as the device had it then. */
   let carried: { records: T[]; base: Map<string, string> } | null = null;
+
+  const fillReserve = () => {
+    if (!reserve) return;
+    try {
+      if ((storage.getItem(reserve.key) ?? '').length < reserve.size) storage.setItem(reserve.key, '.'.repeat(reserve.size));
+    } catch {
+      // No room to spare now. It is taken at a later record.
+    }
+  };
+  fillReserve();
+
+  /** Writes the list, on a full device into the room kept back for it. */
+  const write = (value: string) => {
+    try {
+      storage.setItem(key, value);
+    } catch (full) {
+      const left = reserve ? (storage.getItem(reserve.key) ?? '').length : 0;
+      if (!reserve || left === 0) throw full;
+      const needed = value.length - (storage.getItem(key) ?? '').length + key.length + RESERVE_STEP;
+      storage.setItem(reserve.key, '.'.repeat(Math.max(0, left - Math.max(needed, RESERVE_STEP))));
+      try {
+        storage.setItem(key, value);
+      } catch {
+        // This browser counts its room another way.
+        storage.setItem(reserve.key, '');
+        storage.setItem(key, value);
+      }
+      return;
+    }
+    fillReserve();
+  };
 
   const readKept = (): T[] | null => {
     const raw = storage.getItem(key);
@@ -219,7 +266,7 @@ export function recordList<T extends { id: string }>(storage: KeyValue, key: str
       const kept = new Set(after.map((record) => record.id));
       if (before.some((record) => !kept.has(record.id))) throw new Error('A kept record may not be dropped');
       try {
-        storage.setItem(key, JSON.stringify(after));
+        write(JSON.stringify(after));
         if (carried) share?.post(null);
         carried = null;
       } catch {

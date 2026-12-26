@@ -80,6 +80,16 @@ const inField = ({ inId, inIdSent = inId }: Punch) => (inIdSent ? { in_client_id
 const lookField = ({ look, lookSent = look }: Punch) => (lookSent ? { needs_look: lookSent } : {});
 const signInField = ({ unsigned, claim, claimSent = claim ?? 'not_asked' }: Punch) => (unsigned ? { without_sign_in: claimSent } : {});
 
+/**
+ * Half of a switch from an older app: the office takes that reason only on a
+ * switch. A note about a missed break goes as the start of a break, which is
+ * the office's nearest word. The other notes have none.
+ */
+const reasonField = ({ reason }: Punch) => {
+  if (reason === 'note_break') return { reason: 'break_start' };
+  return ['switch_out', 'switch_in', 'note_missed', 'note_clock', 'note_refused'].includes(reason) ? {} : { reason };
+};
+
 export function buildTimePunch(punch: Punch): TimePunchBody {
   if (punch.action === 'switch') throw new Error('A switch is sent as a switch');
   return {
@@ -89,8 +99,7 @@ export function buildTimePunch(punch: Punch): TimePunchBody {
     client_id: punch.id,
     punched_at: punch.at,
     ...inField(punch),
-    // Half of a switch from an older app. The office takes that reason only on a switch.
-    ...(punch.reason === 'switch_out' || punch.reason === 'switch_in' ? {} : { reason: punch.reason }),
+    ...reasonField(punch),
     ...lookField(punch),
     ...signInField(punch),
   };
@@ -175,6 +184,8 @@ export interface WriteReceipt {
   keptAt: string | null;
   /** The office's own time when this arrived. Null on a repeat, which gives the time of the first arrival. */
   receivedAt: string | null;
+  /** Only on a repeat: the office's own time when the first one arrived. */
+  firstReceivedAt?: string;
   /** Kept, and a person at the office still has to settle it. */
   officeLook: boolean;
   /** The office's names for what it noted about the record. A mark the phone sent is kept only if it is named here. */
@@ -281,6 +292,7 @@ function isLive(body: Stamped): boolean {
 
 const arrival = (body: Stamped) => ({
   receivedAt: typeof body.received_at === 'string' && body.repeat !== true ? body.received_at : null,
+  ...(typeof body.received_at === 'string' && body.repeat === true ? { firstReceivedAt: body.received_at } : {}),
   officeLook: body.on_hold === true,
   flags: Array.isArray(body.flags) ? body.flags.filter((flag): flag is string => typeof flag === 'string') : [],
 });

@@ -12,7 +12,7 @@ import type { OutboxResult } from './outbox.ts';
 import { givenUpOnPlace } from './place.ts';
 import type { PlaceResult } from './place.ts';
 import type { Lock, RecordList } from './store.ts';
-import { ClockRuleError, THAWED, freezePunch, leftOpenHere, punchFor, retryAfter } from './timeclock.ts';
+import { ClockRuleError, THAWED, freezePunch, leftOpenHere, markClock, notesOwed, officeKeepsFailing, punchFor, retryAfter } from './timeclock.ts';
 import type { ClockAction, ClockState } from './timeclock.ts';
 import type { Claim, JobRef, OpenShift, Punch } from './types.ts';
 import { CLAIM_WAIT_MS, answerPunch, heldPunches, officeKeepsMark, releaseHeld, shownPunches, shownState, toConfirm } from './unsigned.ts';
@@ -94,6 +94,8 @@ const asAtOffice = (record: OfficeRecord): Partial<Punch> => ({
 
 const unsent = (punch: Punch) => punch.state === 'waiting' || punch.state === 'needs_place';
 
+const markUnsent = (punches: Punch[]) => punches.map((punch) => (unsent(punch) ? markClock(punch) : punch));
+
 /** The id of a record the office already holds was sent with other contents. The office kept the first. */
 const usedId = (problem: Problem): boolean => problem.kind === 'conflict' && problem.code === 'CONFLICT';
 
@@ -105,6 +107,7 @@ export function clockwork(options: ClockworkOptions): Clockwork {
   /** Whether the office has shown that it keeps the mark of a punch added without a sign-in. */
   let marksKept: boolean | null = null;
   let reading = false;
+  let officeAnsweredAt = 0;
 
   const change = (work: (punches: Punch[]) => Punch[]) => list.update(work, { carry: true });
   const freshOffice = (punches: Punch[]): ClockStatus | null => (
@@ -124,16 +127,22 @@ export function clockwork(options: ClockworkOptions): Clockwork {
     return officeKeepsMark(punches, marksKept);
   };
 
+  /** Writes the notes the office is owed about its punches. True when there is one to send. */
+  const writeNotes = async (): Promise<boolean> => {
+    const owed = (all: Punch[]) => notesOwed(all, now(), officeAnsweredAt);
+    if (owed(list.read()).length === 0) return false;
+    await change((all) => [...all, ...owed(all)]);
+    return true;
+  };
+
   const sendPunches: Clockwork['sendPunches'] = async ({ ask = false, inView = false } = {}) => {
     // A clock that was changed may have been wrong at any punch the office does not have yet.
-    if (watch.check({ inView }) && list.read().some((punch) => unsent(punch) && !punch.look)) {
-      await change((all) => all.map((punch) => (unsent(punch) && !punch.look ? { ...punch, look: 'clock' as const } : punch)));
-    }
+    if (watch.check({ inView }) && markUnsent(list.read()).some((punch, index) => punch !== list.read()[index])) await change(markUnsent);
     // Only the window that is reading the location right now may hold a punch for it, and place.ts says how long.
     if (!reading && list.read().some((punch) => punch.state === 'needs_place')) {
       await change((all) => givenUpOnPlace(all, now(), 'unavailable'));
     }
-    return sendWaiting<Punch>({
+    const run = () => sendWaiting<Punch>({
       list,
       lock,
       now,
@@ -145,17 +154,26 @@ export function clockwork(options: ClockworkOptions): Clockwork {
       routeOf: (punch) => (punch.action === 'switch' ? 'switch' : 'punch'),
       stopAt: waitsForAnswer,
       inOrder: true,
+      mayPass: (punch) => officeKeepsFailing(punch, now()),
       again: retryAfter,
       settle: async (punch, problem, token) => {
         if (!usedId(problem)) return null;
         const held = await gateway.punchAtOffice(punch, token);
         return held && asAtOffice(held);
       },
-      onAnswer: async (record, { receivedAt }, asked, answered) => {
-        if (!receivedAt || !watch.office(receivedAt, asked, answered)) return;
-        await change((all) => all.map((punch) => (!punch.look && (punch.id === record.id || unsent(punch)) ? { ...punch, look: 'clock' } : punch)));
+      onAnswer: async (record, { receivedAt, firstReceivedAt }, asked, answered) => {
+        const wrongNow = receivedAt !== null && watch.office(receivedAt, asked, answered);
+        const wrongThen = firstReceivedAt !== undefined && record.firstTryAt !== undefined
+          && watch.repeated(firstReceivedAt, Date.parse(record.firstTryAt), answered);
+        if (!wrongNow && !wrongThen) return;
+        await change((all) => all.map((punch) => (punch.id === record.id || (wrongNow && unsent(punch)) ? markClock(punch) : punch)));
       },
     });
+    // After the run, so a punch the office takes this time gets no note.
+    const first = await run();
+    if (!(await writeNotes())) return first;
+    const second = await run();
+    return { sent: first.sent + second.sent, stoppedBy: second.stoppedBy };
   };
 
   const locate: Clockwork['locate'] = async () => {
@@ -193,7 +211,7 @@ export function clockwork(options: ClockworkOptions): Clockwork {
           const who = visit();
           if (who !== null) made.unsigned = who;
           // A clock that was changed may have been wrong at any punch the office does not have yet.
-          const before = clockMoved ? all.map((punch) => (unsent(punch) && !punch.look ? { ...punch, look: 'clock' as const } : punch)) : all;
+          const before = clockMoved ? markUnsent(all) : all;
           return [...before, made];
         });
       } catch (error) {
@@ -209,7 +227,10 @@ export function clockwork(options: ClockworkOptions): Clockwork {
       const basis = basisOf(list.read());
       try {
         const status = await gateway.clockStatus(await quietToken());
-        if (status.known) office = { status, basis };
+        if (status.known) {
+          office = { status, basis };
+          officeAnsweredAt = now().getTime();
+        }
       } catch {
         // No such route yet, or no signal: the phone goes by its own punches, as the screen says.
       }

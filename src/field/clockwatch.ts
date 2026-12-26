@@ -12,12 +12,13 @@ const ALLOWED_MS = 60_000;
 /** The office's own clock may be a little off too. */
 const OFFICE_ALLOWED_MS = 120_000;
 
-type Moved = '' | 'back' | 'ahead';
+/** `told`: the change is on a punch, but no office answer has shown yet that the clock is right now. */
+type Moved = '' | 'back' | 'ahead' | 'told';
 
 interface Seen {
   /** The last time the clock showed. */
   seen: number;
-  /** A change that is not on a punch yet. */
+  /** A change that is not on a punch yet, or not proven harmless since. */
   moved: Moved;
   /** By the last office answer the clock is wrong. */
   wrong: boolean;
@@ -28,9 +29,16 @@ export interface ClockWatch {
   check(options?: { inView?: boolean }): boolean;
   /** Compares with the time in an office answer that was asked for and came in at these times. True when the clock is wrong. */
   office(receivedAt: string, asked: number, answered: number): boolean;
-  /** The change is on a punch now. */
+  /**
+   * The same for a repeated answer, which gives the time the record first arrived: somewhere between its first try and
+   * now. True when the clock says it was not. It proves nothing about the clock now, so it changes nothing here.
+   */
+  repeated(firstReceivedAt: string, firstTry: number, answered: number): boolean;
+  /** The change is on a punch now. The ones after it are marked too, until the office shows that the clock is right. */
   settle(): void;
 }
+
+const outside = (office: number, from: number, to: number): boolean => office < from - OFFICE_ALLOWED_MS || office > to + OFFICE_ALLOWED_MS;
 
 export function clockWatch(
   storage: KeyValue,
@@ -46,7 +54,7 @@ export function clockWatch(
     try {
       const saved = JSON.parse(storage.getItem(KEY) ?? 'null');
       if (!Number.isFinite(saved?.seen)) return;
-      const moved: Moved = saved.moved === true ? 'back' : ['back', 'ahead'].includes(saved.moved) ? saved.moved : '';
+      const moved: Moved = saved.moved === true ? 'back' : ['back', 'ahead', 'told'].includes(saved.moved) ? saved.moved : '';
       state = { seen: saved.seen, moved, wrong: saved.wrong === true };
     } catch {
       // Unreadable: go on with what this window knows.
@@ -71,20 +79,22 @@ export function clockWatch(
       const back = gained < -ALLOWED_MS || wall < state.seen - ALLOWED_MS;
       const ahead = inView && gained > ALLOWED_MS;
       last = { wall, elapsed: ticks };
-      write({ seen: wall, moved: back ? 'back' : state.moved || (ahead ? 'ahead' : '') });
+      write({ seen: wall, moved: back ? 'back' : ahead && state.moved !== 'back' ? 'ahead' : state.moved });
       return state.moved !== '' || state.wrong;
     },
     office(receivedAt, asked, answered) {
       const office = Date.parse(receivedAt);
       if (Number.isNaN(office)) return state.wrong;
       read();
-      const wrong = office < asked - OFFICE_ALLOWED_MS || office > answered + OFFICE_ALLOWED_MS;
-      // A right clock clears a jump ahead. One that was set back stays: punches from before may be wrong.
-      write({ wrong, moved: !wrong && state.moved === 'ahead' ? '' : state.moved });
+      const wrong = outside(office, asked, answered);
+      // A right clock clears a jump that is on a punch, and a jump ahead. One that was set back and is on none stays:
+      // punches from before it may be wrong.
+      write({ wrong, moved: !wrong && state.moved !== 'back' ? '' : state.moved });
       return wrong;
     },
+    repeated: (firstReceivedAt, firstTry, answered) => outside(Date.parse(firstReceivedAt), firstTry, answered),
     settle() {
-      write({ seen: now(), moved: '' });
+      write({ seen: now(), moved: state.moved && 'told' });
     },
   };
 }

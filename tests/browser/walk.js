@@ -368,9 +368,10 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
     await shoot(`dark-${name}`);
   }
 
-  // A full phone: the punch is not kept, it goes straight to the office with its own time, and the phone keeps it later.
+  // A full phone with no room kept back, as one that was full before the app came: the punch is not kept, it goes straight to the office with its own time, and the phone keeps it later.
   await tab('clock');
   await page.evaluate(() => {
+    localStorage.setItem('phoenix-reserve', '');
     for (let size = 1_000_000; size >= 1; size = Math.floor(size / 2)) {
       for (let index = 0; ; index += 1) {
         try { localStorage.setItem(`test-filler-${size}-${index}`, 'x'.repeat(size)); } catch { break; }

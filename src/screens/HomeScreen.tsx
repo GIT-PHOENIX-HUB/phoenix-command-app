@@ -5,8 +5,9 @@ import type { Job, ReadResult } from '../api/contracts.ts';
 import type { Weather } from '../api/proposed.ts';
 import ClockNotes from '../components/ClockNotes';
 import ConfirmButton from '../components/ConfirmButton';
+import MissedPunch from '../components/MissedPunch';
 import OlderRecords from '../components/OlderRecords';
-import { Button, Card, HandIn, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
+import { Button, Card, HandInPunches, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
 import { unreadAnswers } from '../field/requests.ts';
 import type { RequestRoute } from '../field/requests.ts';
@@ -24,7 +25,8 @@ import type { Reading } from '../state/browser.ts';
 import type { Field } from '../state/useField.ts';
 import { MyRequest } from './AskScreen';
 import type { AskView } from './AskScreen';
-import { STATUS_TEXT } from './ClockScreen';
+import { REASON_TEXT } from '../i18n/record.ts';
+import { STATUS_TEXT, notSaved } from './ClockScreen';
 
 interface HomeScreenProps {
   name: string;
@@ -82,6 +84,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
   const open = field.requests.filter((request) => request.answer?.progress !== 'done');
   const unread = unreadAnswers(field.requests, answersRead);
   const oldBreak = breakNeedsAnswer(state, now);
+  const unsaved = notSaved(field);
   const logWaits = state.status !== 'out' || todayHours > 0;
   const press = (action: 'start' | 'stop' | 'break' | 'resume', job?: JobRef | null) => void field.press(action, job);
 
@@ -99,12 +102,14 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         <p className="date">{format.day(now)}</p>
       </header>
 
-      <section className={`timecard timecard-${state.status}`} aria-label={t('home.clock')}>
+      <section className={`timecard timecard-${unsaved ? 'unsaved' : state.status}`} aria-label={t('home.clock')}>
         <div className="timecard-top">
           <div className="timecard-state">
-            <p className="timecard-status"><span className="pulse" aria-hidden="true" />{t(STATUS_TEXT[state.status])}</p>
-            {state.job && <p className="timecard-job">{jobName(state.job)}</p>}
-            {state.since && state.status !== 'out' && (
+            <p className="timecard-status"><span className="pulse" aria-hidden="true" />{t(unsaved ? 'clock.notSaved' : STATUS_TEXT[state.status])}</p>
+            {unsaved && <p className="timecard-job">{t(REASON_TEXT[unsaved.reason])}: {format.dayTime(unsaved.at)}</p>}
+            {unsaved && <p>{t('clock.notSavedHelp')}</p>}
+            {!unsaved && state.job && <p className="timecard-job">{jobName(state.job)}</p>}
+            {!unsaved && state.since && state.status !== 'out' && (
               <p className="timecard-since">{t('clock.since', { time: oldBreak || looksForgotten(state, now) || beganEarlier(state, now) ? format.dayTime(state.since) : format.time(state.since) })}</p>
             )}
           </div>
@@ -152,6 +157,8 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
             </>
           ))}
 
+        <MissedPunch field={field} />
+
         {signedIn && (
           <p className="timecard-week">
             {t('home.week')}: <strong>{format.hours(weekHours)}</strong> {weekLooks && <LookBadge />}
@@ -161,7 +168,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         {signedIn && Boolean(field.office?.todayHours || field.office?.weekHours) && field.office && (
           <p className="timecard-week">{t('home.officeHours', { today: format.hours(field.office.todayHours ?? 0), week: format.hours(field.office.weekHours ?? 0) })}</p>
         )}
-        <HandIn records={field.punches} kind="clock" />
+        <HandInPunches punches={field.punches} now={now} />
       </section>
 
       <div className="tiles">

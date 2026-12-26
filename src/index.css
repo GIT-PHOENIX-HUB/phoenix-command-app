@@ -229,6 +229,9 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .face-job { font-weight: 650; overflow-wrap: anywhere; }
 .face-in { background: var(--green-bg); color: var(--green); border-color: var(--green-line); }
 .face-break { background: var(--amber-bg); color: var(--amber); border-color: var(--gold-line); }
+.face-unsaved { background: var(--red-bg); color: var(--red); border: 3px dashed var(--red); }
+.missed { display: grid; gap: .6rem; }
+.missed > .btn-quiet { justify-self: center; }
 .totals { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .totals div { border-left: 4px solid var(--gold-line); padding-left: .65rem; }
 .totals dt { color: var(--muted); font-size: 15px; }
@@ -380,6 +383,9 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 }
 .timecard-in { border-color: var(--green-line); }
 .timecard-break { border-color: var(--gold-line); }
+.timecard-unsaved { background: var(--red-bg); border: 3px dashed var(--red); }
+.timecard-unsaved .timecard-status, .timecard-unsaved .timecard-job { color: var(--red); }
+.timecard-unsaved .pulse { display: none; }
 .timecard > * { min-width: 0; }
 .timecard-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
 .timecard-state { min-width: 0; display: grid; gap: .1rem; }

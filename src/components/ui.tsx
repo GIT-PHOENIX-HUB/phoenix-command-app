@@ -7,7 +7,8 @@ import type { TextKey } from '../i18n/translations.ts';
 import { copyText } from '../state/browser.ts';
 import type { Reading } from '../state/browser.ts';
 import { officeKeeps } from '../field/leaving.ts';
-import type { Sendable, SendState } from '../field/types.ts';
+import { notTakenYet } from '../field/timeclock.ts';
+import type { Punch, Sendable, SendState } from '../field/types.ts';
 
 type Look = 'primary' | 'plain' | 'quiet' | 'dark';
 
@@ -96,6 +97,15 @@ export const CopyButton: React.FC<{ text: () => string; look?: Look; big?: boole
       {copied !== null && <Message tone={copied ? 'good' : 'warn'}>{copied ? t('clock.copied') : t('clock.copyFailed')}</Message>}
     </>
   );
+};
+
+/** Shown while the office has not taken one of the punches, however many others it stored. */
+export const HandInPunches: React.FC<{ punches: Punch[]; now: Date }> = ({ punches, now }) => {
+  const { t, format } = useLanguage();
+  const left = notTakenYet(punches, now);
+  if (left.length === 0) return <HandIn records={punches} kind="clock" />;
+  const times = left.map((punch) => format.dayTime(punch.at)).join('; ');
+  return <div className="hand-in"><Message tone="warn">{t('clock.handInNow', { times })}</Message></div>;
 };
 
 /** Shown until the office has said it stores this kind of record. */

@@ -9,7 +9,16 @@ import { dayKey, dayStart, weekStart } from './worktime.ts';
  * `missed` answers an old break: the worker went back to work and did not punch.
  * `restart` is the morning after a forgotten clock-out: a new shift starts and the old one stays open for the office.
  */
-export type ClockAction = 'start' | 'break' | 'resume' | 'switch' | 'stop' | 'missed' | 'restart';
+export type ClockAction = 'start' | 'break' | 'resume' | 'switch' | 'stop' | 'missed' | 'restart' | 'note_break' | 'note_missed';
+
+/**
+ * A note to the office in the shape of a punch, the only shape it keeps. It
+ * names no clock-in, so the office ends no shift with it: it holds the note at
+ * zero hours, beside the shifts, and marks the day. Neither side's clock moves.
+ */
+export const isNote = (punch: Punch): boolean => (
+  punch.reason === 'note_break' || punch.reason === 'note_missed' || punch.reason === 'note_clock' || punch.reason === 'note_refused'
+);
 
 export interface ClockState {
   status: 'out' | 'in' | 'break';
@@ -37,13 +46,14 @@ export class ClockRuleError extends Error {
 }
 
 /**
- * Without the punches the office starts and ends no shift with: see
+ * Without the notes, and without the punches the office starts and ends no shift with: see
  * `heldForOwner`. One of them that is still held on the phone is not at the
  * office at all. A punch that rests on one of them does not stand either: the
  * end of a break nobody took, "done for the day" on that break, or a clock-out
  * that names a clock-in the office holds. The office refuses or holds those.
  */
-function counted(punches: Punch[]): Punch[] {
+function counted(all: Punch[]): Punch[] {
+  const punches = all.filter((punch) => !isNote(punch));
   if (!punches.some(heldForOwner)) return punches;
   const out = new Set<string>();
   /** The last punch that went, or would go, to the office. */
@@ -94,7 +104,7 @@ export function clockState(all: Punch[], office?: ClockStatus | null): ClockStat
  */
 function stateAtOffice(all: Punch[], punches: Punch[], here: ClockState, office?: ClockStatus | null): ClockState | null {
   if (!office?.known) return null;
-  if (all.some((punch) => punch.state === 'waiting' || punch.state === 'needs_place')) return null;
+  if (all.some((punch) => !isNote(punch) && (punch.state === 'waiting' || punch.state === 'needs_place'))) return null;
   const sameMoment = (one: string | null, other: string | null) => one !== null && other !== null && Date.parse(one) === Date.parse(other);
   if (office.status === 'in') {
     if (here.status === 'in' && (office.inId ? here.inId === office.inId : sameMoment(here.since, office.since))) return null;
@@ -176,6 +186,31 @@ export function namedIn(punch: Punch, all: Punch[]): { inId?: string; skipped: b
   return { ...(inId ? { inId } : {}), skipped };
 }
 
+/** This many failures in a row are more than one bad moment, so the worker hands in the hours too. */
+const TELL_AFTER = 3;
+/** After this many answers that the office failed, over this long, the punches behind go on without this one. */
+const PASS_AFTER = 5;
+const PASS_AFTER_MS = 30 * 60_000;
+/** How long the clock names a punch the office refused. */
+const REFUSED_SHOWN_MS = 14 * 24 * 3_600_000;
+
+/** Punches the office refused, or keeps failing on: the worker has to hand in those hours. */
+export const notTakenYet = (punches: Punch[], now: Date): Punch[] => punches.filter((punch) => punch.reason !== 'note_refused' && (
+  punch.state === 'refused'
+    ? now.getTime() - Date.parse(punch.at) < REFUSED_SHOWN_MS
+    : punch.state === 'waiting' && (punch.faults ?? 0) >= TELL_AFTER
+));
+
+/**
+ * The office itself keeps answering that it failed on this punch. One that only
+ * timed out may still arrive, so it is never passed. The office gets a note
+ * about it (see `notesOwed`), and joins it to the others if it arrives later.
+ */
+export const officeKeepsFailing = (punch: Punch, now: Date): boolean => (
+  punch.state === 'waiting' && (punch.problem?.status ?? 0) > 0 && punch.problem?.kind !== 'busy'
+  && (punch.faults ?? 0) >= PASS_AFTER && now.getTime() - Date.parse(punch.failingSince ?? '') >= PASS_AFTER_MS
+);
+
 /** What a punch says that could still change, fixed at the first try. See `freeze` in outbox.ts. */
 export function freezePunch(punch: Punch, all: Punch[]): Partial<Punch> {
   const frozen: Partial<Punch> = {};
@@ -202,6 +237,7 @@ const refusedByClock = (punch: Punch): boolean => punch.state === 'refused' && p
  * same id. A punch refused since then stays refused.
  */
 export function retryAfter(punches: Punch[], stored: Punch): Punch[] {
+  if (isNote(stored)) return punches;
   const from = punches.findIndex((punch) => punch.id === stored.id);
   const arrived = Date.parse(stored.sentAt ?? '');
   return punches.map((punch, index) => {
@@ -249,6 +285,50 @@ export interface ActionInput {
 /** Two taps in a row must not clock in and straight out again. */
 const DOUBLE_TAP_MS = 3_000;
 
+const makeNote = (id: string, reason: PunchReason, look: Look, at: string, job: JobRef | null): Punch => ({
+  id, action: 'out', reason, at, job, fromJob: null, look, place: null,
+  state: 'waiting', tries: 0, lastTryAt: null, sentAt: null, officeId: '', officeTime: null, problem: null,
+});
+
+/** The worker's word that a punch is missing, for a phone that offers no button for it. */
+function noteFor(all: Punch[], reason: 'note_break' | 'note_missed', now: Date, newId: () => string, job: JobRef | null): Punch {
+  const since = now.getTime() - Date.parse(all.filter((punch) => punch.reason === reason).at(-1)?.at ?? '');
+  if (since >= 0 && since < DOUBLE_TAP_MS) throw new ClockRuleError('too_soon');
+  return makeNote(newId(), reason, 'missed', now.toISOString(), job);
+}
+
+/**
+ * What the office has to be told in a note because the punch itself does not say it there:
+ *  - it has the punch without the mark that the clock was wrong, because the phone learned that only afterwards;
+ *  - it would not take the punch as written, or keeps failing on it while it answers other things. It keeps its own
+ *    note only of a 409.
+ * A note has the punch's own time and job, so it stands on the same line of the
+ * office's list. Its id comes from the punch's, so each is said once.
+ * `officeAnsweredAt` is when the office last told this phone where the worker's clock stands.
+ */
+export function notesOwed(punches: Punch[], now: Date, officeAnsweredAt = 0): Punch[] {
+  const told = new Set(punches.map((punch) => punch.id));
+  /** The office answered after it began to fail on this one, so it is not simply down. */
+  const officeIsUp = (punch: Punch) => {
+    const since = Date.parse(punch.failingSince ?? '');
+    return officeAnsweredAt > since || punches.some((other) => other.state === 'stored' && Date.parse(other.sentAt ?? '') > since);
+  };
+  const owed = (punch: Punch): Punch | null => {
+    if (isNote(punch)) return null;
+    if (punch.state === 'stored' && punch.look === 'clock' && punch.lookSent !== undefined && punch.lookSent !== 'clock') {
+      return makeNote(`${punch.id}-clock`, 'note_clock', 'clock', punch.at, punch.job);
+    }
+    if ((punch.state === 'refused' && punch.problem?.kind !== 'conflict') || (officeKeepsFailing(punch, now) && officeIsUp(punch))) {
+      return makeNote(`${punch.id}-missed`, 'note_refused', 'missed', punch.at, punch.job);
+    }
+    return null;
+  };
+  return punches.map(owed).filter((note): note is Punch => note !== null && !told.has(note.id));
+}
+
+/** The mark that a punch was made by a clock that was wrong. It is stronger than "missed": the office holds the hours. */
+export const markClock = (punch: Punch): Punch => (punch.look === 'clock' || isNote(punch) ? punch : { ...punch, look: 'clock' });
+
 /**
  * The punch one press of a button makes. Throws instead of making a punch that
  * does not follow from the last one, so a second press cannot count twice.
@@ -257,6 +337,7 @@ export function punchFor(
   all: Punch[],
   { action, now, job = null, place = null, clockMoved = false, office = null, newId }: ActionInput,
 ): Punch {
+  if (action === 'note_break' || action === 'note_missed') return noteFor(all, action, now, newId, clockState(all, office).job);
   const punches = counted(all);
   const state = clockState(punches, office);
   const sinceLast = state.since === null ? Infinity : now.getTime() - new Date(state.since).getTime();
@@ -328,7 +409,7 @@ const SCREEN_LAG_MS = 60_000;
 
 /** Marks punches whose time is still to come, which only a clock that was wrong can have made. */
 export const markAhead = (punches: Punch[], now: Date): Punch[] => punches.map((punch) => (
-  !punch.look && Date.parse(punch.at) > now.getTime() + SCREEN_LAG_MS ? { ...punch, look: 'clock' } : punch
+  Date.parse(punch.at) > now.getTime() + SCREEN_LAG_MS ? markClock(punch) : punch
 ));
 
 export interface Stretch {
@@ -377,6 +458,10 @@ export function stretches(punches: Punch[], now: Date): Stretch[] {
     if (punch.action === 'out') lastOut = punch;
   }
   if (open) close(open, now, true, false);
+  for (const note of punches.filter(isNote)) {
+    const at = new Date(note.at);
+    result.push({ job: note.job, from: at, to: at, punchedTo: at, open: false, look: true });
+  }
   return result;
 }
 

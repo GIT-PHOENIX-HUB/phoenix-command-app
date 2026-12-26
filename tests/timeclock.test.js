@@ -163,7 +163,7 @@ test('a punch that has lost its other half is marked, never dropped', () => {
   assert.deepEqual(both('out', 'in').map((s) => s.look), [true, false]);
 });
 
-test('the clock watch sees a clock set back, open or closed, until it is on a punch', () => {
+test('the clock watch sees a clock set back, open or closed, until an office answer shows it is right', () => {
   const storage = memoryStorage();
   let wall = at(7).getTime();
   let ticks = 0;
@@ -182,6 +182,8 @@ test('the clock watch sees a clock set back, open or closed, until it is on a pu
   watch = open();
   assert.equal(watch.check(), true, 'remembered by the next window');
   watch.settle();
+  assert.equal(watch.check(), true, 'on one punch, and still not proven right for the next');
+  watch.office(new Date(wall).toISOString(), wall, wall);
   assert.equal(watch.check(), false);
 
   wall -= 2 * hour;
@@ -252,8 +254,8 @@ function watched() {
 }
 const HOUR = 3_600_000;
 
-test('a clock that jumps ahead of the running timer while the app is in view is on the next punch', () => {
-  const { watch, pass } = watched();
+test('a clock that jumps ahead of the running timer while the app is in view is on every punch until the office shows it is right', () => {
+  const { watch, pass, answer } = watched();
   watch.check({ inView: true });
   pass(15_000);
   assert.equal(watch.check({ inView: true }), false);
@@ -261,7 +263,9 @@ test('a clock that jumps ahead of the running timer while the app is in view is 
   assert.equal(watch.check({ inView: true }), true);
   watch.settle();
   pass(15_000);
-  assert.equal(watch.check({ inView: true }), false, 'one change is put on one punch');
+  assert.equal(watch.check({ inView: true }), true, 'the clock is as wrong at the second punch as at the first');
+  answer(0);
+  assert.equal(watch.check({ inView: true }), false);
 });
 
 test('a phone that slept is not taken for a changed clock', () => {
@@ -303,7 +307,7 @@ test('punches with a time still to come are marked once the clock is back', () =
     punch({ id: 'b', action: 'out', at: at(15).toISOString() }),
     punch({ id: 'c', action: 'out', at: at(16).toISOString(), look: 'missed' }),
   ];
-  assert.deepEqual(markAhead(punches, at(12)).map((p) => p.look), [null, 'clock', 'missed']);
+  assert.deepEqual(markAhead(punches, at(12)).map((p) => p.look), [null, 'clock', 'clock'], 'a wrong clock is the stronger mark');
 });
 
 test('a punch keeps its own time while the phone reads where it is', () => {

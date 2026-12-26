@@ -17,6 +17,11 @@ export interface Sendable {
   state: SendState;
   tries: number;
   lastTryAt: string | null;
+  /** When it was first tried, by this phone's clock. */
+  firstTryAt?: string;
+  /** How often the office, or the way to it, failed on this record, and since when. A missing signal or sign-in is not counted. */
+  faults?: number;
+  failingSince?: string;
   sentAt: string | null;
   officeId: string;
   /** The time the gateway kept, when it is not the original time. */
@@ -61,7 +66,17 @@ export type PunchReason =
   | 'switch'
   /** An older app kept a switch as an "out" and an "in" with the same time. */
   | 'switch_out'
-  | 'switch_in';
+  | 'switch_in'
+  /**
+   * Notes to the office, not punches: see `isNote` in timeclock.ts. The worker
+   * says that a break, or another punch, was missed. The phone says that its
+   * clock was wrong at a punch the office already has, or that the office did
+   * not take a punch.
+   */
+  | 'note_break'
+  | 'note_missed'
+  | 'note_clock'
+  | 'note_refused';
 
 /**
  * Why a person has to look at a punch before anyone is paid from it.

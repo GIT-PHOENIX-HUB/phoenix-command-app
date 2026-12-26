@@ -13,6 +13,8 @@ import type { Sendable } from './types.ts';
 const NOTHING_GOES: ReadonlySet<ProblemKind> = new Set(['offline', 'signin', 'busy']);
 /** The office has no such route, or not for this sign-in. Other routes may still take theirs. */
 const ROUTE_SHUT: ReadonlySet<ProblemKind> = new Set(['missing', 'refused']);
+/** The phone's own trouble, which says nothing about how the office treats a record. */
+const NOT_THE_OFFICE: ReadonlySet<ProblemKind> = new Set(['offline', 'signin']);
 /** May be this one record, may be the whole office. Two in a row end the run. */
 const MAYBE_ONE: ReadonlySet<ProblemKind> = new Set(['timeout', 'down', 'unreadable']);
 const IN_A_ROW = 2;
@@ -53,6 +55,8 @@ export interface OutboxOptions<T extends Sendable> {
    * record is tried first at the next one.
    */
   inOrder?: boolean;
+  /** With `inOrder`: true for a record that has failed for so long that the ones behind it go on without it. */
+  mayPass?: (record: T) => boolean;
   /**
    * Runs when the office has stored a record, on the whole list. It may set
    * records behind that one back to waiting: see `retryAfter` in timeclock.ts.
@@ -73,7 +77,7 @@ export interface OutboxResult {
 }
 
 export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Promise<OutboxResult> {
-  const { list, send, getToken, lock, now = () => new Date(), momentOf, onAnswer, freeze, thaw, routeOf, stopAt, inOrder = false, again, settle } = options;
+  const { list, send, getToken, lock, now = () => new Date(), momentOf, onAnswer, freeze, thaw, routeOf, stopAt, inOrder = false, mayPass, again, settle } = options;
 
   // How far a record got is never lost to a full device: this window carries it. See store.ts.
   const patch = (id: string, change: Partial<T> | Partial<Sendable>) => list.update((records) => (
@@ -110,11 +114,14 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
         continue;
       }
 
+      let fixed: Partial<T> = {};
       let answer: { receipt: WriteReceipt; asked: number; answered: number } | null = null;
       try {
         if (token === null) token = await getToken();
         const frozen = freeze?.(next, records) ?? {};
-        await patch(next.id, { ...frozen, tries: next.tries + 1, lastTryAt: now().toISOString() });
+        const trying = now().toISOString();
+        fixed = { ...frozen, firstTryAt: next.firstTryAt ?? trying } as Partial<T>;
+        await patch(next.id, { ...fixed, tries: next.tries + 1, lastTryAt: trying });
         const asked = now().getTime();
         const receipt = await send({ ...next, ...frozen }, token);
         const answered = now().getTime();
@@ -156,13 +163,20 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
           failedInARow = 0;
           continue;
         }
-        await patch(next.id, { problem });
+        await patch(next.id, {
+          problem,
+          ...(NOT_THE_OFFICE.has(problem.kind) ? {} : { faults: (next.faults ?? 0) + 1, failingSince: next.failingSince ?? now().toISOString() }),
+          // Nothing reached the office, so what the record says may still change.
+          ...(problem.neverLeft ? Object.fromEntries(Object.keys(fixed).map((name) => [name, next[name as keyof T]])) : {}),
+        });
         stoppedBy ??= problem;
         if (NOTHING_GOES.has(problem.kind)) return { sent, stoppedBy: problem };
         if (ROUTE_SHUT.has(problem.kind)) {
           if (route !== undefined) shut.set(route, problem);
           continue;
         }
+        const tried = mayPass && list.read().find((record) => record.id === next.id);
+        if (tried && mayPass(tried)) continue;
         failedInARow += 1;
         if (inOrder || failedInARow >= IN_A_ROW) return { sent, stoppedBy };
       }

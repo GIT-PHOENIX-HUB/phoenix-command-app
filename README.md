@@ -29,7 +29,9 @@ How records are kept, and why:
 - A punch or a log is written to the phone first, with its own number and the time it was made. It is sent when there is a signal, oldest first.
 - The app says **Stored by the office** only when the gateway says it stored the record and gives it a number. Until then the record stays on the phone and the app says so.
 - A location is never made up. A punch waits two seconds at most for the phone to say where it is, and not at all once the app leaves the screen. Then it goes to the office with no place, and the office marks it. The phone starts a reading when the app opens, if location is already allowed, so the reading at the punch is usually there at once.
-- A punch the phone has no room to keep goes straight to the office under its own number. The app says how far it got, and keeps it after all as soon as there is room.
+- The app keeps a little room back, so a full phone can still write down some twenty punches. A punch the phone cannot keep at all goes straight to the office under its own number. The clock then says "Not saved", the app says how far the punch got, and it is kept after all as soon as there is room.
+- When the phone has no button for what the worker did, because another phone has the shift or this one lost it, "A break or a punch is missing" sends the office a note with the time. The note changes no hours. The phone writes such a note itself when it learns that its clock was wrong at a punch the office already has, and when the office will not take a punch.
+- When the office refuses a punch, or fails on it three times, the clock tells the worker to hand in the hours of that day, whatever else is stored.
 - Hours go first. A record the office refuses, or one it has no route for, is passed over and the records behind it still go. Photos and voice notes are sent beside the hours, never in front of them.
 - A punch somebody adds without signing in carries that mark. At the next sign-in the worker is asked "Was this you?". "Yes" goes to the office with the punch. "No" never goes as plain hours: the punch is sent, marked, only to an office that has shown it keeps that mark and holds such a punch. Until then it is held on the phone, shown with the words to tell the office, and counts for nothing. `docs/CONNECTED.md` has the field and the hold.
 - Sign-in always asks for the password. A worker who is signed in gets a new token without being asked again.
@@ -58,7 +60,8 @@ The gateway keeps records, so every run needs new data folders. It needs the gat
 3. `TEST_API_BASE=http://127.0.0.1:9351 npm run build:test`, then `node tests/browser/serve.js .run/test-app 9352 http://127.0.0.1:9351`
 4. `tests/browser/walk.js` walks every screen. Its first lines list what it needs.
 5. `tests/browser/second-review.js` tries the second review's fixes on the screen. Its first lines list what it needs.
-6. Whole seeded working days with a bad signal: `python tests/live/serve_gateway.py <copy of python-runtime> .run/days 9361 --workers 700 --clock`, then `DAYS_GATEWAY=http://127.0.0.1:9361 DAYS_DATA=.run/days npm run test:days`. It prints every seed that breaks the rule at the top of `tests/live/days.js`.
+6. `tests/browser/third-review.js` tries the third review's fixes on the screen, with browser storage that is really full. Its first lines list what it needs.
+7. Whole seeded working days with a bad signal: `python tests/live/serve_gateway.py <copy of python-runtime> .run/days 9361 --workers 1200 --clock`, then `DAYS_GATEWAY=http://127.0.0.1:9361 DAYS_DATA=.run/days npm run test:days`. It prints every seed that breaks the rule at the top of `tests/live/days.js`.
 
 The headings are set in Barlow Condensed (SIL Open Font License 1.1), bundled with the app from `@fontsource/barlow-condensed`. No font is fetched from outside.
 

@@ -18,8 +18,8 @@ import { quickPlace, warmPlace } from '../field/place.ts';
 import { requestFrom, withAnswers } from '../field/requests.ts';
 import type { RequestForm, RequestRecord } from '../field/requests.ts';
 import { sendEverything } from '../field/sending.ts';
-import { DeviceFullError, deviceLock, recordList, windowShare } from '../field/store.ts';
-import { markAhead } from '../field/timeclock.ts';
+import { DeviceFullError, PUNCH_RESERVE, deviceLock, recordList, windowShare } from '../field/store.ts';
+import { markAhead, markClock } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { Claim, JobRef, LogForm, LogRecord, OpenShift, PhotoSend, Punch, Sendable } from '../field/types.ts';
 import { answerLog, logsToConfirm, shownLogs } from '../field/unsigned.ts';
@@ -82,7 +82,7 @@ const isWaiting = (record: Sendable) => record.state === 'waiting' || record.sta
 /** Everything the worker records on this device, and its way to the office. */
 export function useField(person: Person, getToken: Auth['getToken'], online: boolean, visit: string | null): Field {
   const signedIn = visit === null;
-  const punchList = useMemo(() => recordList<Punch>(localStorage, `phoenix-punches:${person.id}`, deviceLock, windowShare(`phoenix-carried:${person.id}`)), [person.id]);
+  const punchList = useMemo(() => recordList<Punch>(localStorage, `phoenix-punches:${person.id}`, deviceLock, windowShare(`phoenix-carried:${person.id}`), PUNCH_RESERVE), [person.id]);
   const logList = useMemo(() => recordList<LogRecord>(localStorage, `phoenix-logs:${person.id}`), [person.id]);
   const requestList = useMemo(() => recordList<RequestRecord>(localStorage, `phoenix-requests:${person.id}`), [person.id]);
   const [requests, setRequests] = useState<RequestRecord[]>(() => requestList.read());
@@ -140,11 +140,11 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const sender = useMemo(() => {
     const getToken = () => tokenRef.current({ ask: asking.current, owner: id });
     const common = { lock: deviceLock, getToken };
-    const onAnswer = async (record: Sendable, { receivedAt }: WriteReceipt, asked: number, answered: number) => {
+    const onAnswer = async (_: Sendable, { receivedAt }: WriteReceipt, asked: number, answered: number) => {
       if (!receivedAt || !watch.office(receivedAt, asked, answered)) return;
       await punchList.update((all) => all.map((punch) => (
-        !punch.look && (punch.id === record.id || isWaiting(punch)) ? { ...punch, look: 'clock' } : punch
-      )));
+        isWaiting(punch) ? markClock(punch) : punch
+      )), { carry: true });
     };
     const media = async (): Promise<OutboxResult> => {
       const quiet = { lock: deviceLock, getToken: () => tokenRef.current({ ask: false, owner: id }) };

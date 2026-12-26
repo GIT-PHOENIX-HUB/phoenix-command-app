@@ -4,7 +4,7 @@
  * visit is one press of "Keep working as", and it ends when the app is closed.
  */
 import { OFFICE_FLAGS } from '../api/contracts.ts';
-import { clockState } from './timeclock.ts';
+import { clockState, isNote } from './timeclock.ts';
 import type { ClockStatus } from '../api/contracts.ts';
 import type { ClockState } from './timeclock.ts';
 import type { Claim, LogRecord, Punch } from './types.ts';
@@ -26,8 +26,8 @@ export const shownLogs = (logs: LogRecord[], visit: string | null): LogRecord[] 
 export function shownState(punches: Punch[], visit: string | null, office: ClockStatus | null = null): ClockState {
   if (visit === null) return clockState(punches, office);
   const state = clockState(punches);
-  const last = shownPunches(punches, visit).at(-1);
-  if (!last || state.check || last.id !== punches.at(-1)?.id) return { status: state.status, job: null, since: null, check: false, inId: null };
+  const last = shownPunches(punches, visit).filter((punch) => !isNote(punch)).at(-1);
+  if (!last || state.check || last.id !== punches.filter((punch) => !isNote(punch)).at(-1)?.id) return { status: state.status, job: null, since: null, check: false, inId: null };
   return { ...state, job: state.job && last.job };
 }
 
@@ -89,7 +89,7 @@ export function answerPunch(punches: Punch[], id: string, claim: Claim, officeHo
 function rebased(punches: Punch[]): Punch[] {
   const after = [...punches];
   after.forEach((punch, index) => {
-    if (punch.claim !== 'mine' || punch.action !== 'out' || punch.inIdSent !== undefined) return;
+    if (isNote(punch) || punch.claim !== 'mine' || punch.action !== 'out' || punch.inIdSent !== undefined) return;
     const before = clockState(after.slice(0, index));
     if (before.status !== 'in' || before.inId === null) return;
     if (punch.state === 'local') after[index] = { ...punch, state: 'waiting', inId: before.inId, ...(punch.place ? {} : { noPlace: 'unavailable' as const }) };

@@ -5,7 +5,8 @@ import type { Problem } from '../api/errors.ts';
 import ClockNotes from '../components/ClockNotes';
 import ConfirmButton from '../components/ConfirmButton';
 import JobPicker from '../components/JobPicker';
-import { Button, Card, CopyButton, HandIn, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
+import MissedPunch from '../components/MissedPunch';
+import { Button, Card, CopyButton, HandInPunches, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob, jobName } from '../field/job.ts';
 import { beganEarlier, breakNeedsAnswer, needsLook, weekDays } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
@@ -19,8 +20,20 @@ import type { Field } from '../state/useField.ts';
 
 export const STATUS_TEXT: Record<ClockState['status'], TextKey> = { out: 'clock.out', in: 'clock.in', break: 'clock.break' };
 
-export const ClockFace: React.FC<{ state: ClockState }> = ({ state }) => {
+/** The last punch that is only in the open app: a full phone did not keep it and the office does not have it. */
+export const notSaved = (field: Field): Punch | null => field.unkept.filter((punch) => punch.state !== 'stored').at(-1) ?? null;
+
+export const ClockFace: React.FC<{ state: ClockState; unsaved?: Punch | null }> = ({ state, unsaved = null }) => {
   const { t, format } = useLanguage();
+  if (unsaved) {
+    return (
+      <div className="face face-unsaved">
+        <p className="face-status">{t('clock.notSaved')}</p>
+        <p className="face-job">{t(REASON_TEXT[unsaved.reason])}: {format.dayTime(unsaved.at)}</p>
+        <p>{t('clock.notSavedHelp')}</p>
+      </div>
+    );
+  }
   return (
     <div className={`face face-${state.status}`}>
       <p className="face-status">{t(STATUS_TEXT[state.status])}</p>
@@ -114,10 +127,10 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
   return (
     <div className="screen">
       <h1>{t('clock.title')}</h1>
-      <HandIn records={field.punches} kind="clock" />
+      <HandInPunches punches={field.punches} now={now} />
       <div className="columns">
         <Card className="clock-card">
-          <ClockFace state={state} />
+          <ClockFace state={state} unsaved={notSaved(field)} />
           <ClockNotes field={field} now={now} />
 
           {state.status === 'out' && (
@@ -209,6 +222,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) =
               </ConfirmButton>
             </>
           )}
+          <MissedPunch field={field} />
           <p className="help">{t('clock.privacy')}</p>
         </Card>
 

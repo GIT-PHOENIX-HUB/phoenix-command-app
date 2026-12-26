@@ -18,6 +18,10 @@ export const REASON_TEXT: Record<PunchReason, TextKey> = {
   switch: 'reason.switch',
   switch_out: 'reason.switch_out',
   switch_in: 'reason.switch_in',
+  note_break: 'reason.note_break',
+  note_missed: 'reason.note_missed',
+  note_clock: 'reason.note_clock',
+  note_refused: 'reason.note_refused',
 };
 
 /** The name of what a request is about. An unknown code reads as "something else". */

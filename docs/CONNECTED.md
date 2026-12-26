@@ -144,13 +144,46 @@ pressed. A try that ended with no answer may still have arrived, so nothing is
 sent past it: the same punch goes first at the next run, under the same
 `client_id` with the same contents. A punch the office refused (409
 `STATE_MISMATCH`) while an earlier one had not arrived goes again by itself,
-under the same `client_id`, as soon as the earlier one is stored. Only a route
-the office does not have (404, 403) is passed over.
+under the same `client_id`, as soon as the earlier one is stored. A route the
+office does not have (404, 403) is passed over. So is one punch the office
+itself has failed on (5xx, or an unreadable answer) at least five times over at
+least half an hour: it is still tried first at every run, but the punches
+behind it go on, and the gateway joins them if it arrives later. A request that
+only timed out is never passed. From the third failure on, and after any
+refusal, the clock tells the worker to hand in the hours of that day.
 
-A phone with no room keeps a punch, and how far it got, in the open app and
-tells every other open window of the app. It is sent like any other punch.
+The phone keeps 16,384 characters of its storage back (`phoenix-reserve`). When
+the browser has no more room, it gives up as much of that as the next punch
+needs, so a full phone still writes down some twenty punches. Only a phone that
+takes no write at all, or that was full before the app was first opened, keeps
+a punch, and how far it got, in the open app and tells every other open window
+of the app. The clock then says "Not saved" and not "Clocked out". The punch is
+sent like any other.
 When the app is closed before such a punch reached the office, the punch is
 gone, and the phone has said so in plain words from the moment it was pressed.
+
+## Notes to the office
+
+Some things have to reach the office when no punch can carry them. The gateway
+keeps nothing but punches, so a note is a punch it holds at zero hours:
+`POST /v1/timeclock` with `action: "out"`, **no** `in_client_id`, and
+`needs_look`. It ends no shift. The gateway answers `on_hold: true`, names it
+`unmatched` or `inside_shift`, and names the mark on that day's line.
+
+| Note | When | `needs_look` | `reason` | `client_id` | `punched_at` |
+|---|---|---|---|---|---|
+| A break is missing | The worker presses "A break or a punch is missing" | `missed` | `break_start` | new | the time of the press |
+| Another punch is missing | The same | `missed` | left out | new | the time of the press |
+| The phone's clock was wrong | The office has a punch without the mark, because the phone learned it only from the answer or later | `clock` | left out | the punch's, with `-clock` | the punch's |
+| A punch was not taken | The office refused it as written (not a 409, which it notes itself), or keeps failing on it while it answers other requests | `missed` | left out | the punch's, with `-missed` | the punch's |
+
+The last two are written by the phone, once for each punch. A field for a note
+of its own would be clearer at the office than a held clock-out.
+
+**What no note can say.** A punch pressed with no signal on a wrong clock, when
+the app is then closed and the clock is right again before the punch is sent:
+the phone has nothing to tell it by. The office sees "sent late, check the
+time" on that punch and no more.
 
 ## The morning after a forgotten clock-out
 

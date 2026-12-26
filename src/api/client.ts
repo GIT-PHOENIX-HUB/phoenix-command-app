@@ -123,7 +123,7 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
       outlive?: boolean;
     } = {},
   ): Promise<any> {
-    if (!online()) throw new GatewayProblem({ kind: 'offline' });
+    if (!online()) throw new GatewayProblem({ kind: 'offline', neverLeft: true });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
