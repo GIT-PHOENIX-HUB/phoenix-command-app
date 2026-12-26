@@ -9,7 +9,8 @@ export function Logs() {
   const t = useT();
   const entries = useOutbox();
   const remote = useRemote<{ asOf: string; logs: LogRecord[] }>('/v1/office/logs', 30_000);
-  const signedHere = new Set(entries.filter((e) => e.kind === 'logSign').map((e) => (e.payload as LogSignPayload).logId));
+  // A signature the server refused does not count: the Sign button comes back.
+  const signedHere = new Set(entries.filter((e) => e.kind === 'logSign' && e.state !== 'rejected').map((e) => (e.payload as LogSignPayload).logId));
   const logs = remote.data?.logs ?? [];
   const waiting = logs.filter((l) => !l.leadSignature && !signedHere.has(l.id));
 

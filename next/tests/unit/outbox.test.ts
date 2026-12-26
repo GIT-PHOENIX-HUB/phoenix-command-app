@@ -190,6 +190,22 @@ describe('outbox: expired sign-in', () => {
   });
 });
 
+describe('outbox: the person changes while a run is in progress', () => {
+  it('stops before sending the next entry under the new sign-in', async () => {
+    const { outbox, server, setOwner } = setup('alex');
+    await outbox.add('clock', punchIn);
+    await outbox.add('clock', { ...punchIn, action: 'clock_out' });
+    server.setScript(() => {
+      setOwner('rosa'); // Rosa signs in while Alex's first entry is on its way
+      return undefined;
+    });
+    const r = await outbox.flush();
+    expect(server.calls).toHaveLength(1);
+    expect(r.stopped).toBe('auth');
+    expect(outbox.othersPending()).toHaveLength(1); // Alex's second entry waits for Alex
+  });
+});
+
 describe('outbox: entries the server refuses', () => {
   it('marks only that entry, keeps it visible, and carries on with the rest', async () => {
     const { outbox, server } = setup();

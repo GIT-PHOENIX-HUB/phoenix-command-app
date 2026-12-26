@@ -51,7 +51,7 @@ To see it work with no signal: in Chrome's developer tools choose Network → Of
 ## Tests
 
 ```
-npm test            # 86 unit tests
+npm test            # 90 unit tests
 npm run demo        # builds; leave it or stop it
 npm run e2e         # 25 walk-throughs in Chromium at phone size (needs the build)
 npm run screenshots # retakes docs/screenshots/
@@ -79,7 +79,7 @@ tests/        unit and browser tests
 
 ## A real build
 
-Copy `.env.example` to `.env.local`, set `VITE_AUTH_MODE=msal` and the three addresses, then `npm run build`. The build stops if a setting is missing, if the gateway address is not https, or if any setting name looks like a secret. Nothing in this folder deploys anything.
+Copy `.env.example` to `.env.local`, set `VITE_AUTH_MODE=msal`, the two sign-in ids and the gateway address, then `npm run build`. The build stops if a sign-in id is missing, if the gateway address is not https, or if any setting name looks like a secret, and it adds the gateway address to the security policy in `dist/staticwebapp.config.json`. Nothing in this folder deploys anything.
 
 ## Known limits
 

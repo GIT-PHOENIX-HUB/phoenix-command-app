@@ -11,8 +11,31 @@ function listFiles(dir: string): string[] {
   });
 }
 
+/**
+ * The gateway's origin, or null when the gateway is served from the app's own address
+ * (VITE_API_BASE left empty). Throws on anything that is not a plain https:// address.
+ */
+export function gatewayOrigin(raw: string | undefined): string | null {
+  const value = (raw ?? '').trim();
+  if (!value) return null;
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error('VITE_API_BASE must be a plain https:// address');
+  }
+  return url.origin;
+}
+
+/** Adds the gateway to the hosting config's connect-src, so the browser is allowed to call it. */
+export function allowGateway(config: { globalHeaders: Record<string, string> }, origin: string | null) {
+  if (!origin) return config;
+  const csp = config.globalHeaders['Content-Security-Policy'];
+  if (!/connect-src [^;]*/.test(csp)) throw new Error('hosting config has no connect-src');
+  const next = csp.replace(/connect-src ([^;]*)/, (all, sources: string) => (sources.split(/\s+/).includes(origin) ? all : `connect-src ${sources} ${origin}`));
+  return { ...config, globalHeaders: { ...config.globalHeaders, 'Content-Security-Policy': next } };
+}
+
 /** Writes dist/sw.js with the exact list of built files, so the app works with no signal. */
-function offlineWorker(): Plugin {
+function offlineWorker(mode: string): Plugin {
   let outDir = 'dist';
   return {
     name: 'phoenix-offline-worker',
@@ -33,6 +56,11 @@ function offlineWorker(): Plugin {
         .replace('__VERSION__', version)
         .replace('__FILES__', JSON.stringify(files.map((f) => `/${f}`), null, 2));
       writeFileSync(join(outDir, 'sw.js'), sw);
+      // Let the browser reach the configured gateway (same idea as build/runtime-origin.js in the existing app).
+      const env = loadEnv(mode, process.cwd(), 'VITE_');
+      const hosting = join(outDir, 'staticwebapp.config.json');
+      const patched = allowGateway(JSON.parse(readFileSync(hosting, 'utf8')), env.VITE_AUTH_MODE === 'demo' ? null : gatewayOrigin(env.VITE_API_BASE));
+      writeFileSync(hosting, `${JSON.stringify(patched, null, 2)}\n`);
     },
   };
 }
@@ -47,22 +75,22 @@ function checkSettings(mode: string): Plugin {
     apply: 'build',
     config() {
       const env = loadEnv(mode, process.cwd(), 'VITE_');
-      if (env.VITE_AUTH_MODE === 'demo') return;
-      const missing = ['VITE_AZURE_CLIENT_ID', 'VITE_AZURE_TENANT_ID', 'VITE_API_BASE'].filter((k) => !(env[k] ?? '').trim());
-      if (missing.length) {
-        throw new Error(`Cannot build: ${missing.join(', ')} not set. For a sample-data build use VITE_AUTH_MODE=demo (npm run demo).`);
-      }
-      const url = new URL(env.VITE_API_BASE);
-      if (url.protocol !== 'https:' || url.username || url.password) throw new Error('VITE_API_BASE must be a plain https:// address');
+      // Every VITE_ value ends up in the browser, in sample builds too.
       for (const key of Object.keys(env)) {
         if (/KEY|SECRET|PASSWORD|TOKEN/i.test(key)) throw new Error(`${key}: nothing secret may be given to the browser build`);
       }
+      if (env.VITE_AUTH_MODE === 'demo') return;
+      const missing = ['VITE_AZURE_CLIENT_ID', 'VITE_AZURE_TENANT_ID'].filter((k) => !(env[k] ?? '').trim());
+      if (missing.length) {
+        throw new Error(`Cannot build: ${missing.join(', ')} not set. For a sample-data build use VITE_AUTH_MODE=demo (npm run demo).`);
+      }
+      gatewayOrigin(env.VITE_API_BASE);
     },
   };
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), checkSettings(mode), offlineWorker()],
+  plugins: [react(), checkSettings(mode), offlineWorker(mode)],
   build: { target: 'es2022', sourcemap: false },
   server: {
     port: 5173,

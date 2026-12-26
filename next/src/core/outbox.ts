@@ -148,6 +148,12 @@ export class Outbox {
     } else {
       // Loop on the live list so entries added while sending go out in the same run.
       for (;;) {
+        // Someone else may have signed in on this phone while the last entry was on its way.
+        // Their sign-in must never carry this person's entries: stop this run at once.
+        if (this.deps.ownerId() !== owner) {
+          res.stopped = 'auth';
+          break;
+        }
         const next = this.entries.find((e) => e.state === 'queued' && e.ownerId === owner);
         if (!next) break;
         // Another tab may have sent it already: trust what is stored.
