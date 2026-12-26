@@ -5,7 +5,7 @@
 
 import type { DailyHuddle, KnowledgeItem, KnowledgeBuilderStats } from '../types/knowledge-builder';
 
-const API_BASE = import.meta.env.VITE_API_BASE || "https://phoenix-command-func.azurewebsites.net/api";
+const API_BASE = import.meta.env.VITE_API_BASE || "" /* host name taken out when archived */;
 const IS_DEV = import.meta.env.DEV;
 
 // ============================================================================

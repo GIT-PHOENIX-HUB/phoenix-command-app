@@ -56,6 +56,7 @@ export function useReading<T>(read: () => Promise<T>, deps: React.DependencyList
   const [attempt, setAttempt] = useState(0);
   const [reading, setReading] = useState<Reading<T>>({ status: 'loading', data: null, problem: null });
   // The caller lists what `read` depends on.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(read, deps);
   const have = useRef<{ run: typeof run; attempt: number } | null>(null);
 

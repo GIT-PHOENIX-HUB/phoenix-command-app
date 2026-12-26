@@ -30,11 +30,11 @@ test('valid Azure config is returned trimmed', () => {
   assert.deepEqual(
     requireProductionAzureConfig({
       VITE_AZURE_CLIENT_ID: ` ${VALID.VITE_AZURE_CLIENT_ID} `,
-      VITE_AZURE_TENANT_ID: ' phoenixelectric.onmicrosoft.com '
+      VITE_AZURE_TENANT_ID: ' contoso.onmicrosoft.com '
     }),
     {
       clientId: VALID.VITE_AZURE_CLIENT_ID,
-      tenantId: 'phoenixelectric.onmicrosoft.com'
+      tenantId: 'contoso.onmicrosoft.com'
     }
   );
 });
