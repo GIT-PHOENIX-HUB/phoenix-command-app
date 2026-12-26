@@ -1,0 +1,33 @@
+{
+  "name": "phoenix-command-next",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Phoenix Command, reimagined: offline-first, voice-first field app (proposal living in next/)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "mock": "node mock-server/server.mjs",
+    "demo": "VITE_AUTH_MODE=demo vite build && node mock-server/server.mjs",
+    "e2e": "node --test --test-concurrency=1 tests/e2e/walkthrough.test.mjs",
+    "screenshots": "node tests/e2e/screenshots.mjs"
+  },
+  "dependencies": {
+    "@azure/msal-browser": "^4.27.0",
+    "@fontsource/barlow-condensed": "^5.2.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "fake-indexeddb": "^6.0.0",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.5",
+    "vitest": "^2.1.8"
+  }
+}
