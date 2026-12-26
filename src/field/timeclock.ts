@@ -31,6 +31,9 @@ export class ClockRuleError extends Error {
   }
 }
 
+/** A punch held on the phone is not at the office and counts for nothing there, so it counts for nothing here. */
+const counted = (punches: Punch[]): Punch[] => (punches.some((punch) => punch.state === 'held') ? punches.filter((punch) => punch.state !== 'held') : punches);
+
 /** A punch that does not build on the ones before it here: a new shift, or one pressed after the office said what it has. */
 const startsClean = (punch: Punch) => punch.reason === 'shift_start' || punch.fromOffice === true;
 
@@ -51,7 +54,8 @@ function saidByOffice(punches: Punch[]): OfficePunch | null | undefined {
  * Whether the worker is on the clock. After a refusal that is what the office
  * says it has, until the worker punches again.
  */
-export function clockState(punches: Punch[], office?: ClockStatus | null): ClockState {
+export function clockState(all: Punch[], office?: ClockStatus | null): ClockState {
+  const punches = counted(all);
   const here = stateHere(punches);
   return (here.status === 'out' && saidByOffice(punches) === undefined && stateElsewhere(punches, office)) || here;
 }
@@ -167,9 +171,10 @@ const DOUBLE_TAP_MS = 3_000;
  * does not follow from the last one, so a second press cannot count twice.
  */
 export function punchFor(
-  punches: Punch[],
+  all: Punch[],
   { action, now, job = null, place = null, clockMoved = false, office = null, newId }: ActionInput,
 ): Punch {
+  const punches = counted(all);
   const state = clockState(punches, office);
   const sinceLast = state.since === null ? Infinity : now.getTime() - new Date(state.since).getTime();
   if (sinceLast >= 0 && sinceLast < DOUBLE_TAP_MS) throw new ClockRuleError('too_soon');
@@ -265,7 +270,7 @@ export function stretches(punches: Punch[], now: Date): Stretch[] {
     });
   };
 
-  for (const punch of punches) {
+  for (const punch of counted(punches)) {
     const at = new Date(punch.at);
     // An "in" on top of an "in", or an "out" with nothing open, has lost its other half.
     if (open) close(open, at, false, needsLook(punch) || punch.action === 'in');

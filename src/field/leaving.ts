@@ -24,7 +24,7 @@ export interface Leaving {
 
 export function leaving(punches: Punch[], logs: LogRecord[], form: LogForm | null, requests: RequestRecord[] = []): Leaving {
   const notAtOffice = (files: { id: string }[], sends: Parameters<typeof fileCount>[1]) => files.length - fileCount(files, sends).atOffice;
-  const unsent = (record: Sendable) => ['needs_place', 'waiting', 'refused'].includes(record.state);
+  const unsent = (record: Sendable) => ['needs_place', 'waiting', 'refused', 'held'].includes(record.state);
   const notKept = (record: Sendable) => record.state === 'received';
   return {
     unsentPunches: punches.filter(unsent).length,

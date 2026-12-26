@@ -19,7 +19,7 @@ import { DeviceFullError, deviceLock, recordList } from '../field/store.ts';
 import { ClockRuleError, THAWED, freezePunch, markAhead, punchFor } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { Claim, JobRef, LogForm, LogRecord, PhotoSend, Punch, Sendable } from '../field/types.ts';
-import { CLAIM_WAIT_MS, answerClaim, shownLogs, shownPunches, shownState, toConfirm } from '../field/unsigned.ts';
+import { CLAIM_WAIT_MS, answerClaim, answerPunches, heldPunches, releaseHeld, shownLogs, shownPunches, shownState, toConfirm } from '../field/unsigned.ts';
 import type { ClockStatus, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
 
@@ -45,6 +45,8 @@ export interface Field {
   toConfirm: Punch[];
   /** The worker's answer about those punches. It goes to the office with them. */
   claim: (answer: Claim) => Promise<void>;
+  /** Punches the worker said were not theirs, kept here and not sent. Empty without a sign-in. */
+  held: Punch[];
   /** The office's last answer about this worker's clock. Null until it gives one. */
   office: ClockStatus | null;
   /** Logs and photos that are only on this device, and punches, but not the log being written. */
@@ -164,6 +166,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     });
   }, [punchList, logList, requestList, id, watch]);
 
+  const sendRef = useRef<() => Promise<void>>(async () => undefined);
+
   /** What the office says about this worker: the clock, and its answers to requests. Each is kept only from a live answer. */
   const readOffice = useCallback(async () => {
     if (!signedIn) return;
@@ -171,6 +175,10 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     try {
       const status = await gateway.clockStatus(await getToken());
       if (status.known) setOffice(status);
+      if (status.known && status.holdsNotMine && heldPunches(punchList.read()).length > 0) {
+        await punchList.update(releaseHeld);
+        void sendRef.current();
+      }
     } catch {
       // No such route yet, or no signal: the phone goes by its own punches, as the screen says.
     }
@@ -183,7 +191,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     } catch {
       // The same.
     }
-  }, [signedIn, id, requestList]);
+  }, [signedIn, id, requestList, punchList]);
 
   const send = useCallback(async ({ ask = false }: { ask?: boolean } = {}) => {
     try {
@@ -210,6 +218,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       setSending(false);
     }
   }, [punchList, logList, requestList, reload, sender, readOffice]);
+
+  sendRef.current = send;
 
   const locate = useCallback(async () => {
     setLocating(true);
@@ -309,7 +319,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
 
   const claim = useCallback(async (answer: Claim) => {
     try {
-      await punchList.update((all) => answerClaim(all, answer));
+      await punchList.update((all) => answerPunches(all, answer, officeNow.current?.holdsNotMine === true));
       await logList.update((all) => answerClaim(all, answer));
     } catch (error) {
       if (!(error instanceof DeviceFullError)) throw error;
@@ -414,6 +424,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     waiting: [...punches, ...shown, ...mine].filter(isWaiting).length,
     toConfirm: visit === null ? toConfirm(keptPunches) : [],
     claim,
+    held: visit === null ? heldPunches(keptPunches) : [],
     office: visit === null ? office : null,
     onlyHere: onlyHere(leaving(punches, shown, null, mine)) + olderCount(older),
     lasting,

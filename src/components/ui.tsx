@@ -117,6 +117,7 @@ const STATE_TEXT: Record<SendState, TextKey> = {
   stored: 'state.stored',
   refused: 'state.refused',
   local: 'state.local',
+  held: 'state.held',
 };
 
 export const StateBadge: React.FC<{ state: SendState }> = ({ state }) => {

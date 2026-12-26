@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { gateway } from './api/gateway.ts';
 import { Shell } from './components/Shell';
 import ConfirmPunches from './components/ConfirmPunches';
+import HeldPunches from './components/HeldPunches';
 import SettingsPanel from './components/SettingsPanel';
 import SignInFirst from './components/SignInFirst';
 import SyncBar from './components/SyncBar';
@@ -187,6 +188,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
       >
         {/* On every screen: it is the first thing the worker has to answer after signing in. */}
         <ConfirmPunches field={field} />
+        {(screen === 'home' || screen === 'clock') && <HeldPunches field={field} />}
         {screen === 'home' && (
           <HomeScreen
             name={person.name}

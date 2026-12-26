@@ -182,6 +182,8 @@ export interface ClockStatus {
   todayHours: number | null;
   weekHours: number | null;
   onHold: number;
+  /** The office says it keeps the mark on a punch the worker says is not theirs, and holds that punch. */
+  holdsNotMine: boolean;
 }
 
 export function readClockStatus(payload: unknown): ClockStatus {
@@ -197,6 +199,7 @@ export function readClockStatus(payload: unknown): ClockStatus {
     todayHours: hours(body.today_hours),
     weekHours: hours(body.week_hours),
     onHold: typeof body.on_hold === 'number' ? body.on_hold : 0,
+    holdsNotMine: isLive(body) && body.keeps_without_sign_in === true,
   };
 }
 

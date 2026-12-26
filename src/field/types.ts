@@ -8,8 +8,9 @@ import type { Problem } from '../api/errors.ts';
  *  - `stored`: the gateway said it keeps it.
  *  - `refused`: the gateway would not take it as written.
  *  - `local`: a note for this device only; there is nothing to send.
+ *  - `held`: kept here and not sent, because the worker said it is not theirs. See unsigned.ts.
  */
-export type SendState = 'needs_place' | 'waiting' | 'received' | 'stored' | 'refused' | 'local';
+export type SendState = 'needs_place' | 'waiting' | 'received' | 'stored' | 'refused' | 'local' | 'held';
 
 export interface Sendable {
   id: string;

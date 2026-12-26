@@ -28,7 +28,7 @@ export const ClockFace: React.FC<{ state: ClockState }> = ({ state }) => {
 };
 
 const LOOK_TEXT = (punch: Punch): TextKey => (
-  punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : punch.claim === 'not_mine' ? 'look.notMine' : 'look.office'
+  punch.state === 'held' ? 'look.held' : punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : punch.claim === 'not_mine' ? 'look.notMine' : 'look.office'
 );
 
 /** What the office named in its answer, by the mark the phone sent. A mark counts as kept only when it is named. */

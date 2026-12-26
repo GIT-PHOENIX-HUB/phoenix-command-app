@@ -43,7 +43,26 @@ export const claimHolds = (punches: Punch[], signedInAt: number, now: number): b
   toConfirm(punches).length > 0 && now - signedInAt < CLAIM_WAIT_MS
 );
 
-/** The worker's answer, on every punch it was asked about. */
+/**
+ * The worker's answer about the punches. One the worker says is not theirs is
+ * sent only to an office that keeps that mark and holds the punch. Until the
+ * office says it does, the punch is held on the phone: kept, shown, and never
+ * sent as plain hours.
+ */
+export const answerPunches = (punches: Punch[], claim: Claim, officeHolds: boolean): Punch[] => (
+  answerClaim(punches, claim).map((punch, index) => (
+    punch !== punches[index] && claim === 'not_mine' && !officeHolds ? { ...punch, state: 'held' as const } : punch
+  ))
+);
+
+export const heldPunches = (punches: Punch[]): Punch[] => punches.filter((punch) => punch.state === 'held');
+
+/** For the day the office says it keeps the mark: the held punches go, as they were pressed, with the worker's answer. */
+export const releaseHeld = (punches: Punch[]): Punch[] => punches.map((punch) => (
+  punch.state === 'held' ? { ...punch, state: 'waiting' as const, problem: null } : punch
+));
+
+/** The worker's answer, on every record it was asked about. */
 export const answerClaim = <T extends Punch | LogRecord>(records: T[], claim: Claim): T[] => records.map((record) => (
   record.unsigned && !record.claim && (record.state === 'waiting' || record.state === 'needs_place') ? { ...record, claim } : record
 ));
