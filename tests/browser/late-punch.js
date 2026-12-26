@@ -89,6 +89,15 @@ async function walk(browser, lang, workersFrom) {
     assert.ok(others.filter(({ primary }) => primary).every(({ y }) => y < missed.y), 'below the main button');
   };
 
+  /** "Where I stand" must not call every punch clean. */
+  const notClean = async ({ page, go }) => {
+    await go('nav.more');
+    await go('me.title');
+    await page.getByRole('heading', { name: t('me.title'), exact: true }).waitFor();
+    await page.locator('.message-good .said').first().waitFor();
+    assert.equal(await page.getByText(t('me.goodCleanClock'), { exact: true }).count(), 0);
+  };
+
   // The phone's clock is slow and there is no signal. The app is closed, the clock is set right, and the app is opened.
   const first = await phone(workers[workersFrom], LATE_MS);
   await first.context.route(`${GATEWAY}/**`, (route) => route.abort());
@@ -109,6 +118,8 @@ async function walk(browser, lang, workersFrom) {
   await first.page.locator('.timecard .late-note').waitFor();
   await plain(first.page, '.timecard');
   await shot(first.page, 'this-phone-today');
+  await notClean(first);
+  await shot(first.page, 'where-i-stand');
 
   // Closed and opened with no signal: the phone still knows.
   await first.context.route(`${GATEWAY}/**`, (route) => route.abort());
@@ -156,6 +167,19 @@ async function walk(browser, lang, workersFrom) {
   assert.equal(await fourth.page.locator('.late-note').count(), 0, 'no calm words about it');
   await shot(fourth.page, 'stronger-mark');
   await fourth.close();
+
+  // The same punch on another phone: the same doubt, with the reason, and no calm words.
+  const fifth = await phone(workers[workersFrom + 2]);
+  await fifth.open();
+  await onPunch(fifth.page).first().waitFor();
+  const said = await fifth.page.locator('.late-elsewhere > li').first().locator('.look-line, .late-line').allInnerTexts();
+  assert.deepEqual(said.map((line) => line.trim()), [t('look.clock'), t('late.badge')]);
+  assert.equal(await fifth.page.locator('.late-note').count(), 0);
+  await shot(fifth.page, 'stronger-mark-other-phone');
+  await fifth.go('nav.home');
+  await fifth.page.locator('.timecard').waitFor();
+  assert.equal(await fifth.page.locator('.late-note').count(), 0);
+  await fifth.close();
   console.log(`ok: a punch that was sent late, and the button for a missing one, ${lang}`);
 }
 
