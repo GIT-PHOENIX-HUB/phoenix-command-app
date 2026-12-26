@@ -52,7 +52,7 @@ export class ClockRuleError extends Error {
  * end of a break nobody took, "done for the day" on that break, or a clock-out
  * that names a clock-in the office holds. The office refuses or holds those.
  */
-function counted(all: Punch[]): Punch[] {
+export function counted(all: Punch[]): Punch[] {
   const punches = all.filter((punch) => !isNote(punch));
   if (!punches.some(heldForOwner)) return punches;
   const out = new Set<string>();
@@ -248,7 +248,7 @@ export function retryAfter(punches: Punch[], stored: Punch): Punch[] {
 
 const FORGOTTEN_AFTER_HOURS = 14;
 /** A shift longer than this counts for nothing until the office settles it. The office uses the same length. */
-const LONG_MS = FORGOTTEN_AFTER_HOURS * 3_600_000;
+export const LONG_MS = FORGOTTEN_AFTER_HOURS * 3_600_000;
 
 /**
  * The open shift began on an earlier Colorado day. The worker may be working

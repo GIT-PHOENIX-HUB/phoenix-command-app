@@ -70,12 +70,11 @@ export const lateForToday = (late: LatePunch[], now: Date): LatePunch[] => [
   ...lateOnDay(late, now),
 ];
 
-/** Only the punches that `latePunches` may have a word about are kept. */
 export const keptList = (storage: KeyValue, key: string): KeptList => ({
   read() {
     try {
       const kept: unknown = JSON.parse(storage.getItem(key) ?? 'null');
-      const whole = Array.isArray(kept) && kept.every((each) => typeof each?.id === 'string' && !Number.isNaN(Date.parse(each.at)));
+      const whole = Array.isArray(kept) && kept.every((each) => typeof each?.id === 'string' && typeof each.counts === 'boolean' && !Number.isNaN(Date.parse(each.at)));
       return whole ? kept as PunchAtOffice[] : null;
     } catch {
       return null;
@@ -83,7 +82,7 @@ export const keptList = (storage: KeyValue, key: string): KeptList => ({
   },
   write(list) {
     try {
-      storage.setItem(key, JSON.stringify(list.filter(({ late }) => late !== false)));
+      storage.setItem(key, JSON.stringify(list));
     } catch {
       // No room: this window still has the list, and the next one asks the office.
     }

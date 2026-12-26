@@ -48,6 +48,12 @@ export interface ClockworkOptions {
   newId?: () => string;
 }
 
+/**
+ * Whether what is shown is the office's word of now: `current` when it answered
+ * after the last change here, `unreached` when it was asked and did not answer.
+ */
+export type OfficeWord = 'waiting' | 'current' | 'unreached';
+
 export interface ClockView {
   state: ClockState;
   /** Every punch this window may show, oldest first. */
@@ -62,6 +68,9 @@ export interface ClockView {
   office: ClockStatus | null;
   /** Shifts that were never clocked out and wait for the office. */
   leftOpen: OpenShift[];
+  /** The office's own list of the worker's punches, as it was last read or as the device kept it. Null without a sign-in, or when there is none. */
+  listed: PunchAtOffice[] | null;
+  word: OfficeWord;
   /** Punches the office says were sent late, from this phone and, for a signed-in worker, from any other. */
   late: LatePunch[];
 }
@@ -89,6 +98,15 @@ const basisOf = (punches: Punch[]): string => punches.map((punch) => `${punch.id
 
 /** The office's list of punches is long, so it is read again only after this, or when something changed. */
 const LIST_AGE_MS = 10 * 60_000;
+
+/** The office gives the last two weeks. What it said of older punches is kept for the weeks "Where I stand" counts. */
+const LISTED_DAYS_MS = 13 * 86_400_000;
+const KEPT_DAYS_MS = 35 * 86_400_000;
+function withOlder(before: PunchAtOffice[], read: PunchAtOffice[], now: Date): PunchAtOffice[] {
+  const ids = new Set(read.map((punch) => punch.id));
+  const age = (punch: PunchAtOffice) => now.getTime() - Date.parse(punch.at);
+  return [...before.filter((punch) => !ids.has(punch.id) && age(punch) > LISTED_DAYS_MS && age(punch) < KEPT_DAYS_MS), ...read];
+}
 
 /** A punch as the office holds it, written over the phone's copy, so the phone says what the office has. */
 const asAtOffice = (record: OfficeRecord): Partial<Punch> => ({
@@ -118,6 +136,8 @@ export function clockwork(options: ClockworkOptions): Clockwork {
   let marksKept: boolean | null = null;
   let reading = false;
   let officeAnsweredAt = 0;
+  /** Whether the office answered when it was last asked, about the clock and about the list. */
+  let reached: boolean | null = null;
   /** The office's own list of this worker's punches, and what the clock looked like when it was read. */
   let listed: { punches: PunchAtOffice[]; basis: string; at: number } | null = null;
   const kept = officeList?.read();
@@ -142,18 +162,21 @@ export function clockwork(options: ClockworkOptions): Clockwork {
     return officeKeepsMark(punches, marksKept);
   };
 
-  const readList = async (status: ClockStatus, basis: string): Promise<void> => {
-    const { status: is, since, inId, onHold, leftOpen } = status;
-    const seen = JSON.stringify([basis, is, since, inId, onHold, leftOpen]);
+  const readList = async (status: ClockStatus, basis: string): Promise<boolean> => {
+    const { status: is, since, inId, onHold, leftOpen, weekHours } = status;
+    // While the worker is on the clock the hours grow by themselves.
+    const seen = JSON.stringify([basis, is, since, inId, onHold, leftOpen, is === 'in' ? null : weekHours]);
     const age = listed === null ? Infinity : now().getTime() - listed.at;
-    if (listed?.basis === seen && age >= 0 && age < LIST_AGE_MS) return;
+    if (listed?.basis === seen && age >= 0 && age < LIST_AGE_MS) return true;
     try {
       const punches = await gateway.punchesAtOffice(await quietToken());
-      if (!punches) return;
-      listed = { punches, basis: seen, at: now().getTime() };
-      officeList?.write(punches);
+      if (!punches) return false;
+      listed = { punches: withOlder(listed?.punches ?? [], punches, now()), basis: seen, at: now().getTime() };
+      officeList?.write(listed.punches);
+      return true;
     } catch {
-      // No signal: the phone goes by the answers it kept with its own punches.
+      // No signal: the phone goes by the list it kept and by its own punches.
+      return false;
     }
   };
 
@@ -257,12 +280,14 @@ export function clockwork(options: ClockworkOptions): Clockwork {
       const basis = basisOf(list.read());
       try {
         const status = await gateway.clockStatus(await quietToken());
-        if (status.known) {
+        if (!status.known) reached = false;
+        else {
           office = { status, basis };
           officeAnsweredAt = now().getTime();
-          await readList(status, basis);
+          reached = await readList(status, basis);
         }
       } catch {
+        reached = false;
         // No such route yet, or no signal: the phone goes by its own punches, as the screen says.
       }
       if (await learnMark() && heldPunches(list.read()).length > 0) await change(releaseHeld);
@@ -300,6 +325,8 @@ export function clockwork(options: ClockworkOptions): Clockwork {
         held: who === null ? heldPunches(all) : [],
         office: who === null ? office?.status ?? null : null,
         leftOpen: who !== null ? [] : status ? status.leftOpen : leftOpenHere(all),
+        listed: who === null ? listed?.punches ?? null : null,
+        word: who !== null || reached === null ? 'waiting' : !reached ? 'unreached' : status ? 'current' : 'waiting',
         late: latePunches(punches, who === null ? listed?.punches ?? null : null),
       };
     },

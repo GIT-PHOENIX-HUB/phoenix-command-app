@@ -19,9 +19,15 @@ const NOTICE_TEXT: Record<Notice, TextKey> = {
   place_failed: 'clock.placeFailed',
 };
 
+/**
+ * `alerts` is the answer to a press that did not go through, and `way` is how far the records are. `way` comes and goes by
+ * itself, so the screens with the clock's buttons have it below them.
+ */
+export type SyncPart = 'all' | 'alerts' | 'way';
+
 /** What is still on this device, why, and the one thing to press about it. */
-const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignIn: () => void }> = ({
-  field, draft, online, onSignIn,
+const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignIn: () => void; part?: SyncPart }> = ({
+  field, draft, online, onSignIn, part = 'all',
 }) => {
   const { t, format } = useLanguage();
   const { waiting, sending, locating, stoppedBy, notice, unkept } = field;
@@ -65,9 +71,13 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
     );
   }
 
+  const [alerts, way] = [part !== 'way', part !== 'alerts'];
+  // The word about the location comes seconds after the press.
+  const aboutPlace = notice === 'place_denied' || notice === 'place_failed';
+
   return (
-    <div className="sync" aria-live="polite">
-      {unkept.length > 0 && (
+    <div className={`sync${part === 'way' ? ' sync-below' : ''}`} aria-live="polite">
+      {alerts && unkept.length > 0 && (
         <div className={`sync-row ${allStored ? 'sync-note' : 'sync-alert'} sync-unkept`}>
           <div>
             <p>{t(allStored ? 'sync.unkeptStored' : 'sync.unkept')}</p>
@@ -77,14 +87,14 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
           <Button look="dark" onClick={() => void field.keepAgain()}>{t('sync.keepAgain')}</Button>
         </div>
       )}
-      {notice && (
-        <div className={`sync-row ${notice === 'place_denied' || notice === 'place_failed' ? 'sync-note' : 'sync-alert'}`}>
+      {notice && (aboutPlace ? way : alerts) && (
+        <div className={`sync-row ${aboutPlace ? 'sync-note' : 'sync-alert'}`}>
           <p>{t(NOTICE_TEXT[notice])}</p>
           <Button look="quiet" onClick={field.clearNotice}>{t('sync.ok')}</Button>
         </div>
       )}
-      {body && <div className="sync-row">{body}</div>}
-      {here > 0 && (
+      {way && body && <div className="sync-row">{body}</div>}
+      {way && here > 0 && (
         <div className="sync-row sync-here">
           <p>
             <strong>{here === 1 ? t('sync.onlyHereOne') : t('sync.onlyHereMany', { count: here })}</strong>

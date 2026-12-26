@@ -180,12 +180,21 @@ keeps nothing but punches, so a note is a punch it holds at zero hours:
 The last two are written by the phone, once for each punch. A field for a note
 of its own would be clearer at the office than a held clock-out.
 
+**What the office did to a punch is shown to the worker.** From the same list
+the phone reads which punches the office set aside (`void`), corrected
+(`corrected`, or a `punched_at` that is not the one sent) or added
+(`source: "office"`). It says so on the punch, with the hours that count that
+day, and counts the hours as the office does: `counts`, `on_hold`, and the
+clock-in each clock-out names. The list goes back fourteen days. What it said of
+older punches is kept on the phone for five weeks, but a correction made to a
+punch more than two weeks old is not seen.
+
 **A note is set aside, and never given a time.** When the office has read a
 note and settled the hours, it sets the note aside. A note is stored as a
 clock-out only because the gateway keeps nothing else, and nobody clocked out
-at that moment. If the office gives it a time, it becomes a real clock-out: it
-ends the shift there, and the hours after it are lost. In a test on the
-gateway's code a day of 9 hours became 2. A missing break or punch is added as
+at that moment. If the office gave it a time, it would be a real clock-out: it
+would end the shift there, and the hours after it would be lost. The gateway
+refuses that where the shift already has a clock-out. A missing break or punch is added as
 its own punch, or the punch with the wrong time is corrected.
 
 **What no note can say.** A punch pressed with no signal on a wrong clock, when

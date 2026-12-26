@@ -134,6 +134,10 @@ main { display: block; }
 .sync-alert { background: var(--red-bg); color: var(--red); border-bottom-color: var(--red); }
 .sync-note { background: var(--gold-bg); color: var(--ink); }
 .sync-row .btn { flex: none; min-height: 46px; }
+/* Below the clock's buttons. */
+.sync-below { position: static; display: grid; gap: .5rem; }
+.sync-below:empty { display: none; }
+.sync-below .sync-row { border: 2px solid var(--gold-line); border-radius: 10px; }
 .sync-here { font-size: 15px; font-weight: 500; }
 /* Stays in view, so nobody works under another name without seeing it. */
 .unsigned {
@@ -168,6 +172,8 @@ main { display: block; }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .btn-big { width: 100%; min-height: 64px; font: 800 1.5rem/1.1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
 .btn-huge { min-height: 88px; font-size: 2.1rem; border-radius: 16px; }
+/* On a narrow phone the job under "Clock in" may come or go when the schedule is read. The room for both lines is always there. */
+@media (max-width: 380px) { .btn-start { min-height: 7.2rem; } }
 .btn-lines { display: grid; gap: .15rem; text-align: left; }
 .btn-lines small { font: 600 15px/1.2 system-ui, sans-serif; letter-spacing: 0; text-transform: none; opacity: .95; overflow-wrap: anywhere; }
 .pair .btn-big { font-size: 1.25rem; padding: .4rem .5rem; gap: .4rem; }
@@ -235,6 +241,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .missed-large { min-height: 96px; }
 .late-line { color: var(--gold); font-weight: 600; font-size: 15px; }
 .late-line svg { vertical-align: -3px; }
+.office-line { color: var(--gold); font-weight: 600; font-size: 15px; }
 .late-note p { font-size: 15px; }
 .late-elsewhere { border-bottom: 1px solid var(--line-soft); }
 .totals { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
@@ -244,14 +251,15 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .week li { display: flex; justify-content: space-between; align-items: center; min-height: 40px; padding: 0 .65rem; border-radius: 6px; font-variant-numeric: tabular-nums; }
 .week li > span:first-child { text-transform: capitalize; }
 .week li .badge { margin: 0 .5rem 0 auto; }
-.week li.late { flex-wrap: wrap; padding-block: .4rem; }
-.week li .late-line { flex: 1 1 100%; }
+.week li.late, .week li.differs { flex-wrap: wrap; padding-block: .4rem; }
+.week li .late-line, .week li .office-line { flex: 1 1 100%; }
 .week li.today { background: var(--gold-bg); font-weight: 700; }
 .week li.ahead { color: var(--muted); }
 .week li.week-total { border-top: 2px solid var(--line); border-radius: 0; margin-top: .3rem; min-height: 48px; }
 
 .job-picker { display: grid; gap: .8rem; }
 .group-label { margin-bottom: .4rem; color: var(--muted); font-size: 15px; }
+.job-room { height: 15rem; overflow-y: auto; overscroll-behavior: contain; }
 .job-options { display: grid; gap: .5rem; }
 .job-option { display: grid; gap: .1rem; text-align: left; min-height: 56px; align-content: center; padding: .55rem .9rem; border: 2px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
 .job-option span { color: var(--muted); font-size: 15px; }

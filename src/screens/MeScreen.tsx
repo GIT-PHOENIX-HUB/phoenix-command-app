@@ -97,8 +97,9 @@ const MeScreen: React.FC<MeScreenProps> = ({ person, field, goals, getToken }) =
   const today = dayKey(now);
   const [review, reloadReview] = useReading(async () => gateway.review(await getToken()), [person.id]);
   const found = useMemo(() => progress({
-    punches: field.punches, late: field.late, onHold: field.office?.onHold, logs: field.logs, goals: goals.rows, answers: readAnswers(localStorage, person.id), now,
-  }), [field.punches, field.late, field.office, field.logs, goals.rows, person.id, now]);
+    punches: field.punches, late: field.late, onHold: field.office?.onHold, leftOpen: field.leftOpen.length, listed: field.listed,
+    asked: field.officeWord === 'current', logs: field.logs, goals: goals.rows, answers: readAnswers(localStorage, person.id), now,
+  }), [field.punches, field.late, field.office, field.leftOpen, field.listed, field.officeWord, field.logs, goals.rows, person.id, now]);
   const said = feedback(found);
 
   return (
@@ -119,6 +120,8 @@ const MeScreen: React.FC<MeScreenProps> = ({ person, field, goals, getToken }) =
               <div><dt>{t('me.goalsMet')}</dt><dd>{t('me.outOf', { part: found.goals.met, whole: found.goals.set })}</dd></div>
               <div><dt>{t('me.quizRight')}</dt><dd>{t('me.outOf', { part: found.quiz.right, whole: found.quiz.answered })}</dd></div>
             </dl>
+            {found.officeDiffers && <Message tone="info">{t('office.differs')}</Message>}
+            {field.officeWord === 'unreached' && <Message tone="info">{t('office.unreached')}</Message>}
             {said.better.length > 0 && (
               <div className="better">
                 <p className="group-label">{t('me.better')}</p>

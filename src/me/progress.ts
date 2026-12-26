@@ -1,9 +1,11 @@
 /**
  * "Where am I at?" answered from what this device holds for the worker: their
- * own punches, logs, goals and quiz answers. From the office comes only which
- * punches it has and which were sent late. Nothing here is sent to it.
+ * own punches, logs, goals and quiz answers. From the office comes what it says
+ * of the worker's punches and the hours it counts. Nothing here is sent to it.
  */
-import { hoursBetween, looksBetween, stretches } from '../field/timeclock.ts';
+import type { PunchAtOffice } from '../api/contracts.ts';
+import { officeChanges, shownHours } from '../field/officehours.ts';
+import { looksBetween } from '../field/timeclock.ts';
 import type { LatePunch } from '../field/late.ts';
 import type { LogRecord, Punch } from '../field/types.ts';
 import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
@@ -18,26 +20,32 @@ export interface Progress {
   weeks: number;
   daysWorked: number;
   hours: number;
+  /** The office counts other hours on some day than the punches on this device come to. `hours` are the office's. */
+  officeDiffers: boolean;
   /** Days worked that have a log written from this device. */
   daysLogged: number;
   logs: number;
   logsStored: number;
   /** Stretches of time a person still has to look at. */
   looks: number;
-  /** Punches the office says were sent late, punches it does not have yet, and punches it holds, from whichever phone. */
+  /**
+   * Punches the office says were sent late, does not have yet, holds, set aside, corrected or added, and shifts never
+   * clocked out, from whichever phone. One more while the office has not just been asked, because then nobody knows.
+   */
   unsure: number;
   goals: GoalCount;
   quiz: QuizScore;
 }
 
 export function progress(
-  { punches, late, onHold = 0, logs, goals, answers, now, weeks = 4 }: {
-    punches: Punch[]; late: LatePunch[]; onHold?: number; logs: LogRecord[]; goals: Goal[]; answers: QuizAnswer[]; now: Date; weeks?: number;
+  { punches, late, onHold = 0, leftOpen = 0, listed = null, asked = true, logs, goals, answers, now, weeks = 4 }: {
+    punches: Punch[]; late: LatePunch[]; onHold?: number; leftOpen?: number; listed?: PunchAtOffice[] | null; asked?: boolean;
+    logs: LogRecord[]; goals: Goal[]; answers: QuizAnswer[]; now: Date; weeks?: number;
   },
 ): Progress {
   const from = dayStart(weekStart(now), -7 * (weeks - 1));
   const end = dayStart(now, 1);
-  const worked = stretches(punches, now);
+  const worked = shownHours(punches, listed, now);
   // One dated after today came from a wrong clock.
   const inside = ({ at }: { at: string }) => new Date(at) >= from;
   const notThere = punches.filter((punch) => punch.state !== 'stored' && punch.state !== 'local');
@@ -49,7 +57,7 @@ export function progress(
   let daysWorked = 0;
   let daysLogged = 0;
   for (let day = from; day < end; day = dayStart(day, 1)) {
-    if (hoursBetween(worked, day, dayStart(day, 1)) <= 0) continue;
+    if (worked.between(day, dayStart(day, 1)) <= 0) continue;
     daysWorked += 1;
     if (logDays.has(dayKey(day))) daysLogged += 1;
   }
@@ -58,12 +66,14 @@ export function progress(
     from,
     weeks,
     daysWorked,
-    hours: hoursBetween(worked, from, end),
+    hours: worked.between(from, end),
+    officeDiffers: worked.differs(from, end),
     daysLogged,
     logs: counted.length,
     logsStored: counted.filter((log) => log.state === 'stored').length,
-    looks: looksBetween(worked, from, end),
-    unsure: late.filter(inside).length + notThere.filter(inside).length + onHold,
+    looks: looksBetween(worked.own, from, end),
+    unsure: late.filter(inside).length + notThere.filter(inside).length + officeChanges(punches, listed).filter(inside).length
+      + onHold + leftOpen + Number(!asked),
     goals: goalCount(goals, fromKey, toKey),
     quiz: quizScore(answers, from),
   };

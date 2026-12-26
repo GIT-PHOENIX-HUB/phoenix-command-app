@@ -3,7 +3,7 @@ import { gateway } from '../api/gateway.ts';
 import type { Problem } from '../api/errors.ts';
 import { clockWatch } from '../field/clockwatch.ts';
 import { clockwork } from '../field/clockwork.ts';
-import type { Notice } from '../field/clockwork.ts';
+import type { Notice, OfficeWord } from '../field/clockwork.ts';
 import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
 import { keptList } from '../field/late.ts';
 import type { LatePunch } from '../field/late.ts';
@@ -25,7 +25,7 @@ import { markAhead, markClock } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { Claim, JobRef, LogForm, LogRecord, OpenShift, PhotoSend, Punch, Sendable } from '../field/types.ts';
 import { answerLog, logsToConfirm, shownLogs } from '../field/unsigned.ts';
-import type { ClockStatus, WriteReceipt } from '../api/contracts.ts';
+import type { ClockStatus, PunchAtOffice, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
 import { leftScreen } from './browser.ts';
 
@@ -59,6 +59,10 @@ export interface Field {
   held: Punch[];
   /** The office's last answer about this worker's clock. Null until it gives one. */
   office: ClockStatus | null;
+  /** The office's own list of the worker's punches. Null until there is one, and without a sign-in. */
+  listed: PunchAtOffice[] | null;
+  /** Whether the office's hours are its word of now. */
+  officeWord: OfficeWord;
   /** Logs and photos that are only on this device, and punches, but not the log being written. */
   onlyHere: number;
   /** Whether the browser agreed never to clear this device's records by itself. Null until it answers. */
@@ -408,6 +412,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     office: view.office,
     leftOpen: view.leftOpen,
     late: view.late,
+    listed: view.listed,
+    officeWord: signedIn && !online ? 'unreached' : view.word,
     onlyHere: onlyHere(leaving(punches, shown, null, mine)) + olderCount(older),
     lasting,
     sending,

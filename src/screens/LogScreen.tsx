@@ -10,6 +10,7 @@ import type { LogNeed } from '../field/log.ts';
 import { keepPicture, readPhoto } from '../field/photos.ts';
 import { fileCount } from '../field/attachments.ts';
 import { photoCount } from '../field/photosending.ts';
+import { officeStretches } from '../field/officehours.ts';
 import { hoursBetween, stretches } from '../field/timeclock.ts';
 import type { JobRef, LogForm, LogRecord, PhotoRef, WorkItem } from '../field/types.ts';
 import { dayFromKey, dayStart } from '../field/worktime.ts';
@@ -62,6 +63,9 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
   const clockHours = form.job && day
     ? hoursBetween(stretches(field.punches, now), day, dayStart(day, 1), form.job.id.trim())
     : 0;
+  const officeHours = form.job && day && field.listed
+    ? hoursBetween(officeStretches(field.punches, field.listed, now), day, dayStart(day, 1), form.job.id.trim())
+    : clockHours;
   const clockQuarter = Math.round(clockHours * 4) / 4;
 
   const addPhotos = async (files: FileList | null) => {
@@ -177,7 +181,10 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
           </Field>
           {clockQuarter >= 0.25 && Number(form.hours) !== clockQuarter && (
             <div className="suggest">
-              <p>{t('log.hoursFromClock', { hours: format.hours(clockHours) })}</p>
+              <div>
+                <p>{t('log.hoursFromClock', { hours: format.hours(clockHours) })}</p>
+                {Math.abs(officeHours - clockHours) >= 1 / 60 && <p className="office-line">{t('log.hoursAtOffice', { hours: format.hours(officeHours) })}</p>}
+              </div>
               <Button look="quiet" onClick={() => set('hours', String(clockQuarter))}>{t('log.hoursUse')}</Button>
             </div>
           )}

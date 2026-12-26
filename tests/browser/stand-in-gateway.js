@@ -95,6 +95,8 @@ export function createStandIn({ connected = false } = {}) {
     requests: sampleRequests(), logs: sampleLogs(),
     /** The made-up worker's last punch, for reading the clock back. */
     lastPunch: null,
+    /** By path: how many milliseconds an answer takes, or a function that says so each time. */
+    slow: {},
   };
 
   const server = createServer(async (request, response) => {
@@ -124,6 +126,9 @@ export function createStandIn({ connected = false } = {}) {
       try { sent = JSON.parse(raw.toString('utf8')); } catch { return problem(422, 'INVALID_JSON', 'The body is not JSON'); }
     }
     if (request.method === 'POST') state.writes.push({ path, sent, signedIn: 'authorization' in request.headers });
+
+    const wait = state.slow[path];
+    if (wait) await new Promise((done) => { setTimeout(done, typeof wait === 'function' ? wait() : wait); });
 
     // Chat and the idea box take no sign-in.
     if (path === '/v3/chat' && request.method === 'POST') {
@@ -239,7 +244,7 @@ export function createStandIn({ connected = false } = {}) {
   return {
     state,
     /** Forgets what earlier walks sent. */
-    reset: () => Object.assign(state, { writes: [], punches: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner' }),
+    reset: () => Object.assign(state, { writes: [], punches: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner', slow: {} }),
     listen: (port) => new Promise((resolve) => { server.listen(port, '127.0.0.1', () => resolve(server.address().port)); }),
     close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
   };

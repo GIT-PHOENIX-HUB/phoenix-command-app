@@ -10,6 +10,9 @@
 // stand-in gateway and a server with the production security headers, and
 // leaves its pictures in .run/screens/. Needs Playwright and its browser:
 // either installed where Node finds it, or PLAYWRIGHT=<folder of the package>.
+// ONLY=still or ONLY=review-en runs one part. ONLY=steady with TIMES=30 and SLOW=200 repeats the steps that leave a page,
+// with answers up to that many milliseconds late. For parts at the same time give each its own STAND_IN_PORT, SCREENS_PORT
+// and SCREENS_APP.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
@@ -19,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 import { translate } from '../../src/i18n/text.ts';
 import { reviewFixes, tapTwice } from './review.js';
+import { stillButtons } from './still-buttons.js';
 import { STAND_IN_WORKER, createStandIn } from './stand-in-gateway.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -29,7 +33,7 @@ const GATEWAY_PORT = Number(process.env.STAND_IN_PORT) || 9361;
 const APP_PORT = Number(process.env.SCREENS_PORT) || 9362;
 const GATEWAY = `http://127.0.0.1:${GATEWAY_PORT}`;
 const APP = `http://127.0.0.1:${APP_PORT}`;
-const BUILD = resolve(root, '.run/screens-app');
+const BUILD = resolve(root, process.env.SCREENS_APP || '.run/screens-app');
 const SHOTS = resolve(root, process.env.SHOTS || '.run/screens');
 
 const VIEWS = [
@@ -475,6 +479,30 @@ try {
     if (only && !only.includes(`review-${lang}`)) continue;
     await reviewFixes(browser, standIn, { lang, app: APP, shots: SHOTS, scale: SCALE });
     console.log(`ok: the review's fixes at phone size with touch, ${lang}`);
+  }
+  if (only?.includes('steady')) {
+    const slow = Number(process.env.SLOW) || 0;
+    const tally = {};
+    const { reset } = standIn;
+    standIn.reset = () => { reset(); if (slow) standIn.state.slow['/v1/timeclock'] = () => Math.random() * slow; };
+    for (let turn = 0; turn < (Number(process.env.TIMES) || 30); turn += 1) {
+      for (const [name, step] of [['"Not me"', 2], ['double tap', 3], ['the same punch twice', 9]]) {
+        tally[name] ??= { ran: 0, failed: 0 };
+        tally[name].ran += 1;
+        try {
+          await reviewFixes(browser, standIn, { lang: turn % 2 ? 'es' : 'en', app: APP, shots: SHOTS, scale: SCALE, only: [step] });
+        } catch (error) {
+          failed = true;
+          tally[name].failed += 1;
+          console.error(`${name}, turn ${turn + 1}: ${error.message.split('\n')[0]}`);
+        }
+      }
+    }
+    console.log(`answers up to ${slow} ms late:`, JSON.stringify(tally));
+  }
+  if (!only || only.includes('still')) {
+    await stillButtons(browser, { app: APP, gateway: GATEWAY, shots: SHOTS });
+    console.log('ok: the clock\'s buttons stay where they are while something loads or is sent, on phones and tablets, in both languages');
   }
   console.log(`ok: ${walks} walks of ${SCREENS.length} screens, ${pictures} pictures in ${SHOTS}`);
 } catch (error) {

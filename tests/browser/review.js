@@ -21,7 +21,7 @@ export async function tapTwice(page, first, again) {
   await page.getByRole('button', { name: again, exact: true }).tap();
 }
 
-export async function reviewFixes(browser, standIn, { lang, app, shots, scale }) {
+export async function reviewFixes(browser, standIn, { lang, app, shots, scale, only = null }) {
   const t = (key, values) => translate(lang, key, values);
   let workers = 0;
   const faults = [];
@@ -48,15 +48,18 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
     await page.getByRole('button', { name: /Test Customer Alpha/ }).first().tap();
     await page.getByRole('button', { name: t('clock.start'), exact: true }).tap();
     await page.locator('.face-in').waitFor();
+    // A page left before the answer sends the same punch again when it opens, as step 9 shows.
+    await page.locator('.rows .badge-stored, .rows .badge-received').first().waitFor();
   };
   const clockOut = (page) => tapTwice(page, t('clock.stop'), t('home.tapAgainOut'));
   const punchesSent = () => standIn.state.writes.filter((write) => write.path === '/v1/timeclock');
   const picture = (page, name) => page.screenshot({ path: join(shots, `review-${lang}-${name}.png`), fullPage: true });
   const asked = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('phoenix-test-sign-ins') ?? '[]'));
   const fresh = (connected) => { standIn.reset(); standIn.state.connected = connected; };
+  const wanted = (step) => only === null || only.includes(step);
 
   // 1. Every sign-in asks for the password: on the sign-in screen, again after the app was closed, and from "not signed in".
-  {
+  if (wanted(1)) {
     fresh(true);
     const context = await phone();
     const first = await context.newPage();
@@ -84,7 +87,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
   }
 
   // 2. "No, not me" is held on the phone, shown, and not sent. It goes, marked, once the office has shown that it keeps the mark.
-  {
+  if (wanted(2)) {
     fresh(false);
     const context = await phone();
     const mine = await context.newPage();
@@ -131,7 +134,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
   }
 
   // 3. A double tap does not clock out, on Today and on Clock. A person who means it is done in under a second.
-  {
+  if (wanted(3)) {
     fresh(true);
     const context = await phone();
     const page = await context.newPage();
@@ -176,7 +179,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
   }
 
   // 4. A full phone: the punch goes straight to the office once, and "stored" is said only on the office's word.
-  {
+  if (wanted(4)) {
     fresh(true);
     const context = await phone({
       prepare: () => {
@@ -222,7 +225,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
   }
 
   // 5. The office's own name for "no location" is read: the phone says the office kept the mark.
-  {
+  if (wanted(5)) {
     fresh(true);
     const context = await phone({ located: false });
     const page = await context.newPage();
@@ -238,7 +241,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
   }
 
   // 6. A phone that never says where it is does not hold the punch, and leaving the screen sends it at once.
-  {
+  if (wanted(6)) {
     fresh(true);
     const silent = () => { Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition: () => undefined }, configurable: true }); };
     const context = await phone({ prepare: silent });
@@ -268,7 +271,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
   }
 
   // 7. With no route for requests, the worker is told before the form, on Today and on the form itself.
-  {
+  if (wanted(7)) {
     fresh(false);
     const context = await phone();
     const page = await context.newPage();
@@ -289,7 +292,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
   }
 
   // 8. A full-size photo is shrunk when it is added, and leaves the phone only after the office confirmed it.
-  for (const connected of [true, false]) {
+  for (const connected of wanted(8) ? [true, false] : []) {
     fresh(connected);
     const context = await phone();
     const page = await context.newPage();
@@ -336,6 +339,29 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale })
       await page.waitForTimeout(1_500);
       assert.equal((await kept()).length, 1, 'a photo the office did not confirm stays on the phone');
     }
+    await context.close();
+  }
+
+  // 9. The page is left while the punch is on its way, on purpose: it is sent again as the same punch, and the office keeps one.
+  if (wanted(9)) {
+    fresh(true);
+    standIn.state.slow['/v1/timeclock'] = 1_500;
+    const context = await phone();
+    const page = await context.newPage();
+    await signIn(page, 'clock');
+    await page.getByRole('button', { name: /Test Customer Alpha/ }).first().tap();
+    await page.getByRole('button', { name: t('clock.start'), exact: true }).tap();
+    await page.locator('.face-in').waitFor();
+    while (punchesSent().length === 0) await page.waitForTimeout(20);
+    await page.reload();
+    await page.locator('.rows .badge-stored').waitFor();
+    const [first, again, ...more] = punchesSent().map((write) => write.sent);
+    assert.ok(first.client_id);
+    assert.equal(again.client_id, first.client_id, 'the same id');
+    assert.deepEqual(again, first, 'and the same time, job and place');
+    assert.deepEqual(more, []);
+    assert.equal(standIn.state.punches.length, 1, 'the office has one clock-in');
+    assert.equal(await page.locator('.rows > li').count(), 1, 'and so has the phone');
     await context.close();
   }
 

@@ -99,11 +99,14 @@ export const CopyButton: React.FC<{ text: () => string; look?: Look; big?: boole
   );
 };
 
-/** Shown while the office has not taken one of the punches, however many others it stored. */
-export const HandInPunches: React.FC<{ punches: Punch[]; now: Date }> = ({ punches, now }) => {
+/**
+ * Shown while the office has not taken one of the punches, however many others it stored. The calmer words, for a punch that
+ * is only on its way, come and go by themselves: with `calm` left to the caller they can stand below the clock's buttons.
+ */
+export const HandInPunches: React.FC<{ punches: Punch[]; now: Date; calm?: boolean }> = ({ punches, now, calm = true }) => {
   const { t, format } = useLanguage();
   const left = notTakenYet(punches, now);
-  if (left.length === 0) return <HandIn records={punches} kind="clock" />;
+  if (left.length === 0) return calm ? <HandIn records={punches} kind="clock" /> : null;
   const times = left.map((punch) => format.dayTime(punch.at)).join('; ');
   return <div className="hand-in"><Message tone="warn">{t('clock.handInNow', { times })}</Message></div>;
 };
