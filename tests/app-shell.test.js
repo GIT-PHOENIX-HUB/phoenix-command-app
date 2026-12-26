@@ -64,6 +64,28 @@ test('the made-up worker is not in the app', async () => {
   assert.match(await read('build/verify-production-build.js'), new RegExp(TEST_IDENTITY_MARK));
 });
 
+test('the stand-in gateway and its made-up records are not in the app', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const { STAND_IN_MARK, STAND_IN_WORKER } = await import('./browser/stand-in-gateway.js');
+  const files = (await readdir(new URL('../src/', import.meta.url), { recursive: true })).filter((name) => /\.(tsx?|js|css)$/.test(name));
+  for (const name of files) {
+    const text = await read(`src/${name}`);
+    for (const made of [STAND_IN_MARK, STAND_IN_WORKER.token, 'Made up for testing', 'Sample lesson']) {
+      assert.equal(text.includes(made), false, `src/${name} contains ${made}`);
+    }
+  }
+  const verify = await read('build/verify-production-build.js');
+  assert.ok(verify.includes(STAND_IN_MARK) && verify.includes(STAND_IN_WORKER.token));
+});
+
+test('the app ships no lesson of its own: lessons come only from the office', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const files = (await readdir(new URL('../src/', import.meta.url), { recursive: true })).filter((name) => /\.(tsx?|js)$/.test(name));
+  for (const name of files.filter((file) => !file.startsWith('i18n/'))) {
+    assert.doesNotMatch(await read(`src/${name}`), /\bNEC\s?\d|\b\d{3}\.\d+\([A-Z]\)/, `src/${name} states a code section`);
+  }
+});
+
 const position = { coords: { latitude: 33.45, longitude: -112.07, accuracy: 11.6 }, timestamp: Date.parse('2026-12-15T14:00:00Z') };
 const geolocation = (...answers) => {
   const asked = [];

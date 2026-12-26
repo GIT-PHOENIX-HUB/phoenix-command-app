@@ -58,8 +58,17 @@ assert.equal(
   'production bundle must not contain the development-only localhost runtime'
 );
 
-for (const marker of ['phoenix-test-identity', 'phoenixTestWorker']) {
-  assert.equal(bundle.includes(marker), false, `production bundle must not contain the test identity (${marker})`);
+// Routes the gateway does not have yet. The app must still ask for them, so the
+// day the gateway answers, the screens fill in without a new build.
+const proposedCalls = [
+  '/v1/learn/today', '/v1/learn/lessons', '/v1/weather/today', '/v1/me/review', '/v1/office/billing', '/v1/office/performance', '/v1/improvements'
+];
+for (const path of proposedCalls) {
+  assert.equal(bundle.includes(path), true, `production bundle is missing ${path}`);
+}
+
+for (const marker of ['phoenix-test-identity', 'phoenixTestWorker', 'phoenix-stand-in', 'stand-in-token', 'Made up for testing', 'Sample lesson']) {
+  assert.equal(bundle.includes(marker), false, `production bundle must not contain test data (${marker})`);
 }
 assert.equal(bundle.includes('x-functions-key'), false, 'production bundle must not send a function key');
 
@@ -76,5 +85,6 @@ for (const path of ['index.html', 'app-init.js', 'sw.js', 'manifest.json', ...st
 console.log(JSON.stringify({
   apiBase: runtime.baseUrl,
   cspOrigin: runtime.origin,
-  verifiedCalls: gatewayCalls
+  verifiedCalls: gatewayCalls,
+  askedButNotInTheGatewayYet: proposedCalls
 }));

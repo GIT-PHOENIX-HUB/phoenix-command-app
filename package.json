@@ -18,7 +18,8 @@
     "check": "npm run typecheck && npm run lint && npm test",
     "verify:production": "node build/verify-production-build.js",
     "test:live": "node --test tests/live/gateway.live.js",
-    "build:test": "vite build --config tests/browser/vite.config.js"
+    "build:test": "vite build --config tests/browser/vite.config.js",
+    "test:screens": "node tests/browser/screens.js"
   },
   "dependencies": {
     "@azure/msal-browser": "^4.27.0",

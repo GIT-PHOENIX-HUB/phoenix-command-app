@@ -323,7 +323,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .lesson-tools { display: flex; flex-wrap: wrap; gap: .6rem; }
 .lesson .voice, .chat-log .voice { margin-top: 0; }
 .badge-kind { background: var(--gold-bg); color: var(--gold); }
-.quiz { display: grid; gap: .6rem; border-top: 1px solid var(--line-soft); padding-top: .9rem; }
+.quiz { display: grid; gap: .6rem; padding-top: .3rem; }
 .quiz legend { font-weight: 650; padding: 0; margin-bottom: .6rem; }
 .quiz-choices { display: grid; gap: .5rem; }
 .quiz-choice { display: flex; align-items: center; gap: .6rem; text-align: left; min-height: 56px; padding: .6rem .9rem; border: 2px solid var(--line); border-radius: 10px; background: var(--card); cursor: pointer; overflow-wrap: anywhere; }
@@ -334,7 +334,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .goals li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .goals .check { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .goal-done { text-decoration: line-through; color: var(--muted); }
-.add-row { display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: end; }
+.add-row { display: grid; gap: .6rem; }
 .said { display: grid; gap: .35rem; list-style: disc; padding-left: 1.2rem; }
 .better { border-left: 4px solid var(--line); padding-left: .7rem; }
 .handoff { display: grid; gap: .5rem; justify-items: start; border-top: 1px solid var(--line-soft); padding-top: .9rem; }

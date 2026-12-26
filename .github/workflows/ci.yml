@@ -1,0 +1,28 @@
+# Checks every pull request and every push to main. It builds with made-up
+# settings and deploys nothing.
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: Build and check the build
+        env:
+          VITE_API_BASE: https://gateway.example.com
+          VITE_AZURE_CLIENT_ID: 11111111-2222-3333-4444-555555555555
+          VITE_AZURE_TENANT_ID: 66666666-7777-8888-9999-aaaaaaaaaaaa
+        run: npm run build && npm run verify:production
