@@ -1,7 +1,7 @@
 /**
  * Sends the photos and voice notes of records the office has stored, one at a
- * time, each under its own id so a second try can never be kept twice. A file
- * is never removed from the phone, whatever the office answers.
+ * time, each under its own id so a second try can never be kept twice. Nothing
+ * here removes a file from the phone. See photofree.ts.
  */
 import type { WriteReceipt } from '../api/contracts.ts';
 import { GatewayProblem, problemFrom } from '../api/errors.ts';

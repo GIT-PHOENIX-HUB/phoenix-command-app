@@ -6,7 +6,7 @@ import VoiceNotes from '../components/VoiceNotes';
 import { Button, Card, Choice, Field, Message, ProblemDetail } from '../components/ui';
 import { fileCount } from '../field/attachments.ts';
 import { cleanJob, jobName } from '../field/job.ts';
-import { keepPhoto } from '../field/photos.ts';
+import { keepPicture } from '../field/photos.ts';
 import { CATEGORIES, MAX_QTY, URGENCIES, requestNeeds, stepOf } from '../field/requests.ts';
 import type { RequestKind, RequestNeed, RequestRecord, RequestRoute, Urgency } from '../field/requests.ts';
 import type { JobRef, PhotoRef } from '../field/types.ts';
@@ -74,7 +74,7 @@ const AskScreen: React.FC<AskScreenProps> = ({ person, field, draft, view, route
     for (const file of Array.from(files ?? [])) {
       const photo: PhotoRef = { id: crypto.randomUUID(), name: file.name };
       try {
-        await keepPhoto({ ...photo, person: person.id, blob: file });
+        await keepPicture({ ...photo, person: person.id, blob: file });
         change((current) => ({ ...current, photos: [...current.photos, photo] }));
       } catch {
         setPhotoFailed(true);

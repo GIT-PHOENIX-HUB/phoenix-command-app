@@ -221,7 +221,7 @@ export const en = {
   "log.neededHelp": "Material, tools, answers or another trade",
   "log.photos": "Photos",
   "log.addPhoto": "Add photos",
-  "log.photosHelp": "Photos go to the office one at a time, after the office stores the log. They stay on this device too.",
+  "log.photosHelp": "Photos are made smaller to fit a job record and go to the office one at a time, after the office stores the log. A photo leaves this phone only after the office says it stored it.",
   "log.photosAtOffice": "Photos at the office: {count} of {total}",
   "log.photosKind": "This phone could not turn a photo into a kind the office takes (JPEG, PNG or WebP). It was not sent. It stays on this device.",
   "log.photosStuck": "Photos that did not get there: {count}",
@@ -704,6 +704,7 @@ export const en = {
   "sync.unkeptStored": "This phone is full and could not keep this. It went straight to the office, and the office said it stored it. Free some space on the phone.",
   "ask.noRouteFirst": "Not connected yet. The office system cannot take requests from this app, so the office will NOT see what you write here. Call or text the office. What you write is kept on this phone and goes by itself the day the office can take it.",
   "tile.notConnectedSub": "Not connected yet: call the office",
+  "log.photoAtOffice": "Photo {number}: at the office",
 } as const;
 
 export type TextKey = keyof typeof en;
@@ -927,7 +928,7 @@ export const es: Record<TextKey, string> = {
   "log.neededHelp": "Material, herramienta, respuestas u otro oficio",
   "log.photos": "Fotos",
   "log.addPhoto": "Agregar fotos",
-  "log.photosHelp": "Las fotos se mandan a la oficina una por una, después de que la oficina guarde el reporte. También se quedan en este aparato.",
+  "log.photosHelp": "Las fotos se hacen más chicas para el reporte y se mandan a la oficina una por una, después de que la oficina guarde el reporte. Una foto sale de este teléfono solo después de que la oficina diga que la guardó.",
   "log.photosAtOffice": "Fotos en la oficina: {count} de {total}",
   "log.photosKind": "Este teléfono no pudo convertir una foto a un tipo que acepta la oficina (JPEG, PNG o WebP). No se mandó. Se queda en este aparato.",
   "log.photosStuck": "Fotos que no llegaron: {count}",
@@ -1410,4 +1411,5 @@ export const es: Record<TextKey, string> = {
   "sync.unkeptStored": "El teléfono está lleno y no pudo guardar esto. Se mandó directo a la oficina, y la oficina dijo que lo guardó. Libera espacio en el teléfono.",
   "ask.noRouteFirst": "Todavía no está conectado. El sistema de la oficina no recibe pedidos de esta app, así que la oficina NO va a ver lo que escribas aquí. Llama o manda un mensaje a la oficina. Lo que escribas se guarda en este teléfono y se manda solo el día que la oficina pueda recibirlo.",
   "tile.notConnectedSub": "Todavía sin conexión: llama a la oficina",
+  "log.photoAtOffice": "Foto {number}: en la oficina",
 };

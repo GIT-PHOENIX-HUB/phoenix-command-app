@@ -1,5 +1,10 @@
-/** Photos kept on this device, at full size. They are added, never removed. */
+/**
+ * Photos and voice notes kept on this device. A photo is shrunk to a size that
+ * fits a job record when it is added. Only photofree.ts removes one, and only
+ * after the office has said it stored it.
+ */
 import { OFFICE_KINDS, OFFICE_MAX_BYTES, photoType } from './photosending.ts';
+import { PHOTO_QUALITY, sizeFor } from './photosize.ts';
 
 const DATABASE = 'phoenix-command';
 const STORE = 'photos';
@@ -56,6 +61,48 @@ async function read(id: string): Promise<KeptPhoto | null> {
 export const keepPhoto = (photo: Pick<KeptPhoto, 'id' | 'name' | 'person' | 'blob'>): Promise<void> => (
   put({ ...photo, keptAt: new Date().toISOString() })
 );
+
+/** A photo, shrunk first when this browser can open it. One it cannot open is kept as it is. */
+export async function keepPicture(photo: Pick<KeptPhoto, 'id' | 'name' | 'person' | 'blob'>): Promise<void> {
+  await keepPhoto({ ...photo, blob: await shrunk(photo.blob) ?? photo.blob });
+}
+
+export async function removePhoto(id: string): Promise<void> {
+  const database = await open();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const work = database.transaction(STORE, 'readwrite');
+      work.objectStore(STORE).delete(id);
+      work.oncomplete = () => resolve();
+      work.onerror = () => reject(work.error);
+      work.onabort = () => reject(work.error);
+    });
+  } finally {
+    database.close();
+  }
+}
+
+/** Null when the picture is small enough already, or this browser cannot open it. */
+async function shrunk(blob: Blob): Promise<Blob | null> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const { width, height, shrink } = sizeFor(image.naturalWidth, image.naturalHeight);
+    if (!shrink) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d')!.drawImage(image, 0, 0, width, height);
+    const small = await new Promise<Blob | null>((resolve) => { canvas.toBlob(resolve, 'image/jpeg', PHOTO_QUALITY); });
+    return small && small.size < blob.size ? small : null;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 export const readPhoto = async (id: string): Promise<Blob | null> => (await read(id))?.blob ?? null;
 

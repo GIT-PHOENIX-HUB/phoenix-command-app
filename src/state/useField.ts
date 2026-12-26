@@ -10,7 +10,8 @@ import type { OutboxResult } from '../field/outbox.ts';
 import { olderCount, olderRecords } from '../field/older.ts';
 import type { Older } from '../field/older.ts';
 import { sendPhotos } from '../field/photosending.ts';
-import { photoForOffice, readPhoto } from '../field/photos.ts';
+import { freePhotos } from '../field/photofree.ts';
+import { photoForOffice, readPhoto, removePhoto } from '../field/photos.ts';
 import { givenUpOnPlace, quickPlace, warmPlace } from '../field/place.ts';
 import { requestFrom, withAnswers } from '../field/requests.ts';
 import type { RequestForm, RequestRecord } from '../field/requests.ts';
@@ -155,6 +156,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
         stoppedBy ??= result.stoppedBy;
         if (nothingGoes(result.stoppedBy)) break;
       }
+      // Room for the next photos. A full phone says so at the next record.
+      await freePhotos({ logs: logList, requests: requestList, remove: removePhoto }).catch(() => undefined);
       return { sent, stoppedBy };
     };
     return sendEverything({

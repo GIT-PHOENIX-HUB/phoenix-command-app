@@ -127,6 +127,8 @@ export interface PhotoSend {
   state: 'waiting' | 'received' | 'stored' | 'refused';
   officeId: string;
   problem: Problem | null;
+  /** The office confirmed it, and the copy on this phone was removed to make room. */
+  freed?: boolean;
 }
 
 export interface LogRecord extends Sendable {

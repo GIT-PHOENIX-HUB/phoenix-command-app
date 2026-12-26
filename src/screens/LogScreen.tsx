@@ -7,7 +7,7 @@ import { Button, Card, Choice, CopyButton, Field, HandIn, Message, ProblemDetail
 import { cleanJob } from '../field/job.ts';
 import { emptyLog, isStarted, signedAs, stillNeeded } from '../field/log.ts';
 import type { LogNeed } from '../field/log.ts';
-import { keepPhoto, readPhoto } from '../field/photos.ts';
+import { keepPicture, readPhoto } from '../field/photos.ts';
 import { fileCount } from '../field/attachments.ts';
 import { photoCount } from '../field/photosending.ts';
 import { hoursBetween, stretches } from '../field/timeclock.ts';
@@ -69,7 +69,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
     for (const file of Array.from(files ?? [])) {
       const photo: PhotoRef = { id: crypto.randomUUID(), name: file.name };
       try {
-        await keepPhoto({ ...photo, person: person.id, blob: file });
+        await keepPicture({ ...photo, person: person.id, blob: file });
         onForm((current) => ({ ...current, photos: [...current.photos, photo] }));
       } catch {
         setPhotoFailed(true);
@@ -323,12 +323,14 @@ const SpokenText: React.FC<{
   );
 };
 
-const Photo: React.FC<{ id: string; number: number }> = ({ id, number }) => {
+/** `freed`: the office has it, and the copy on this phone was removed to make room. */
+const Photo: React.FC<{ id: string; number: number; freed?: boolean }> = ({ id, number, freed = false }) => {
   const { t } = useLanguage();
   const [address, setAddress] = useState('');
   useEffect(() => {
     let made = '';
     let current = true;
+    if (freed) return undefined;
     void readPhoto(id).then((blob) => {
       if (!blob || !current) return;
       made = URL.createObjectURL(blob);
@@ -338,10 +340,10 @@ const Photo: React.FC<{ id: string; number: number }> = ({ id, number }) => {
       current = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [id]);
-  return address
+  }, [id, freed]);
+  return address && !freed
     ? <img src={address} alt={t('log.photoAlt', { number })} />
-    : <span className="photo-blank">{t('log.photoAlt', { number })}</span>;
+    : <span className="photo-blank">{t(freed ? 'log.photoAtOffice' : 'log.photoAlt', { number })}</span>;
 };
 
 const PastLog: React.FC<{ log: LogRecord; signedIn: boolean; onSendAgain: () => void }> = ({ log, signedIn, onSendAgain }) => {
@@ -377,7 +379,7 @@ const PastLog: React.FC<{ log: LogRecord; signedIn: boolean; onSendAgain: () => 
       </dl>
       {log.form.photos.length > 0 && (
         <ul className="photos">
-          {log.form.photos.map((photo, index) => <li key={photo.id}><Photo id={photo.id} number={index + 1} /></li>)}
+          {log.form.photos.map((photo, index) => <li key={photo.id}><Photo id={photo.id} number={index + 1} freed={log.photoSends?.[photo.id]?.freed} /></li>)}
         </ul>
       )}
       {photos.stuck > 0 && (
