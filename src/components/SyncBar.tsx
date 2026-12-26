@@ -6,7 +6,7 @@ import { punchText } from '../i18n/record.ts';
 import type { LogForm } from '../field/types.ts';
 import { isStarted } from '../field/log.ts';
 import type { Field, Notice } from '../state/useField.ts';
-import { Button, CopyButton, ProblemDetail, problemKey } from './ui';
+import { Button, CopyButton, ProblemDetail, STATE_TEXT, problemKey } from './ui';
 
 const NOTICE_TEXT: Record<Notice, TextKey> = {
   already_in: 'clock.rule.already_in',
@@ -25,7 +25,9 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
 }) => {
   const { t, format } = useLanguage();
   const { waiting, sending, locating, stoppedBy, notice, unkept } = field;
-  const lost = unkept.map((punch) => punchText(punch, t, format)).join('\n');
+  // Each line says how far the punch got, in the office's own answer or none.
+  const lost = unkept.map((punch) => `${punchText(punch, t, format)} - ${t(STATE_TEXT[punch.state === 'needs_place' ? 'waiting' : punch.state])}`).join('\n');
+  const allStored = unkept.every((punch) => punch.state === 'stored');
   const signedIn = field.visit === null;
   const mustSignIn = signedIn && online && waiting > 0 && stoppedBy?.kind === 'signin';
   const here = field.onlyHere + Number(isStarted(draft)) + draft.photos.length;
@@ -66,9 +68,9 @@ const SyncBar: React.FC<{ field: Field; draft: LogForm; online: boolean; onSignI
   return (
     <div className="sync" aria-live="polite">
       {unkept.length > 0 && (
-        <div className="sync-row sync-alert sync-unkept">
+        <div className={`sync-row ${allStored ? 'sync-note' : 'sync-alert'} sync-unkept`}>
           <div>
-            <p>{t('sync.unkept')}</p>
+            <p>{t(allStored ? 'sync.unkeptStored' : 'sync.unkept')}</p>
             <p className="unkept-list">{lost}</p>
           </div>
           <CopyButton look="dark" text={() => lost}>{t('sync.copy')}</CopyButton>

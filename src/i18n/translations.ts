@@ -77,7 +77,7 @@ export const en = {
   "sync.signIn": "Sign in to send",
   "sync.locating": "Finding you...",
   "sync.deviceFull": "This device is full and could not keep the last change. Free some space and try again.",
-  "sync.unkept": "This device is full and did NOT keep this. Copy it or write it down before you close the app.",
+  "sync.unkept": "This phone is full and did NOT keep this. With a signal the app sends it straight to the office, and each line says how far it got. Until a line says \"Stored by the office\", copy it or write it down before you close the app.",
   "sync.copy": "Copy it",
   "sync.keepAgain": "Try to keep it again",
 
@@ -701,6 +701,7 @@ export const en = {
   "held.later": "When the office system can keep that mark, this phone sends it by itself, marked \"not mine\".",
   "state.held": "Held, not sent",
   "look.held": "You said this punch was not yours. It was not sent and does not count. Tell the office.",
+  "sync.unkeptStored": "This phone is full and could not keep this. It went straight to the office, and the office said it stored it. Free some space on the phone.",
 } as const;
 
 export type TextKey = keyof typeof en;
@@ -780,7 +781,7 @@ export const es: Record<TextKey, string> = {
   "sync.signIn": "Entrar para mandar",
   "sync.locating": "Buscando tu ubicación...",
   "sync.deviceFull": "El aparato está lleno y no pudo guardar el último cambio. Libera espacio e intenta otra vez.",
-  "sync.unkept": "El aparato está lleno y NO guardó esto. Cópialo o apúntalo antes de cerrar la app.",
+  "sync.unkept": "El teléfono está lleno y NO guardó esto. Con señal la app lo manda directo a la oficina, y cada línea dice hasta dónde llegó. Mientras una línea no diga \"Guardado en la oficina\", cópialo o apúntalo antes de cerrar la app.",
   "sync.copy": "Copiar",
   "sync.keepAgain": "Intentar guardarlo",
 
@@ -1404,4 +1405,5 @@ export const es: Record<TextKey, string> = {
   "held.later": "Cuando el sistema de la oficina pueda guardar esa nota, este teléfono la manda solo, anotada como \"no fui yo\".",
   "state.held": "Detenida, no mandada",
   "look.held": "Dijiste que esta marca no fue tuya. No se mandó y no cuenta. Avisa a la oficina.",
+  "sync.unkeptStored": "El teléfono está lleno y no pudo guardar esto. Se mandó directo a la oficina, y la oficina dijo que lo guardó. Libera espacio en el teléfono.",
 };

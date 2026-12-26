@@ -110,7 +110,7 @@ export const LookBadge: React.FC = () => {
   return <span className="badge badge-look">{t('look.badge')}</span>;
 };
 
-const STATE_TEXT: Record<SendState, TextKey> = {
+export const STATE_TEXT: Record<SendState, TextKey> = {
   needs_place: 'state.needs_place',
   waiting: 'state.waiting',
   received: 'state.received',

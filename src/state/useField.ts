@@ -16,6 +16,7 @@ import { requestFrom, withAnswers } from '../field/requests.ts';
 import type { RequestForm, RequestRecord } from '../field/requests.ts';
 import { sendEverything } from '../field/sending.ts';
 import { DeviceFullError, deviceLock, recordList } from '../field/store.ts';
+import { sendUnkept } from '../field/unkept.ts';
 import { ClockRuleError, THAWED, freezePunch, markAhead, punchFor } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { Claim, JobRef, LogForm, LogRecord, PhotoSend, Punch, Sendable } from '../field/types.ts';
@@ -36,7 +37,7 @@ export interface Field {
   state: ClockState;
   /** Punches, with the ones in `unkept` at the end. */
   punches: Punch[];
-  /** Punches this device had no room for. They are gone when the app closes. */
+  /** Punches this device had no room for. They go straight to the office, and are gone from here when the app closes. */
   unkept: Punch[];
   keepAgain: () => Promise<void>;
   logs: LogRecord[];
@@ -195,6 +196,35 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     }
   }, [signedIn, id, requestList, punchList]);
 
+  /** Punches the phone had no room for: kept after all if there is room by now, otherwise sent straight to the office. */
+  const unkeptBusy = useRef(false);
+  const sendLost = useCallback(async () => {
+    if (unkeptBusy.current || unkeptNow.current.length === 0) return;
+    unkeptBusy.current = true;
+    try {
+      const lost = unkeptNow.current;
+      try {
+        await punchList.update((all) => [...all, ...lost.filter((punch) => !all.some((each) => each.id === punch.id))]);
+        holdUnkept(unkeptNow.current.filter((punch) => !lost.includes(punch)));
+        return;
+      } catch (error) {
+        if (!(error instanceof DeviceFullError)) throw error;
+      }
+      if (!signedIn) return;
+      const after = await sendUnkept({
+        punches: lost,
+        kept: punchList.read(),
+        send: gateway.sendPunch,
+        getToken: () => tokenRef.current({ ask: false, owner: id }),
+        stopAt: (punch) => Boolean(punch.unsigned && !punch.claim) && Date.now() - signedInAt.current < CLAIM_WAIT_MS,
+      });
+      // A punch pressed meanwhile is behind these and stays as it is.
+      holdUnkept([...after, ...unkeptNow.current.filter((punch) => !lost.includes(punch))]);
+    } finally {
+      unkeptBusy.current = false;
+    }
+  }, [punchList, holdUnkept, signedIn, id]);
+
   const send = useCallback(async ({ ask = false }: { ask?: boolean } = {}) => {
     try {
       // Only the window that is reading the location right now may hold a punch for it, and place.ts says how long.
@@ -209,6 +239,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
         const result = await sender.hours();
         setStoppedBy(result.stoppedBy);
       }
+      await sendLost();
       void sender.media().then(reload, () => undefined);
       void readOffice();
     } catch (error) {
@@ -219,7 +250,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       reload();
       setSending(false);
     }
-  }, [punchList, logList, requestList, reload, sender, readOffice]);
+  }, [punchList, logList, requestList, reload, sender, readOffice, sendLost]);
 
   sendRef.current = send;
 
@@ -279,8 +310,9 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     if (clockMoved) watch.settle();
     reload();
     if (punchList.read().some((punch) => punch.state === 'needs_place')) void locate();
+    else if (unkeptNow.current.length > 0) void send();
     return true;
-  }, [punchList, reload, locate, watch, holdUnkept, visit]);
+  }, [punchList, reload, locate, send, watch, holdUnkept, visit]);
 
   const keepAgain = useCallback(async () => {
     try {
@@ -326,7 +358,9 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
 
   const claim = useCallback(async (answer: Claim) => {
     try {
-      await punchList.update((all) => answerPunches(all, answer, officeNow.current?.holdsNotMine === true));
+      const officeHolds = officeNow.current?.holdsNotMine === true;
+      holdUnkept(answerPunches(unkeptNow.current, answer, officeHolds));
+      await punchList.update((all) => answerPunches(all, answer, officeHolds));
       await logList.update((all) => answerClaim(all, answer));
     } catch (error) {
       if (!(error instanceof DeviceFullError)) throw error;
@@ -335,7 +369,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     }
     reload();
     await send();
-  }, [punchList, logList, reload, send]);
+  }, [punchList, logList, reload, send, holdUnkept]);
 
   const sendAgain = useCallback(async (id: string) => {
     const reset = <T extends Sendable>(all: T[]) => all.map((record) => (
@@ -437,9 +471,9 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     logs: shown,
     requests: mine,
     waiting: [...punches, ...shown, ...mine].filter(isWaiting).length,
-    toConfirm: visit === null ? toConfirm(keptPunches) : [],
+    toConfirm: visit === null ? toConfirm(all) : [],
     claim,
-    held: visit === null ? heldPunches(keptPunches) : [],
+    held: visit === null ? heldPunches(all) : [],
     office: visit === null ? office : null,
     onlyHere: onlyHere(leaving(punches, shown, null, mine)) + olderCount(older),
     lasting,
