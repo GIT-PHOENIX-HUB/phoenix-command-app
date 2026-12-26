@@ -205,7 +205,7 @@ const AskScreen: React.FC<AskScreenProps> = ({ person, field, draft, view, onVie
           {form.job && !pickingJob ? (
             <div className="job-line">
               <p><span className="group-label">{t('ask.job')}</span><strong>{jobName(form.job)}</strong></p>
-              <Button onClick={() => setPickingJob(true)}>{t('ask.changeJob')}</Button>
+              <Button onClick={() => setPickingJob(true)}>{t('job.change')}</Button>
             </div>
           ) : (
             <Card title={t('ask.job')}>

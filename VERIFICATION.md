@@ -1,5 +1,40 @@
 # VERIFICATION.md — phoenix-command-app
 
+## 2026-12-25: one app, from the build-out and the reimagined app
+
+Branch `claude/command-app-one`, started from the head of `claude/command-app-buildout`. It fixes the defects of the independent review of the build-out, and brings over from the reimagined app in `next/` the kept voice note, requests with the office's answer, the lead's signature, the office inbox and the owner's brief, rebuilt on this app's rules. What the office's system stores today is in `docs/CONNECTED.md`.
+
+### What was run
+
+| Check | Command | Result |
+|---|---|---|
+| Types, lint, tests | `npm run check` | clean, 213 tests passed |
+| Production build and its checks | `npm run build`, `npm run verify:production`, with made-up settings | passed |
+| The build refuses to run without the Azure settings | `npm run build` with one unset | refused, as it should |
+| Every screen in a browser | `npm run test:screens` | 20 walks of 17 screens |
+| Real requests, against the gateway's field-records code on this machine | `npm run test:live` | 21 passed, 4 of them named "NOT YET" for what the gateway does not do |
+| The full browser walk, against the same gateway code | `tests/browser/walk.js` | 6 views, 32 screens each |
+
+The screen walks run at 390, 360 and 320 px wide and at desktop size, in English and Spanish, light and dark, twice each: with the stand-in answering the way the gateway's main code does today (nothing stored, a job switch and every new route missing), and with everything connected. They fail on a page wider than the screen, a touch target under 44 px, an error in the page, a request that leaves the machine, or data shown where the screen should say "not connected".
+
+The gateway code was a copy of `night/field-records` at `0603252`, run with its own stand-ins for the model and Service Fusion, a made-up tenant and made-up workers. It is not the office's running system.
+
+**Not checked at all:** a real Microsoft sign-in, a real phone, a real microphone or camera, gloves, sunlight, a weak signal in a real building, live dictation, reading aloud on a real phone, the Teams and OneNote links. The voice note was recorded in the test browser with a made-up microphone.
+
+### The review's findings
+
+| Finding | Fixed how | Proved by |
+|---|---|---|
+| 1. No location, no hours | A punch waits at most 20 seconds for a location, then goes marked "no location". It never holds another punch. | `tests/review-fixes.test.js` "review 1" (4 tests); `screens.js`, the phone with location refused; `gateway.live.js` "NOT YET: a punch without a location" |
+| 2. More said to be connected than is | `docs/CONNECTED.md`, the corrected table below, the heading of `src/api/contracts.ts`, and "What is connected" in the app, which reads only the office's own answers | `tests/connected.test.js` "review 2" (3 tests); `screens.js`, the walk against the gateway as it is today; `gateway.live.js` "NOT YET" (4 tests) |
+| 3. One job switch stops the day | A refused record or a missing route is passed over. Hours go first; photos and voice notes run beside them. A clock-out after a switch the office did not take ends the clock-in the office has. | `tests/review-fixes.test.js` "review 3" (6 tests); `screens.js` "today-switch-has-no-route"; `walk.js`, the refused clock-in with the break behind it |
+| 4. Somebody else punched as the worker | The mark goes with the punch, and the worker is asked "Was this you?" at the next sign-in | `tests/review-fixes.test.js` "review 4" (4 tests); `screens.js` "was-this-you"; `walk.js`, the punch added without a signal |
+| 5. Anyone can sign as the lead | The log has one signature, the worker's. The lead signs from their own phone with their own sign-in. | `tests/review-fixes.test.js` "review 5" (2 tests); `screens.js` "log-alone" and "sign-logs"; `tests/requests.test.js`, the signature |
+| 6. A second phone does not know | The phone asks the office for the worker's clock and shows a clock-in it does not have itself | `tests/review-fixes.test.js` "review 6" (2 tests); `gateway.live.js`, the second phone; `walk.js` "clocked-in-on-another-phone" |
+| 7. Chat broke the full walk | The talk scrolls in its own box with the question box under it, and the walk names the question box exactly | `walk.js` passes in all 6 views, with the check that what went wrong is on the screen; `screens.js` "chat-failed" |
+
+---
+
 ## 2026-12-25: the app against its vision document
 
 One branch, `claude/command-app-buildout`, brings together pull requests #10, #9 and #1 and the field-records work that was saved to `m5-save-20261222/night/command-app` and never put in a pull request. The vision is the design document in `README.md`.
@@ -24,17 +59,17 @@ The browser walk uses a made-up worker and `tests/browser/stand-in-gateway.js`, 
 
 ### Every feature the vision gives this app
 
-"Works" means it works against the gateway as it was on 2026-12-15. "Not connected" means the screen and its rules are built and tested, the app asks the gateway for the data, the gateway has no such route yet, and the screen says "Not connected yet" and shows nothing in its place.
+"Works" means the screen and its rules work. Whether the office's system stores what the screen sends is a separate question, answered route by route in `docs/CONNECTED.md`: the gateway's main code stores no punch and no log, and has no route for a job switch or a photo. They are stored only with the gateway's field-records work, which is not merged. "Not connected" means the screen and its rules are built and tested, the app asks the gateway for the data, the gateway has no such route yet, and the screen says "Not connected yet" and shows nothing in its place.
 
 | Feature in the vision | State | Where |
 |---|---|---|
 | React, TypeScript, Vite, Microsoft sign-in, installs on a phone | Works | `src/`, `public/` |
-| Clock in and out with GPS, breaks, job switches | Works | Clock screen |
-| Daily work log in place of the paper form, with photos | Works | Log screen |
+| Clock in and out with GPS, breaks, job switches | Works on the phone. **The gateway's main code stores none of it** and has no route for a job switch; stored only with its unmerged field-records work. A punch without a location is sent marked "no location", which the gateway does not take yet. | Today, Clock screen |
+| Daily work log in place of the paper form, with photos | Works on the phone, with one signature, the worker's own. **The gateway's main code stores no log and has no route for photos**; stored only with its unmerged field-records work. | Log screen |
 | Records kept on the phone first and sent when there is a signal | Works | `src/field/` |
-| Today's jobs from the schedule | Works | Home |
-| Who is on which job | Works | Team screen |
-| Files | Works for the gateway's two file roots. **SharePoint job drawings: missing**, needs a route. | Files screen |
+| Today's jobs from the schedule | Works when the gateway lets a worker's sign-in read them. **A secured gateway on its main code refuses**; its unmerged field-records work allows it. | Today |
+| Who is on which job | **Not known yet.** The route holds no live data, and a secured gateway refuses a worker's sign-in. | Team screen |
+| Files | Works for the gateway's two file roots when the gateway lets a worker's sign-in read them (a secured gateway on its main code refuses). **SharePoint job drawings: missing**, needs a route. | Files screen |
 | Ask an electrical question (the Guru) | Works as chat with the office's model. A separate Guru agent is the gateway's to add. | Chat screen |
 | Spanish | Works, every screen | `src/i18n/` |
 | Voice: speak instead of type | Works in the log, in job notes and now in chat. Browser dictation, so it needs a browser that has it. | `VoiceDictationButton` |
@@ -161,8 +196,8 @@ These are NOT dead code — they are migration staging work. They should remain 
 ### SECURITY — Flag Only (Wave 2 work)
 **[HIGH] Hardcoded Azure identifiers as fallback values**
 - File: `src/auth/msalConfig.js` lines 5-6
-  - Azure Client ID hardcoded as fallback string: `"8b78f443-..."` (VITE_AZURE_CLIENT_ID fallback)
-  - Azure Tenant ID hardcoded as fallback string: `"e7d8daef-..."` (VITE_AZURE_TENANT_ID fallback)
+  - Azure Client ID hardcoded as a fallback string (VITE_AZURE_CLIENT_ID fallback)
+  - Azure Tenant ID hardcoded as a fallback string (VITE_AZURE_TENANT_ID fallback)
 - File: `src/api/phoenix-api.js` line 14
   - Same Azure Client ID repeated in the API scope fallback construction
 - Status: FLAGGED. Not removed. These are Wave 2 security work items.

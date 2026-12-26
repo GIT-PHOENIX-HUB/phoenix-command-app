@@ -690,7 +690,6 @@ export const en = {
   "link.readWeather": "Weather",
   "link.neverTitle": "One rule",
   "link.never": "The app says \"stored\" only when the office system answered that it stored the record. Until every line above that you rely on says so, hand in your hours and logs the usual way too.",
-  "ask.changeJob": "Change",
 } as const;
 
 export type TextKey = keyof typeof en;
@@ -1383,5 +1382,4 @@ export const es: Record<TextKey, string> = {
   "link.readWeather": "Clima",
   "link.neverTitle": "Una regla",
   "link.never": "La app dice \"guardado\" solo cuando el sistema de la oficina contestó que guardó el registro. Mientras los renglones de arriba que te importan no lo digan, entrega también tus horas y reportes como siempre.",
-  "ask.changeJob": "Cambiar",
 };

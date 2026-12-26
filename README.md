@@ -54,6 +54,8 @@ The gateway keeps records, so every run needs new data folders. It needs the gat
 3. `TEST_API_BASE=http://127.0.0.1:9351 npm run build:test`, then `node tests/browser/serve.js .run/test-app 9352 http://127.0.0.1:9351`
 4. `tests/browser/walk.js` walks every screen. Its first lines list what it needs.
 
+The headings are set in Barlow Condensed (SIL Open Font License 1.1), bundled with the app from `@fontsource/barlow-condensed`. No font is fetched from outside.
+
 The made-up worker exists only under `tests/`. `npm run verify:production` fails if it ever reaches a production build.
 
 ---
