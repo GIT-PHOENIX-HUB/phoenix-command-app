@@ -1,145 +1,52 @@
-// Phoenix Command Service Worker
-// Provides offline capability and caching
+// Lets the app open without a signal. The build writes the list of files and
+// its fingerprint below, so a new build is picked up as a whole.
+const SHELL = { version: 'development', files: ['/'] };
+const CACHE = 'phoenix-command';
 
-const CACHE_NAME = 'phoenix-command-v2';
-const OFFLINE_URL = '/offline.html';
+const keep = (cache, path) => cache.add(new Request(path, { cache: 'reload' }));
 
-// Assets to cache on install
-const PRECACHE_ASSETS = [
-  '/',
-  '/index.html',
-  '/phoenix-logo.png',
-  '/icon-192.png',
-  '/icon-512.png',
-  '/manifest.json',
-  OFFLINE_URL
-];
-
-// Install event - cache core assets.
-// Each asset is cached independently: one failed fetch must never abort the
-// whole install (cache.addAll rejects wholesale), or the app silently loses
-// offline support.
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      console.log('[SW] Precaching core assets');
-      return Promise.allSettled(
-        PRECACHE_ASSETS.map((asset) => cache.add(asset))
-      ).then((results) => {
-        results.forEach((result, i) => {
-          if (result.status === 'rejected') {
-            console.warn('[SW] Precache failed for', PRECACHE_ASSETS[i], result.reason);
-          }
-        });
-      });
-    })
-  );
-  // Activate immediately
-  self.skipWaiting();
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    // The page is kept last: it must never point at files that are not here yet.
+    await Promise.all(SHELL.files.filter((path) => path !== '/').map((path) => keep(cache, path)));
+    await keep(cache, '/');
+    await self.skipWaiting();
+  })());
 });
 
-// Activate event - clean old caches
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames
-          .filter((name) => name !== CACHE_NAME)
-          .map((name) => {
-            console.log('[SW] Deleting old cache:', name);
-            return caches.delete(name);
-          })
-      );
-    })
-  );
-  // Take control immediately
-  self.clients.claim();
+  event.waitUntil(self.clients.claim());
 });
 
-// Fetch event - network first, fallback to cache
+const SLOW_PAGE_MS = 4000;
+
+async function openPage(request) {
+  const cache = await caches.open(CACHE);
+  const kept = await cache.match('/');
+  if (!kept) return fetch(request);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SLOW_PAGE_MS);
+  try {
+    const fresh = await fetch(request, { signal: controller.signal });
+    return fresh.ok ? fresh : kept;
+  } catch {
+    return kept;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function openFile(request) {
+  const cache = await caches.open(CACHE);
+  return (await cache.match(request, { ignoreSearch: true })) || fetch(request);
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-
-  // Skip non-GET requests
-  if (request.method !== 'GET') return;
-
-  // Skip external requests (APIs, CDNs)
-  if (url.origin !== location.origin) return;
-
-  // For navigation requests (HTML pages)
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          // Cache the latest version
-          const responseClone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(request, responseClone);
-          });
-          return response;
-        })
-        .catch(() => {
-          // Offline - return cached version, then the app shell, then the
-          // dedicated offline page as a last resort
-          return caches.match(request).then((cached) => {
-            return cached
-              || caches.match('/').then((shell) => shell || caches.match(OFFLINE_URL));
-          });
-        })
-    );
-    return;
-  }
-
-  // For static assets - cache first, network fallback
-  if (request.destination === 'image' ||
-      request.destination === 'script' ||
-      request.destination === 'style' ||
-      url.pathname.endsWith('.js') ||
-      url.pathname.endsWith('.css') ||
-      url.pathname.endsWith('.png') ||
-      url.pathname.endsWith('.jpg') ||
-      url.pathname.endsWith('.svg')) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) {
-          // Return cached, but update in background
-          fetch(request).then((response) => {
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, response);
-            });
-          }).catch(() => {});
-          return cached;
-        }
-        // Not cached - fetch and cache
-        return fetch(request).then((response) => {
-          const responseClone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(request, responseClone);
-          });
-          return response;
-        });
-      })
-    );
-    return;
-  }
-
-  // Default: network first
-  event.respondWith(
-    fetch(request)
-      .then((response) => {
-        return response;
-      })
-      .catch(() => {
-        return caches.match(request);
-      })
-  );
+  // The gateway is never answered from a kept copy.
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (request.mode === 'navigate') event.respondWith(openPage(request));
+  else if (SHELL.files.includes(url.pathname)) event.respondWith(openFile(request));
 });
-
-// Handle messages from the app
-self.addEventListener('message', (event) => {
-  if (event.data === 'skipWaiting') {
-    self.skipWaiting();
-  }
-});
-

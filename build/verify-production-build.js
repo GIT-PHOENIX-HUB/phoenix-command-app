@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { access, readFile, readdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
@@ -24,12 +24,11 @@ assert.equal(
   'generated CSP must allow the exact configured runtime origin'
 );
 
-// PWA assets referenced by index.html, manifest.json, and the service worker
-// precache must actually ship — a missing icon 404s the install prompt and
-// breaks the offline precache.
-const distFiles = await readdir(resolve(root, 'dist'));
-for (const asset of ['phoenix-logo.png', 'icon-192.png', 'icon-512.png', 'manifest.json', 'sw.js', 'app-init.js', 'offline.html']) {
-  assert.ok(distFiles.includes(asset), `production build is missing PWA asset ${asset}`);
+const dist = resolve(root, 'dist');
+for (const name of [
+  'index.html', 'app-init.js', 'sw.js', 'manifest.json', 'phoenix-logo.png', 'icon-192.png', 'icon-512.png'
+]) {
+  await access(resolve(dist, name));
 }
 
 const assetDirectory = resolve(root, 'dist', 'assets');
@@ -47,7 +46,10 @@ assert.equal(
   true,
   'production bundle must contain the configured runtime base URL'
 );
-for (const path of ['/v1/timeclock', '/v1/dailylog', '/v3/chat']) {
+const gatewayCalls = [
+  '/v1/timeclock', '/v1/timeclock/switch', '/v1/dailylog', '/photos', '/v3/chat', '/v1/sf/jobs', '/v1/sf/crew/live', '/v1/files/tree', '/v1/files/file'
+];
+for (const path of gatewayCalls) {
   assert.equal(bundle.includes(path), true, `production bundle is missing ${path}`);
 }
 assert.equal(
@@ -55,14 +57,24 @@ assert.equal(
   false,
   'production bundle must not contain the development-only localhost runtime'
 );
-assert.equal(
-  bundle.includes('x-functions-key'),
-  false,
-  'production bundle must not send an Azure Functions key from the browser'
-);
+
+for (const marker of ['phoenix-test-identity', 'phoenixTestWorker']) {
+  assert.equal(bundle.includes(marker), false, `production bundle must not contain the test identity (${marker})`);
+}
+assert.equal(bundle.includes('x-functions-key'), false, 'production bundle must not send a function key');
+
+const worker = await readFile(resolve(dist, 'sw.js'), 'utf8');
+for (const name of await readdir(assetDirectory)) {
+  assert.ok(worker.includes(`"/assets/${name}"`), `the offline worker does not keep /assets/${name}`);
+}
+
+const styles = (await readdir(assetDirectory)).filter((name) => name.endsWith('.css'));
+for (const path of ['index.html', 'app-init.js', 'sw.js', 'manifest.json', ...styles.map((name) => `assets/${name}`)]) {
+  assert.doesNotMatch(await readFile(resolve(dist, path), 'utf8'), /https?:\/\//, `${path} names an outside address`);
+}
 
 console.log(JSON.stringify({
   apiBase: runtime.baseUrl,
   cspOrigin: runtime.origin,
-  verifiedCalls: ['/v1/timeclock', '/v1/dailylog', '/v3/chat']
+  verifiedCalls: gatewayCalls
 }));

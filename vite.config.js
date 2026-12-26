@@ -8,6 +8,7 @@ import {
   requireProductionRuntime
 } from './build/runtime-origin.js'
 import { requireProductionAzureConfig } from './build/azure-env.js'
+import { offlineShellPlugin } from './build/offline-shell.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -29,17 +30,22 @@ export default defineConfig(({ command, mode }) => {
   const runtime = command === 'build'
     ? requireProductionRuntime(env.VITE_API_BASE)
     : null
-  if (command === 'build') {
-    requireProductionAzureConfig(env)
-  }
+  const azure = command === 'build' ? requireProductionAzureConfig(env) : null
 
   return {
     plugins: [
       react(),
-      ...(runtime ? [azureRuntimeCspPlugin(runtime.origin)] : [])
+      ...(runtime ? [azureRuntimeCspPlugin(runtime.origin)] : []),
+      offlineShellPlugin()
     ],
-    define: runtime
-      ? { 'import.meta.env.VITE_API_BASE': JSON.stringify(runtime.baseUrl) }
+    // The checked, trimmed values are the ones that go into the app, so a
+    // value the gate accepted can never differ from the value that ships.
+    define: runtime && azure
+      ? {
+          'import.meta.env.VITE_API_BASE': JSON.stringify(runtime.baseUrl),
+          'import.meta.env.VITE_AZURE_CLIENT_ID': JSON.stringify(azure.clientId),
+          'import.meta.env.VITE_AZURE_TENANT_ID': JSON.stringify(azure.tenantId)
+        }
       : {},
     server: {
       port: 5173,
