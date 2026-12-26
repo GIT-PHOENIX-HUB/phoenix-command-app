@@ -1,7 +1,8 @@
 # What is connected, and what is not
 
 Read from the gateway's code on 2026-12-26: its `main` branch, and its
-field-records pull request (#163, read at `6854fe5`), which is not merged. The
+field-records pull request (#163, read with its next-morning clock-in), which
+is not merged. The
 app's live tests were run against that pull request's code on one machine.
 Nothing in this file was checked against the running office system.
 
@@ -22,6 +23,7 @@ the clock and log screens.
 | Job switch: `POST /v1/timeclock/switch` | **No route** (404) | Stored, both halves or neither | The switch stays on the phone and is tried again. The punches after it still go. |
 | Punch without a location (no `lat`, no `lng`) | Refused: `lat` is required | **Stored**, and named `no_place` in the answer's `flags` | "Stored by the office" and "The office kept this mark." On `main`: "The office did not take this", with the reason, and the punches after it still go. |
 | Mark on a punch added without a sign-in (`without_sign_in`) | Not read | **Stored and named back.** A punch marked `not_mine` or `not_asked` is held at zero hours and starts or ends no shift until the office settles it. | "The office kept this mark." The phone starts and ends no shift with such a punch either. A punch the worker says is **not** theirs is sent only once the office has shown that it keeps the mark; until then: "Held, not sent", with the words to tell the office. |
+| Clock in the morning after a forgotten clock-out | Answers, **stores nothing** | **Stored. A new shift starts**, and the answer names the old one in `left_open`. A second clock-in on the same Colorado day is refused (409) as before. | "Your shift from … was never clocked out. It is still open, and no hours count for it until the office fixes it." See "The morning after a forgotten clock-out" below. |
 | Daily log: `POST /v1/dailylog` | Answers, **stores nothing** | Stored once per `client_id` | As answered |
 | Log photo: `POST /v1/dailylog/{log_id}/photos` | **No route** | Stored | A photo stays on the phone until the office says it stored it. Then its copy on the phone is removed. |
 | Lead's signature: `POST /v1/dailylog/{log_id}/approve` | Answers "not approved", changes nothing | Refuses a sign-in that is not a reviewer's (403). For a reviewer it answers "not approved" and changes nothing. | "The office system did not store the signature. This log is NOT signed." |
@@ -36,7 +38,8 @@ the clock and log screens.
 
 | What | Gateway `main` today | With the field-records branch | What the app shows |
 |---|---|---|---|
-| The worker's own clock: `GET /v1/timeclock/status` | **No route** | Answers | Without it, a second phone shows only its own punches, and says so |
+| The worker's own clock: `GET /v1/timeclock/status` | **No route** | Answers, with the shifts left open in `left_open` | Where the office's answer is newer than everything on the phone and says something else, the phone shows the office's and says that the two disagree. Without the route, a phone shows only its own punches. |
+| The office's own record of a punch: `GET /v1/timeclock/punches` | **No route** | Answers | Asked only when the office says an id was already used with other contents (409 `CONFLICT`). The phone then shows the punch as the office holds it. |
 | Today's jobs: `GET /v1/sf/jobs` | Takes the gateway's own token only, so a worker's sign-in is **refused** on a secured gateway | Takes a field worker's sign-in | Jobs, or "not open to phones"; a job number can always be typed |
 | Who is working: `GET /v1/sf/crew/live` | The same refusal, and the route holds no live data | Takes the sign-in, still no live data | "Not known yet" |
 | Files: `GET /v1/files/tree`, `/v1/files/file` | The same refusal | Takes a field worker's sign-in | Files, or the refusal |
@@ -97,8 +100,13 @@ theirs. The names below are the gateway's own, from its field-records work.
 | `"not_mine"` | The worker said it was **not** theirs. | Stored, `on_hold: true`, counts for no hours, starts and ends no shift, waits for a reviewer. Names `not_mine` and `without_sign_in`. |
 | `"not_asked"` | The worker signed in and did not answer within two minutes. | As `not_mine`, named `not_asked`, unless the gateway is set to count it. |
 
-The value is fixed at the first try, so one `client_id` always arrives with
-one value.
+Each punch is asked about by itself. The value is fixed at the first try. When
+the worker answers only after a punch went out unanswered and no answer came
+back, the punch is tried with the worker's answer under the same `client_id`.
+A gateway that has the first one answers 409 `CONFLICT`; the phone then reads
+its own punch back (`GET /v1/timeclock/punches`, found by `sent.client_id`),
+shows it as the office holds it, and tells the worker that the answer did not
+reach the office.
 
 **The hold on the phone.** A gateway that does not read the field would store
 a `not_mine` punch as plain hours. So the phone sends one only after the
@@ -128,3 +136,52 @@ One field on `GET /v1/timeclock/status` would end that wait:
 Two questions are the owner's and are not settled here: whether two minutes
 is the right wait before a punch goes as `"not_asked"`, and whether the
 gateway should count such a punch.
+
+## The order punches go in
+
+Punches build on each other, so they go strictly in the order they were
+pressed. A try that ended with no answer may still have arrived, so nothing is
+sent past it: the same punch goes first at the next run, under the same
+`client_id` with the same contents. A punch the office refused (409
+`STATE_MISMATCH`) while an earlier one had not arrived goes again by itself,
+under the same `client_id`, as soon as the earlier one is stored. Only a route
+the office does not have (404, 403) is passed over.
+
+A phone with no room keeps a punch, and how far it got, in the open app and
+tells every other open window of the app. It is sent like any other punch.
+When the app is closed before such a punch reached the office, the punch is
+gone, and the phone has said so in plain words from the moment it was pressed.
+
+## The morning after a forgotten clock-out
+
+**The rule at the gateway.** A clock-in (`POST /v1/timeclock`, `action: "in"`)
+that lands on a shift still open is refused with 409 when that shift's clock-in
+is on the same Colorado day (`America/Denver`). When it is on an earlier day,
+the clock-in is stored and starts a new shift. The old shift stays open, counts
+for no hours, is flagged `left_open` for the office, and no later punch of the
+new shift ends it: a clock-out ends the clock-in it names in `in_client_id`.
+The office settles the old shift by adding its clock-out.
+
+**What the gateway answers.**
+
+| Where | Field | Value |
+|---|---|---|
+| The 200 answer to that clock-in | `left_open` | `{"client_id": <the old clock-in's client_id, or null when the office added it>, "punched_at": <its time>, "job_id": <its job or null>}`. Left out of every other answer. A repeat carries it again. |
+| `GET /v1/timeclock/status` | `left_open` | A list of the same objects, oldest first, one for every shift left open now. `[]` when there is none. |
+| `GET /v1/timeclock/punches`, on the old clock-in | `flags`, `counts` | `left_open` among the flags, and `counts: false` |
+
+**What the phone does.** While the open shift began on an earlier Colorado
+day, the clock offers both: go on and clock out as always (somebody working
+through the night), or "I forgot to clock out. Start a new shift". The new
+shift is an ordinary clock-in with a new `client_id` and no extra field, so a
+gateway from before this rule refuses it and the phone shows what the office
+has. The old shift counts for nothing on the phone, as at the office, and the
+phone tells the worker so until the office's status no longer lists it.
+
+An app from before this rule clocks the old shift out first and then in, as it
+always did; the gateway treats that as before (a shift over 14 hours is held at
+zero until the office settles it).
+
+**Shifts over 14 hours.** The gateway counts no hours for one until the office
+settles it. The phone's own total does the same and marks the day.
+

@@ -424,6 +424,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .confirm-list { display: grid; gap: .3rem; font-weight: 700; }
 .confirm-list li { background: var(--card); border: 2px solid var(--line-soft); border-radius: 10px; padding: .55rem .7rem; overflow-wrap: anywhere; }
 .confirm-buttons { display: grid; gap: .6rem; }
+.confirm-one { display: grid; gap: .5rem; }
 
 /* Requests */
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--black); }

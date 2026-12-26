@@ -1,4 +1,8 @@
-/** Sends what is waiting on this device, oldest first, one at a time. One record never stops the ones behind it. */
+/**
+ * Sends what is waiting on this device, oldest first, one at a time. One record
+ * never stops the ones behind it, except where the order is the point: with
+ * `inOrder`, nothing goes past a record that may still arrive.
+ */
 import type { WriteReceipt } from '../api/contracts.ts';
 import { problemFrom } from '../api/errors.ts';
 import type { Problem, ProblemKind } from '../api/errors.ts';
@@ -43,6 +47,23 @@ export interface OutboxOptions<T extends Sendable> {
   routeOf?: (record: T) => string;
   /** A record the run may not pass yet. Only for waits with an end: see place.ts and unsigned.ts. */
   stopAt?: (record: T) => boolean;
+  /**
+   * For records that build on each other, as punches do. A try that ended with
+   * no answer may still have arrived, so the run ends there and the same
+   * record is tried first at the next one.
+   */
+  inOrder?: boolean;
+  /**
+   * Runs when the office has stored a record, on the whole list. It may set
+   * records behind that one back to waiting: see `retryAfter` in timeclock.ts.
+   */
+  again?: (records: T[], stored: T) => T[];
+  /**
+   * Asked before a record is marked refused. It may answer with what the
+   * office holds for that record instead; null leaves it refused. When it
+   * cannot find out now it throws, and the record waits.
+   */
+  settle?: (record: T, problem: Problem, token: string) => Promise<Partial<T> | null>;
 }
 
 export interface OutboxResult {
@@ -52,11 +73,12 @@ export interface OutboxResult {
 }
 
 export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Promise<OutboxResult> {
-  const { list, send, getToken, lock, now = () => new Date(), momentOf, onAnswer, freeze, thaw, routeOf, stopAt } = options;
+  const { list, send, getToken, lock, now = () => new Date(), momentOf, onAnswer, freeze, thaw, routeOf, stopAt, inOrder = false, again, settle } = options;
 
+  // How far a record got is never lost to a full device: this window carries it. See store.ts.
   const patch = (id: string, change: Partial<T> | Partial<Sendable>) => list.update((records) => (
     records.map((record) => (record.id === id ? { ...record, ...change } : record))
-  ));
+  ), { carry: true });
 
   return lock(`send:${list.key}`, async () => {
     let sent = 0;
@@ -65,6 +87,14 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
     let failedInARow = 0;
     const settled = new Set<string>();
     const shut = new Map<string, Problem>();
+
+    const requeue = async (storedId: string) => {
+      const before = list.read();
+      const stored = before.find((record) => record.id === storedId);
+      if (!stored || !again) return;
+      const after = await list.update((records) => again(records, stored), { carry: true });
+      after.forEach((record, index) => { if (record.state === 'waiting' && before[index]?.state !== 'waiting') settled.delete(record.id); });
+    };
 
     for (;;) {
       // Order matters: an "out" should not reach the office before its "in".
@@ -99,12 +129,28 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
           problem: null,
           ...(receipt.stored ? { officeFlags: receipt.flags ?? [] } : thaw),
           ...(receipt.officeLook ? { officeLook: true } : {}),
+          ...(receipt.leftOpen ? { officeLeftOpen: receipt.leftOpen } : {}),
         });
         sent += 1;
         failedInARow = 0;
         answer = { receipt, asked, answered };
+        if (receipt.stored && again) await requeue(next.id);
       } catch (error) {
-        const problem = problemFrom(error);
+        let problem = problemFrom(error);
+        if (!canTryLater(problem) && settle && token !== null) {
+          try {
+            const held = await settle({ ...next, ...(list.read().find((record) => record.id === next.id) ?? {}) }, problem, token);
+            if (held) {
+              await patch(next.id, { ...held, sentAt: now().toISOString() });
+              sent += 1;
+              failedInARow = 0;
+              if (again) await requeue(next.id);
+              continue;
+            }
+          } catch (unsettled) {
+            problem = problemFrom(unsettled);
+          }
+        }
         if (!canTryLater(problem)) {
           await patch(next.id, { ...thaw, state: 'refused', problem });
           failedInARow = 0;
@@ -118,7 +164,7 @@ export function sendWaiting<T extends Sendable>(options: OutboxOptions<T>): Prom
           continue;
         }
         failedInARow += 1;
-        if (failedInARow >= IN_A_ROW) return { sent, stoppedBy };
+        if (inOrder || failedInARow >= IN_A_ROW) return { sent, stoppedBy };
       }
       // After the office's answer is kept. What goes wrong here is this device's trouble and says nothing about the record.
       if (answer) await onAnswer?.(next, answer.receipt, answer.asked, answer.answered);

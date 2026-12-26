@@ -116,12 +116,40 @@ export function setAside(storage: KeyValue, key: string): void {
 export interface RecordList<T extends { id: string }> {
   key: string;
   read(): T[];
-  /** Runs `change` on the newest copy and keeps what it returns. */
-  update(change: (records: T[]) => T[]): Promise<T[]>;
+  /**
+   * Runs `change` on the newest copy and keeps what it returns. With `carry`, a
+   * device with no room does not lose the change: this window goes on with it
+   * and writes it down at the next change that fits.
+   */
+  update(change: (records: T[]) => T[], options?: { carry?: boolean }): Promise<T[]>;
+  /** The ids of records this window holds that are not written on the device. They are gone when the app closes. */
+  notKept(): string[];
 }
 
-export function recordList<T extends { id: string }>(storage: KeyValue, key: string, lock: Lock = deviceLock): RecordList<T> {
+/**
+ * How the app's windows on one device tell each other what the device had no
+ * room for, so no window shows a clock the others have moved on from. `null`
+ * says that everything is written down again.
+ */
+export interface Share<T> {
+  post(records: T[] | null): void;
+  listen(take: (records: T[] | null) => void): void;
+}
+
+/** A share between the windows of this browser. Undefined where the browser has none. */
+export function windowShare<T>(name: string): Share<T> | undefined {
+  if (typeof BroadcastChannel === 'undefined') return undefined;
+  const channel = new BroadcastChannel(name);
+  return {
+    post: (records) => channel.postMessage(records),
+    listen: (take) => { channel.onmessage = (event: MessageEvent) => take(event.data as T[] | null); },
+  };
+}
+
+export function recordList<T extends { id: string }>(storage: KeyValue, key: string, lock: Lock = deviceLock, share?: Share<T>): RecordList<T> {
   let known: T[] = [];
+  /** What this window could not write down, and each record as the device had it then. */
+  let carried: { records: T[]; base: Map<string, string> } | null = null;
 
   const readKept = (): T[] | null => {
     const raw = storage.getItem(key);
@@ -140,8 +168,24 @@ export function recordList<T extends { id: string }>(storage: KeyValue, key: str
    * it. Browsers may show one window an old copy for a moment, and a list
    * written from that copy would be short.
    */
+  const baseNow = () => new Map((readKept() ?? []).map((record) => [record.id, JSON.stringify(record)]));
+  share?.listen((records) => { carried = records ? { records, base: baseNow() } : null; });
+
+  /** The carried records over the kept ones. A record another window has written since is taken from the device. */
+  const withCarried = (kept: T[]): T[] => {
+    if (!carried) return kept;
+    const { base } = carried;
+    const written = new Map(kept.map((record) => [record.id, record]));
+    const mine = new Set(carried.records.map((record) => record.id));
+    const changedThere = (record: T) => written.has(record.id) && JSON.stringify(written.get(record.id)) !== base.get(record.id);
+    return [
+      ...carried.records.map((record) => (changedThere(record) ? written.get(record.id)! : record)),
+      ...kept.filter((record) => !mine.has(record.id)),
+    ];
+  };
+
   const read = (): T[] => {
-    const kept = readKept() ?? [];
+    const kept = withCarried(readKept() ?? []);
     const ids = new Set(kept.map((record) => record.id));
     known.forEach((record, index) => {
       if (ids.has(record.id)) return;
@@ -156,17 +200,32 @@ export function recordList<T extends { id: string }>(storage: KeyValue, key: str
   return {
     key,
     read,
-    update: (change) => lock(`list:${key}`, () => {
+    notKept: () => {
+      if (!carried) return [];
+      const written = new Set((readKept() ?? []).map((record) => record.id));
+      return carried.records.filter((record) => !written.has(record.id)).map((record) => record.id);
+    },
+    update: (change, { carry = false } = {}) => lock(`list:${key}`, () => {
       // An unreadable list is set aside, never written over.
-      if (readKept() === null) setAside(storage, key);
+      if (readKept() === null) {
+        try {
+          setAside(storage, key);
+        } catch (error) {
+          if (!carry) throw error;
+        }
+      }
       const before = read();
       const after = change(before);
       const kept = new Set(after.map((record) => record.id));
       if (before.some((record) => !kept.has(record.id))) throw new Error('A kept record may not be dropped');
       try {
         storage.setItem(key, JSON.stringify(after));
+        if (carried) share?.post(null);
+        carried = null;
       } catch {
-        throw new DeviceFullError();
+        if (!carry) throw new DeviceFullError();
+        carried = { records: after, base: baseNow() };
+        share?.post(after);
       }
       known = after;
       return after;

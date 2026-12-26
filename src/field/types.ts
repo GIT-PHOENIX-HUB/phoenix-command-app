@@ -28,6 +28,17 @@ export interface Sendable {
   unsigned?: string;
   /** What the office said it noted about the record, in its own words for each mark. */
   officeFlags?: string[];
+  /** On a clock-in: the earlier shift the office left open when it took this one. */
+  officeLeftOpen?: OpenShift;
+}
+
+/** A shift that was never clocked out. It counts for nothing until the office settles it. */
+export interface OpenShift {
+  /** The id its clock-in was sent with. Null when no phone sent it, or this phone does not know. */
+  id: string | null;
+  at: string;
+  /** The job number, or empty. */
+  job: string;
 }
 
 export interface JobRef {
@@ -71,6 +82,8 @@ export interface Punch extends Sendable {
   inId?: string;
   /** Pressed after a refusal, going on from what the office said it has. */
   fromOffice?: boolean;
+  /** On a clock-in the morning after a forgotten clock-out: the shift it leaves open for the office. */
+  leavesOpen?: OpenShift;
   look: Look | null;
   /** `look` as it was at the first try, until the office answers. */
   lookSent?: Look | null;

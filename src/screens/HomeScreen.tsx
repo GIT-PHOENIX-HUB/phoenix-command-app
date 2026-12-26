@@ -3,13 +3,14 @@ import { ChevronRight, ClipboardList, Coffee, HandHelping, LogIn, LogOut, Messag
 import type { LucideIcon } from 'lucide-react';
 import type { Job, ReadResult } from '../api/contracts.ts';
 import type { Weather } from '../api/proposed.ts';
+import ClockNotes from '../components/ClockNotes';
 import ConfirmButton from '../components/ConfirmButton';
 import OlderRecords from '../components/OlderRecords';
 import { Button, Card, HandIn, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
 import { unreadAnswers } from '../field/requests.ts';
 import type { RequestRoute } from '../field/requests.ts';
-import { breakNeedsAnswer, hoursBetween, looksBetween, looksForgotten, stretches } from '../field/timeclock.ts';
+import { beganEarlier, breakNeedsAnswer, hoursBetween, looksBetween, looksForgotten, stretches } from '../field/timeclock.ts';
 import type { JobRef } from '../field/types.ts';
 import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -104,7 +105,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
             <p className="timecard-status"><span className="pulse" aria-hidden="true" />{t(STATUS_TEXT[state.status])}</p>
             {state.job && <p className="timecard-job">{jobName(state.job)}</p>}
             {state.since && state.status !== 'out' && (
-              <p className="timecard-since">{t('clock.since', { time: oldBreak || looksForgotten(state, now) ? format.dayTime(state.since) : format.time(state.since) })}</p>
+              <p className="timecard-since">{t('clock.since', { time: oldBreak || looksForgotten(state, now) || beganEarlier(state, now) ? format.dayTime(state.since) : format.time(state.since) })}</p>
             )}
           </div>
           {signedIn && (
@@ -115,9 +116,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
           )}
         </div>
-        {state.elsewhere && <p className="timecard-note">{t('clock.elsewhere')}</p>}
-        {state.check && <p className="timecard-note">{t('clock.check')}</p>}
-        {looksForgotten(state, now) && <p className="timecard-note">{t('clock.forgotten', { time: format.dayTime(state.since!) })}</p>}
+        <ClockNotes field={field} now={now} plain />
 
         {state.status === 'out' && (likelyJob ? (
           <>
@@ -141,6 +140,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
               <Button big onClick={() => press('break')}><Coffee size={22} aria-hidden="true" /> {t('clock.takeBreak')}</Button>
               <Button big onClick={() => onGo('clock')}><Repeat size={22} aria-hidden="true" /> {t('clock.switch')}</Button>
             </div>
+            {beganEarlier(state, now) && <Button big onClick={() => onGo('clock')}>{t('clock.forgotOut')} <ChevronRight size={18} aria-hidden="true" /></Button>}
           </>
         )}
         {state.status === 'break' && (oldBreak

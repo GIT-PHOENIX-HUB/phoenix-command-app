@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { gateway } from '../api/gateway.ts';
 import type { Problem } from '../api/errors.ts';
 import { clockWatch } from '../field/clockwatch.ts';
+import { clockwork } from '../field/clockwork.ts';
+import type { Notice } from '../field/clockwork.ts';
 import { sendAttachments, sendsToRetry } from '../field/attachments.ts';
 import { leaving, onlyHere } from '../field/leaving.ts';
 import { logRecordFrom } from '../field/log.ts';
@@ -12,16 +14,15 @@ import type { Older } from '../field/older.ts';
 import { sendPhotos } from '../field/photosending.ts';
 import { freePhotos } from '../field/photofree.ts';
 import { photoForOffice, readPhoto, removePhoto } from '../field/photos.ts';
-import { givenUpOnPlace, quickPlace, warmPlace } from '../field/place.ts';
+import { quickPlace, warmPlace } from '../field/place.ts';
 import { requestFrom, withAnswers } from '../field/requests.ts';
 import type { RequestForm, RequestRecord } from '../field/requests.ts';
 import { sendEverything } from '../field/sending.ts';
-import { DeviceFullError, deviceLock, recordList } from '../field/store.ts';
-import { sendUnkept } from '../field/unkept.ts';
-import { ClockRuleError, THAWED, freezePunch, markAhead, punchFor } from '../field/timeclock.ts';
+import { DeviceFullError, deviceLock, recordList, windowShare } from '../field/store.ts';
+import { markAhead } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
-import type { Claim, JobRef, LogForm, LogRecord, PhotoSend, Punch, Sendable } from '../field/types.ts';
-import { CLAIM_WAIT_MS, answerClaim, answerPunches, heldPunches, officeKeepsMark, releaseHeld, shownLogs, shownPunches, shownState, toConfirm } from '../field/unsigned.ts';
+import type { Claim, JobRef, LogForm, LogRecord, OpenShift, PhotoSend, Punch, Sendable } from '../field/types.ts';
+import { answerLog, logsToConfirm, shownLogs } from '../field/unsigned.ts';
 import type { ClockStatus, WriteReceipt } from '../api/contracts.ts';
 import type { Auth, Person } from '../hooks/useAuth';
 import { leftScreen } from './browser.ts';
@@ -29,16 +30,14 @@ import { leftScreen } from './browser.ts';
 const RETRY_MS = 60_000;
 const CLOCK_CHECK_MS = 15_000;
 
-/** `place_denied` and `place_failed` only tell the worker how the punch went. They stop nothing. */
-export type Notice = ClockRuleError['code'] | 'device_full' | 'place_denied' | 'place_failed';
+export type { Notice };
 
 export interface Field {
   /** Null for a signed-in worker. Otherwise this visit, and everything here is only what was added in it. */
   visit: string | null;
   state: ClockState;
-  /** Punches, with the ones in `unkept` at the end. */
   punches: Punch[];
-  /** Punches this device had no room for. They go straight to the office, and are gone from here when the app closes. */
+  /** Punches this device had no room for. They are sent like the others, and are gone from here when the app closes. */
   unkept: Punch[];
   keepAgain: () => Promise<void>;
   logs: LogRecord[];
@@ -46,8 +45,12 @@ export interface Field {
   waiting: number;
   /** Punches somebody added without signing in, which the worker has not answered for yet. Empty without a sign-in. */
   toConfirm: Punch[];
-  /** The worker's answer about those punches. It goes to the office with them. */
-  claim: (answer: Claim) => Promise<void>;
+  /** Daily logs added the same way, not answered for yet. */
+  logsToConfirm: LogRecord[];
+  /** The worker's answer about one of them. It goes to the office with that record. */
+  answer: (kind: 'punch' | 'log', id: string, answer: Claim) => Promise<void>;
+  /** Shifts that were never clocked out and wait for the office to fix. */
+  leftOpen: OpenShift[];
   /** Punches the worker said were not theirs, kept here and not sent. Empty without a sign-in. */
   held: Punch[];
   /** The office's last answer about this worker's clock. Null until it gives one. */
@@ -79,32 +82,26 @@ const isWaiting = (record: Sendable) => record.state === 'waiting' || record.sta
 /** Everything the worker records on this device, and its way to the office. */
 export function useField(person: Person, getToken: Auth['getToken'], online: boolean, visit: string | null): Field {
   const signedIn = visit === null;
-  const punchList = useMemo(() => recordList<Punch>(localStorage, `phoenix-punches:${person.id}`), [person.id]);
+  const punchList = useMemo(() => recordList<Punch>(localStorage, `phoenix-punches:${person.id}`, deviceLock, windowShare(`phoenix-carried:${person.id}`)), [person.id]);
   const logList = useMemo(() => recordList<LogRecord>(localStorage, `phoenix-logs:${person.id}`), [person.id]);
   const requestList = useMemo(() => recordList<RequestRecord>(localStorage, `phoenix-requests:${person.id}`), [person.id]);
   const [requests, setRequests] = useState<RequestRecord[]>(() => requestList.read());
-  const [office, setOffice] = useState<ClockStatus | null>(null);
-  const officeNow = useRef(office);
-  officeNow.current = office;
   /** When this window first saw the worker signed in. Punches added without a sign-in wait this long for an answer. */
   const signedInAt = useRef(0);
   if (signedIn && signedInAt.current === 0) signedInAt.current = Date.now();
   if (!signedIn) signedInAt.current = 0;
+  const visitNow = useRef(visit);
+  visitNow.current = visit;
 
-  const [keptPunches, setPunches] = useState<Punch[]>(() => punchList.read());
-  const [unkept, setUnkept] = useState<Punch[]>([]);
-  const unkeptNow = useRef(unkept);
-  const holdUnkept = useCallback((list: Punch[]) => {
-    unkeptNow.current = list;
-    setUnkept(list);
-  }, []);
+  const [, setDrawn] = useState(0);
+  /** The clock's own records are read from the device at every draw. This asks for one. */
+  const redraw = useCallback(() => setDrawn((count) => count + 1), []);
   const watch = useMemo(() => clockWatch(localStorage), []);
   /** The app has been on the screen since the last look at the clock. */
   const inView = useRef(document.visibilityState === 'visible');
   const [logs, setLogs] = useState<LogRecord[]>(() => logList.read());
   const [sending, setSending] = useState(false);
   const [locating, setLocating] = useState(false);
-  const locatingNow = useRef(false);
   const [stoppedBy, setStoppedBy] = useState<Problem | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -112,16 +109,34 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const { id } = person;
 
   const reload = useCallback(() => {
-    setPunches(punchList.read());
+    redraw();
     setLogs(logList.read());
     setRequests(requestList.read());
     setOlder(signedIn ? olderRecords(localStorage) : []);
-  }, [punchList, logList, requestList, signedIn]);
+  }, [redraw, logList, requestList, signedIn]);
 
   const tokenRef = useRef(getToken);
   tokenRef.current = getToken;
 
   const asking = useRef(false);
+  const clock = useMemo(() => clockwork({
+    list: punchList,
+    gateway,
+    getToken: ({ ask }) => tokenRef.current({ ask, owner: id }),
+    lock: deviceLock,
+    watch,
+    visit: () => visitNow.current,
+    signedInAt: () => signedInAt.current,
+    readPlace: async () => {
+      const screen = leftScreen();
+      try {
+        return await quickPlace(navigator.geolocation, { left: screen.left });
+      } finally {
+        screen.stop();
+      }
+    },
+  }), [punchList, id, watch]);
+
   const sender = useMemo(() => {
     const getToken = () => tokenRef.current({ ask: asking.current, owner: id });
     const common = { lock: deviceLock, getToken };
@@ -161,107 +176,43 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       return { sent, stoppedBy };
     };
     return sendEverything({
-      punches: () => sendWaiting({
-        ...common, onAnswer, list: punchList, send: gateway.sendPunch, momentOf: (punch) => punch.at, freeze: freezePunch, thaw: THAWED,
-        routeOf: (punch) => (punch.action === 'switch' ? 'switch' : 'punch'),
-        stopAt: (punch) => Boolean(punch.unsigned && !punch.claim) && Date.now() - signedInAt.current < CLAIM_WAIT_MS,
-      }),
+      punches: () => clock.sendPunches({ ask: asking.current, inView: inView.current }),
       logs: () => sendWaiting({ ...common, onAnswer, list: logList, send: gateway.sendLog }),
       requests: () => sendWaiting({ ...common, list: requestList, send: gateway.sendRequest }),
       media,
     });
-  }, [punchList, logList, requestList, id, watch]);
+  }, [clock, punchList, logList, requestList, id, watch]);
 
   const sendRef = useRef<() => Promise<void>>(async () => undefined);
-
-  /**
-   * Whether the office has shown that it keeps the mark of a punch added without a sign-in. Asked only while it
-   * matters: a punch is held, or one waits for the worker's answer.
-   */
-  const marksKept = useRef<boolean | null>(null);
-  const learnMark = useCallback(async (): Promise<boolean> => {
-    const punches = [...punchList.read(), ...unkeptNow.current];
-    if (officeKeepsMark(punches, marksKept.current)) return true;
-    if (!signedIn || !punches.some((punch) => punch.state === 'held' || (punch.unsigned && !punch.claim))) return false;
-    try {
-      marksKept.current = await gateway.keepsSignInMark(await tokenRef.current({ ask: false, owner: id }));
-    } catch {
-      // No such route, or no signal: nothing is known, and a "not mine" punch stays on the phone.
-    }
-    return officeKeepsMark(punches, marksKept.current);
-  }, [punchList, signedIn, id]);
 
   /** What the office says about this worker: the clock, and its answers to requests. Each is kept only from a live answer. */
   const readOffice = useCallback(async () => {
     if (!signedIn) return;
-    const getToken = () => tokenRef.current({ ask: false, owner: id });
-    try {
-      const status = await gateway.clockStatus(await getToken());
-      if (status.known) setOffice(status);
-    } catch {
-      // No such route yet, or no signal: the phone goes by its own punches, as the screen says.
-    }
-    if (await learnMark() && heldPunches(punchList.read()).length > 0) {
-      await punchList.update(releaseHeld).catch(() => undefined); // A full phone says so at the next punch.
-      void sendRef.current();
-    }
+    const held = clock.view().held.length;
+    await clock.readOffice();
+    redraw();
+    if (held > 0 && clock.view().held.length === 0) void sendRef.current();
     if (!requestList.read().some((request) => request.state === 'stored' && request.answer?.progress !== 'done')) return;
     try {
-      const { known, answers } = await gateway.myAnswers(await getToken());
+      const { known, answers } = await gateway.myAnswers(await tokenRef.current({ ask: false, owner: id }));
       if (!known) return;
       await requestList.update((all) => withAnswers(all, answers));
       setRequests(requestList.read());
     } catch {
-      // The same.
+      // No such route yet, or no signal: no answer is shown.
     }
-  }, [signedIn, id, requestList, punchList, learnMark]);
-
-  /** Punches the phone had no room for: kept after all if there is room by now, otherwise sent straight to the office. */
-  const unkeptBusy = useRef(false);
-  const sendLost = useCallback(async () => {
-    if (unkeptBusy.current || unkeptNow.current.length === 0) return;
-    unkeptBusy.current = true;
-    try {
-      const lost = unkeptNow.current;
-      try {
-        await punchList.update((all) => [...all, ...lost.filter((punch) => !all.some((each) => each.id === punch.id))]);
-        holdUnkept(unkeptNow.current.filter((punch) => !lost.includes(punch)));
-        return;
-      } catch (error) {
-        if (!(error instanceof DeviceFullError)) throw error;
-      }
-      if (!signedIn) return;
-      const after = await sendUnkept({
-        punches: lost,
-        kept: punchList.read(),
-        send: gateway.sendPunch,
-        getToken: () => tokenRef.current({ ask: false, owner: id }),
-        stopAt: (punch) => Boolean(punch.unsigned && !punch.claim) && Date.now() - signedInAt.current < CLAIM_WAIT_MS,
-      });
-      // Only what is still unkept: a punch kept meanwhile is in the list now, and one pressed meanwhile stays as it is.
-      holdUnkept(unkeptNow.current.map((punch) => after.find((each) => each.id === punch.id && lost.includes(punch)) ?? punch));
-    } finally {
-      unkeptBusy.current = false;
-    }
-  }, [punchList, holdUnkept, signedIn, id]);
+  }, [signedIn, id, requestList, clock, redraw]);
 
   const send = useCallback(async ({ ask = false }: { ask?: boolean } = {}) => {
     try {
-      // Only the window that is reading the location right now may hold a punch for it, and place.ts says how long.
-      if (!locatingNow.current && punchList.read().some((punch) => punch.state === 'needs_place')) {
-        await punchList.update((all) => givenUpOnPlace(all, new Date(), 'unavailable'));
-      }
-      const waits = punchList.read().some((punch) => punch.state === 'waiting')
-        || [...logList.read(), ...requestList.read()].some((record) => record.state === 'waiting');
       asking.current = ask;
-      if (waits) {
+      if ([...punchList.read(), ...logList.read(), ...requestList.read()].some(isWaiting)) {
         setSending(true);
         const result = await sender.hours();
         setStoppedBy(result.stoppedBy);
       }
-      await sendLost();
       void sender.media().then(reload, () => undefined);
-      void readOffice();
+      await readOffice();
     } catch (error) {
       if (!(error instanceof DeviceFullError)) throw error;
       setNotice('device_full');
@@ -270,83 +221,39 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       reload();
       setSending(false);
     }
-  }, [punchList, logList, requestList, reload, sender, readOffice, sendLost]);
+  }, [punchList, logList, requestList, reload, sender, readOffice]);
 
   sendRef.current = send;
 
   const locate = useCallback(async () => {
-    if (locatingNow.current) return;
-    locatingNow.current = true;
+    if (clock.locating()) return;
     setLocating(true);
-    const screen = leftScreen();
     try {
-      const result = await quickPlace(navigator.geolocation, { left: screen.left });
-      if ('failed' in result) {
-        // The punch goes anyway, marked "no location". The notice only says so.
-        setNotice(result.failed === 'denied' ? 'place_denied' : 'place_failed');
-        await punchList.update((all) => givenUpOnPlace(all, new Date(), result.failed === 'denied' ? 'denied' : 'unavailable'));
-      } else {
-        await punchList.update((all) => all.map((punch) => (
-          punch.state === 'needs_place' ? { ...punch, place: result.place, state: 'waiting' } : punch
-        )));
-        setNotice((current) => (current === 'place_denied' || current === 'place_failed' ? null : current));
-      }
+      const failed = await clock.locate();
+      if (failed) setNotice(failed);
+      else setNotice((current) => (current === 'place_denied' || current === 'place_failed' ? null : current));
       reload();
-    } catch (error) {
-      if (!(error instanceof DeviceFullError)) throw error;
-      setNotice('device_full');
     } finally {
-      screen.stop();
-      locatingNow.current = false;
       setLocating(false);
     }
     await send();
-  }, [punchList, reload, send]);
+  }, [clock, reload, send]);
 
   const press = useCallback(async (action: ClockAction, job: JobRef | null = null) => {
     setNotice(null);
-    // Read here, so waiting for a lock or the satellites never moves the time.
-    const now = new Date();
-    const clockMoved = watch.check({ inView: inView.current });
-    let made: Punch | null = null;
-    try {
-      await punchList.update((all) => {
-        const before = [...all, ...unkeptNow.current];
-        made = punchFor(before, { action, now, job, clockMoved, office: visit === null ? officeNow.current : null, newId: () => crypto.randomUUID() });
-        if (visit !== null) made.unsigned = visit;
-        return [...before, made];
-      });
-      holdUnkept([]);
-    } catch (error) {
-      if (error instanceof ClockRuleError) {
-        setNotice(error.code);
-        reload();
-        return false;
-      }
-      if (!(error instanceof DeviceFullError) || !made) throw error;
-      // Still on the clock in this window, and the bar says what to do about it.
-      holdUnkept([...unkeptNow.current, made]);
-    }
-    if (clockMoved) watch.settle();
+    const { ok, notice: why } = await clock.press(action, job, { inView: inView.current });
+    if (why) setNotice(why);
     reload();
-    if (punchList.read().some((punch) => punch.state === 'needs_place')) void locate();
-    else if (unkeptNow.current.length > 0) void send();
-    return true;
-  }, [punchList, reload, locate, send, watch, holdUnkept, visit]);
+    if (ok) void (punchList.read().some((punch) => punch.state === 'needs_place') ? locate() : send());
+    return ok;
+  }, [clock, punchList, reload, locate, send]);
 
   const keepAgain = useCallback(async () => {
-    try {
-      await punchList.update((all) => [...all, ...unkeptNow.current]);
-    } catch (error) {
-      if (!(error instanceof DeviceFullError)) throw error;
-      setNotice('device_full');
-      return;
-    }
-    holdUnkept([]);
-    setNotice(null);
+    const kept = await clock.keepAgain();
+    setNotice(kept ? null : 'device_full');
     reload();
-    await locate();
-  }, [punchList, reload, locate, holdUnkept]);
+    if (kept) await send();
+  }, [clock, reload, send]);
 
   const addLog = useCallback(async (form: LogForm) => {
     try {
@@ -376,12 +283,10 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     return true;
   }, [requestList, reload, send]);
 
-  const claim = useCallback(async (answer: Claim) => {
+  const answer = useCallback(async (kind: 'punch' | 'log', recordId: string, claim: Claim) => {
     try {
-      const officeHolds = answer === 'not_mine' && await learnMark();
-      holdUnkept(answerPunches(unkeptNow.current, answer, officeHolds));
-      await punchList.update((all) => answerPunches(all, answer, officeHolds));
-      await logList.update((all) => answerClaim(all, answer));
+      if (kind === 'punch') await clock.answer(recordId, claim);
+      else await logList.update((all) => answerLog(all, recordId, claim));
     } catch (error) {
       if (!(error instanceof DeviceFullError)) throw error;
       setNotice('device_full');
@@ -389,13 +294,13 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     }
     reload();
     await send();
-  }, [punchList, logList, reload, send, holdUnkept, learnMark]);
+  }, [clock, logList, reload, send]);
 
   const sendAgain = useCallback(async (id: string) => {
     const reset = <T extends Sendable>(all: T[]) => all.map((record) => (
       record.id === id && record.state === 'refused' ? { ...record, state: 'waiting' as const, problem: null } : record
     ));
-    await punchList.update(reset);
+    await clock.sendAgain(id);
     // The photos and the voice notes of that record go again too.
     const files = <T extends { id: string; photoSends?: Record<string, PhotoSend>; voiceSends?: Record<string, PhotoSend> }>(record: T): T => (
       record.id === id ? { ...record, photoSends: sendsToRetry(record.photoSends), voiceSends: sendsToRetry(record.voiceSends) } : record
@@ -404,17 +309,17 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     await logList.update((all) => reset(all).map(files));
     reload();
     await send({ ask: true });
-  }, [punchList, logList, requestList, reload, send]);
+  }, [clock, logList, requestList, reload, send]);
 
   const sendUnstored = useCallback(async (kind: 'punches' | 'logs') => {
     const again = <T extends Sendable>(all: T[]) => all.map((record) => (
       record.state === 'received' ? { ...record, state: 'waiting' as const } : record
     ));
-    if (kind === 'punches') await punchList.update(again);
+    if (kind === 'punches') await clock.sendUnstored();
     else await logList.update(again);
     reload();
     await send({ ask: true });
-  }, [punchList, logList, reload, send]);
+  }, [clock, logList, reload, send]);
 
   // Runs at once when the signal returns and when a sign-in finishes, then keeps trying.
   useEffect(() => {
@@ -453,7 +358,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       inView.current = document.visibilityState === 'visible';
       const ahead = (punch: Punch, index: number, all: Punch[]) => markAhead(all, new Date())[index] !== punch;
       if (!marked || !punchList.read().some(ahead)) return;
-      await punchList.update((all) => markAhead(all, new Date()));
+      await punchList.update((all) => markAhead(all, new Date()), { carry: true });
       reload();
     };
     const onLook = () => void look().catch(() => undefined); // A full device says so at the next punch.
@@ -468,7 +373,8 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
 
   // Asked again after the first record, because a browser may say no to an app nobody has used yet.
   const [lasting, setLasting] = useState<boolean | null>(null);
-  const used = keptPunches.length + logs.length > 0;
+  const view = clock.view();
+  const used = view.punches.length + logs.length > 0;
   useEffect(() => {
     if (lasting) return;
     void (async () => {
@@ -477,24 +383,25 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     })().catch(() => setLasting(false));
   }, [used, lasting]);
 
-  const all = useMemo(() => [...keptPunches, ...unkept], [keptPunches, unkept]);
-  const punches = useMemo(() => shownPunches(all, visit), [all, visit]);
   const shown = useMemo(() => shownLogs(logs, visit), [logs, visit]);
   const mine = useMemo(() => (visit === null ? requests : []), [requests, visit]);
+  const { punches } = view;
 
   return {
     visit,
-    state: shownState(all, visit, office),
+    state: view.state,
     punches,
-    unkept,
+    unkept: view.unkept,
     keepAgain,
     logs: shown,
     requests: mine,
     waiting: [...punches, ...shown, ...mine].filter(isWaiting).length,
-    toConfirm: visit === null ? toConfirm(all) : [],
-    claim,
-    held: visit === null ? heldPunches(all) : [],
-    office: visit === null ? office : null,
+    toConfirm: view.toConfirm,
+    logsToConfirm: visit === null ? logsToConfirm(logs) : [],
+    answer,
+    held: view.held,
+    office: view.office,
+    leftOpen: view.leftOpen,
     onlyHere: onlyHere(leaving(punches, shown, null, mine)) + olderCount(older),
     lasting,
     sending,

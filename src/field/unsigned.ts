@@ -36,12 +36,16 @@ const unsent = (punch: Punch) => punch.state === 'waiting' || punch.state === 'n
 /** How long sending waits, after a sign-in, for the worker to say whether those punches are theirs. */
 export const CLAIM_WAIT_MS = 2 * 60_000;
 
-/** Punches added without a sign-in that the worker has not answered for and the office does not have yet. */
-export const toConfirm = (punches: Punch[]): Punch[] => punches.filter((punch) => punch.unsigned && !punch.claim && unsent(punch));
+/**
+ * Punches added without a sign-in that the worker has not answered for and the
+ * office does not have yet. One that is never sent, such as "done for the day"
+ * on a break, is asked about too: it decides whether the worker is on the clock.
+ */
+export const toConfirm = (punches: Punch[]): Punch[] => punches.filter((punch) => punch.unsigned && !punch.claim && (unsent(punch) || punch.state === 'local'));
 
 /** True while punches wait for the worker's answer. After the wait they go marked "not asked". */
 export const claimHolds = (punches: Punch[], signedInAt: number, now: number): boolean => (
-  toConfirm(punches).length > 0 && now - signedInAt < CLAIM_WAIT_MS
+  toConfirm(punches).some(unsent) && now - signedInAt < CLAIM_WAIT_MS
 );
 
 /**
@@ -55,16 +59,44 @@ export const officeKeepsMark = (punches: Punch[], readBack: boolean | null): boo
 );
 
 /**
- * The worker's answer about the punches. One the worker says is not theirs is
+ * The worker's answer about one punch. One the worker says is not theirs is
  * sent only to an office that keeps that mark, which then holds the punch at
  * zero hours. Until the office has shown that it does, the punch is held on
  * the phone: kept, shown, and never sent as plain hours.
+ *
+ * A punch that already went out unanswered, with no answer back, is tried with
+ * the real answer. If the office has the first one, it says so: see `settle`
+ * in clockwork.ts.
+ *
+ * The punches the worker owns are then made to say what the office can take:
+ * see `rebased`.
  */
-export const answerPunches = (punches: Punch[], claim: Claim, officeHolds: boolean): Punch[] => (
-  answerClaim(punches, claim).map((punch, index) => (
-    punch !== punches[index] && claim === 'not_mine' && !officeHolds ? { ...punch, state: 'held' as const } : punch
-  ))
-);
+export function answerPunch(punches: Punch[], id: string, claim: Claim, officeHolds: boolean): Punch[] {
+  return rebased(punches.map((punch) => {
+    if (punch.id !== id || !punch.unsigned || punch.claim || !(unsent(punch) || punch.state === 'local')) return punch;
+    const answered: Punch = { ...punch, claim, ...(punch.claimSent === undefined ? {} : { claimSent: claim }) };
+    return claim === 'not_mine' && !officeHolds && punch.state !== 'local' ? { ...answered, state: 'held' as const } : answered;
+  }));
+}
+
+/**
+ * After an answer, a punch the worker owns may rest on one that is not theirs.
+ * "Done for the day" on a break nobody took is never sent, yet the office still
+ * has the shift open: it becomes a clock-out of that shift. A clock-out that
+ * names a clock-in the office holds would end nothing: it names the shift that
+ * is open instead. Only a punch that has not been tried is changed.
+ */
+function rebased(punches: Punch[]): Punch[] {
+  const after = [...punches];
+  after.forEach((punch, index) => {
+    if (punch.claim !== 'mine' || punch.action !== 'out' || punch.inIdSent !== undefined) return;
+    const before = clockState(after.slice(0, index));
+    if (before.status !== 'in' || before.inId === null) return;
+    if (punch.state === 'local') after[index] = { ...punch, state: 'waiting', inId: before.inId, ...(punch.place ? {} : { noPlace: 'unavailable' as const }) };
+    else if (unsent(punch) && punch.inId !== before.inId && clockState(after.slice(0, index + 1)).status === 'in') after[index] = { ...punch, inId: before.inId };
+  });
+  return after;
+}
 
 export const heldPunches = (punches: Punch[]): Punch[] => punches.filter((punch) => punch.state === 'held');
 
@@ -73,7 +105,10 @@ export const releaseHeld = (punches: Punch[]): Punch[] => punches.map((punch) =>
   punch.state === 'held' ? { ...punch, state: 'waiting' as const, problem: null } : punch
 ));
 
-/** The worker's answer, on every record it was asked about. */
-export const answerClaim = <T extends Punch | LogRecord>(records: T[], claim: Claim): T[] => records.map((record) => (
-  record.unsigned && !record.claim && (record.state === 'waiting' || record.state === 'needs_place') ? { ...record, claim } : record
+/** Daily logs added without a sign-in that the worker has not answered for and the office does not have yet. */
+export const logsToConfirm = (logs: LogRecord[]): LogRecord[] => logs.filter((log) => log.unsigned && !log.claim && log.state === 'waiting');
+
+/** The worker's answer about one daily log. */
+export const answerLog = (logs: LogRecord[], id: string, claim: Claim): LogRecord[] => logs.map((log) => (
+  log.id === id && log.unsigned && !log.claim && log.state === 'waiting' ? { ...log, claim } : log
 ));

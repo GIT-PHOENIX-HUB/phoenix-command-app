@@ -12,7 +12,9 @@ import { sendWaiting } from '../src/field/outbox.ts';
 import { PLACE_WAIT_MS, givenUpOnPlace } from '../src/field/place.ts';
 import { sendEverything } from '../src/field/sending.ts';
 import { clockState, freezePunch, namedIn, needsLook, punchFor, weekDays } from '../src/field/timeclock.ts';
-import { answerClaim, claimHolds, toConfirm } from '../src/field/unsigned.ts';
+import { answerPunch, claimHolds, toConfirm } from '../src/field/unsigned.ts';
+
+const answerClaim = (punches, claim) => toConfirm(punches).reduce((all, each) => answerPunch(all, each.id, claim, true), punches);
 import { JOB_A, JOB_B, PLACE, chainLock, counter, listOf, logForm, logRecord, memoryStorage, punch } from './helpers.js';
 
 const STORED = { stored: true, officeId: 'office-1', keptAt: null, receivedAt: null, officeLook: false, flags: [] };
@@ -182,10 +184,12 @@ test('review 4: at the next sign-in the worker is asked, and the answer goes wit
   assert.equal(claimHolds(answered, signedInAt, signedInAt + 1_000), false);
 });
 
-test('review 4: the mark cannot change between two tries of one punch', async () => {
+test('review 4: a late answer is tried as the answer, and a punch the office has stored keeps the mark it went with', async () => {
   const first = { ...punch({ unsigned: 'visit-1' }), ...freezePunch(punch({ unsigned: 'visit-1' }), []) };
-  const later = answerClaim([first], 'mine')[0];
-  assert.equal(buildTimePunch(later).without_sign_in, 'not_asked');
+  assert.equal(buildTimePunch(first).without_sign_in, 'not_asked');
+  assert.equal(buildTimePunch(answerClaim([first], 'mine')[0]).without_sign_in, 'mine', 'the office keeps one id with one content and says which: see second-review.test.js');
+  const stored = { ...first, state: 'stored' };
+  assert.equal(buildTimePunch(answerClaim([stored], 'mine')[0]).without_sign_in, 'not_asked');
 });
 
 test('review 4: a daily log added without a sign-in says so in the lines the office keeps', () => {

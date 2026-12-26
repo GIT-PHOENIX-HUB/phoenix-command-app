@@ -200,6 +200,34 @@ test('the mark on a punch added without a sign-in is kept and named back, and on
   assert.deepEqual([mine.stored, mine.officeLook, mine.flags.includes(OFFICE_FLAGS.withoutSignIn)], [true, false, true], 'one the worker owns counts');
 });
 
+test('the morning after a forgotten clock-out a clock-in starts a new shift, and the office names the one it left open', async () => {
+  const forgetful = workers[10].token;
+  const old = punch({ id: 'morning-1', at: new Date(Date.now() - 30 * 3_600_000).toISOString() });
+  assert.equal((await gateway.sendPunch(old, forgetful)).stored, true);
+  const fresh = punch({ id: 'morning-2', job: JOB_B, at: new Date(Date.now() - 3_600_000).toISOString() });
+  const receipt = await gateway.sendPunch(fresh, forgetful);
+  assert.deepEqual([receipt.stored, receipt.officeLook, receipt.leftOpen], [true, false, { id: 'morning-1', at: old.at, job: JOB_A.id }], JSON.stringify(receipt));
+  assert.deepEqual((await gateway.sendPunch(fresh, forgetful)).leftOpen, receipt.leftOpen, 'the same answer when it is sent again');
+  const status = await gateway.clockStatus(forgetful);
+  assert.deepEqual([status.status, status.inId, status.leftOpen], ['in', 'morning-2', [{ id: 'morning-1', at: old.at, job: JOB_A.id }]]);
+  const out = punch({ id: 'morning-3', action: 'out', reason: 'shift_end', inId: 'morning-2', at: new Date(Date.now() - 60_000).toISOString() });
+  assert.deepEqual([(await gateway.sendPunch(out, forgetful)).officeLook, (await gateway.clockStatus(forgetful)).leftOpen.length], [false, 1], 'the new shift ends, and the old one stays open');
+  await assert.rejects(gateway.sendPunch(punch({ id: 'morning-4', at: new Date(Date.now() - 30_000).toISOString() }), forgetful).then(() => gateway.sendPunch(punch({ id: 'morning-5', at: new Date(Date.now() - 20_000).toISOString() }), forgetful)), problem('conflict', 409));
+});
+
+test('an id the office already has with other contents is a conflict, and the office\'s own record of that punch can be read back', async () => {
+  const late = workers[11].token;
+  const first = punch({ id: 'back-1', at: new Date(Date.now() - 3_600_000).toISOString(), unsigned: 'visit-1', claimSent: 'not_asked' });
+  assert.equal((await gateway.sendPunch(first, late)).officeLook, true);
+  await assert.rejects(gateway.sendPunch({ ...first, claim: 'mine', claimSent: 'mine' }, late), ({ problem: found }) => {
+    assert.deepEqual([found.kind, found.code], ['conflict', 'CONFLICT']);
+    return true;
+  });
+  const held = await gateway.punchAtOffice(first, late);
+  assert.deepEqual([held.onHold, held.withoutSignIn, held.flags.includes('not_asked')], [true, 'not_asked', true]);
+  assert.equal(await gateway.punchAtOffice(punch({ id: 'never-sent' }), late), null);
+});
+
 test('a worker who is not a reviewer cannot sign a log', async () => {
   await assert.rejects(gateway.signLog('log_any', worker), problem('refused', 403));
 });

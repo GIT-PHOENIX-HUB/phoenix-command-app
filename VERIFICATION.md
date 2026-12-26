@@ -1,5 +1,55 @@
 # VERIFICATION.md — phoenix-command-app
 
+## 2026-12-26: the fixes for the second independent review, and the next-morning clock-in
+
+Branch `claude/command-app-one`, with the gateway's pull requests #163 (next-morning clock-in) and #167 (office screen) as they stand beside it. Where this section and an older one below disagree, this one is right.
+
+### What was run
+
+| Check | Command | Result |
+|---|---|---|
+| Types, lint, tests | `npm run check` | clean, 296 tests passed |
+| Real requests, against the gateway's field-records code on this machine | `npm run test:live` | 25 passed, 2 of them named "NOT YET" |
+| Seeded working days, through the app's own clock and client, against the gateway's field-office code on this machine | `npm run test:days` (seeds 1 to 600) | 600 workers, 1188 days: 403 exact, 192 flagged at the office, on the office screen and on the phone, 5 lost with a full phone after it told the worker, 0 silent |
+| The second review's fixes on the screen, at 390 px with touch, in English and Spanish, against the same gateway code | `tests/browser/second-review.js` | passed |
+| Every screen in a browser | `npm run test:screens` | 20 walks of 17 screens, and the first review's fixes |
+| The full browser walk, against the same gateway code | `tests/browser/walk.js` | 6 views, 32 screens each |
+| Production build and its checks, with made-up settings | `npm run build`, `npm run verify:production` | passed |
+
+### The findings
+
+| Finding | Fixed how | Proved by |
+|---|---|---|
+| 1. One slow request dropped the rest of a shift | Punches go strictly in the order pressed. A try with no answer ends the run, and that punch goes first next time. A punch refused before an earlier one arrived goes again by itself, under the same id, when the earlier one is stored. `src/field/outbox.ts` (`inOrder`, `again`), `src/field/timeclock.ts` (`retryAfter`) | `tests/second-review.test.js`, the three "finding 1" tests |
+| 2. "No, not me" left the phone and the office apart | The question covers a press that is never sent too. A press that rests on one the office holds does not stand on the phone either. `src/field/timeclock.ts` (`counted`), `src/field/unsigned.ts` | "finding 2" tests; `second-review.js`, part 3 |
+| 3. An older punch blocked the clock-out on a full phone | A phone with no room carries the punch, and how far it got, in the open app (`carry` in `src/field/store.ts`). There is one way to the office for every punch. | "finding 3" test |
+| 4. "Working" while the office had a break or a clock-out | Where the office's answer is newer than everything on the phone and says something else, the phone shows the office's, says so, and offers the buttons for it. A punch pressed then is marked "a punch is missing". `stateAtOffice` in `src/field/timeclock.ts`, `src/field/clockwork.ts` | "finding 4" tests; `second-review.js`, part 2 |
+| 5. A late "Yes" was lost and shown as kept | The punch is tried with the real answer. If the office has the first one (409 `CONFLICT`), the phone reads its own punch back, shows what the office holds, and says the answer did not reach it. | "finding 5" tests; `gateway.live.js`, the read-back |
+| 6. One answer covered every punch | Each punch, and each log, is answered for by itself, with its time, kind and job. `src/components/ConfirmPunches.tsx` | "finding 6" tests; `second-review.js`, part 3 |
+| 7. A stored punch shown as "did not accept" | The same as 3: one way to the office, with the contents fixed at the first try. An id the office already holds is read back, never shown as refused. | "finding 7" tests |
+| 8. The next-morning clock-in | While the open shift began on an earlier Colorado day the clock offers both: clock out as always, or start a new shift. The old shift counts for nothing and is named until the office settles it. | `tests/next-morning.test.js` (12 tests); `gateway.live.js`; `second-review.js`, part 1 |
+
+Every unit test was written first and seen to fail. `second-review.js` and `days.js` were written after the fixes.
+
+### The seeded days, and what they taught
+
+`tests/live/days.js` makes one worker per seed work one to three days, and mixes requests that never leave, lost answers, slow answers, the app closed and opened, a second tab, a full phone, a second phone, a phone clock set wrong, a forgotten clock-out, night shifts, and days on both clock changes. The rule: the office's hours equal the hours worked, or the difference is flagged in the office's export, on its screen and on the phone. A seed with only signal trouble, closing the app and a second tab must be exact.
+
+Seeds that failed on the way:
+
+- **52, 56** (full phone, then the app opened again; two phones): a punch pressed after the phone had shown "the office disagrees" carried no mark. Now it says a punch is missing, to the office too.
+- **65, 111, 165, 169, 231, 232**: the simulator's own mistake. It counted the worker's hours from the planned minute, not the moment of the press after a slow answer.
+- **87** (two tabs, full phone): the second tab could not see the punch the first was carrying, and showed "Working" during a break. The app's windows now tell each other what the phone had no room for.
+- **340, 459** (two phones): the simulator's worker gave up when the second phone, with no signal, offered no button. A person picks up the first phone, and now so does the simulator.
+- **478** (phone clock set back with no signal): the punches still to be sent carried no mark. They are now marked when the clock is seen to change. A clock that was wrong while the app was closed, and right again before the punch was sent, cannot be seen by anybody.
+- 40 seeds failed only the office-screen check while the simulator asked the screen for the wrong week.
+
+**Still lost, 5 of 600 seeds (153, 452, 478, 561, 590):** a full phone said "did NOT keep this. Copy it or write it down", and the app was closed before that punch reached the office. Nothing can flag it afterwards.
+
+**Not checked at all:** a real phone, iPhone Safari, a real Microsoft sign-in, a disk that is really full, the offline app cache, and the office's running system. The seeded days run the app's clock code and client without the screens; the screens were tried by `second-review.js` and the walks. The seeded days do not include punches pressed without a sign-in.
+
+---
+
 ## 2026-12-26: the fixes for the independent review
 
 Branch `claude/command-app-one`. Eight findings of the independent review of this branch, each with a test that failed before the fix. Where this section and an older one below disagree, this one is right.

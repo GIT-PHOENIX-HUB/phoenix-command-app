@@ -6,7 +6,10 @@ import { buildTimePunch, readKeepsMark } from '../src/api/contracts.ts';
 import { leaving, onlyHere } from '../src/field/leaving.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
 import { clockState, freezePunch, hoursBetween, punchFor, stretches } from '../src/field/timeclock.ts';
-import { answerPunches, heldPunches, officeKeepsMark, releaseHeld, toConfirm } from '../src/field/unsigned.ts';
+import { answerPunch, heldPunches, officeKeepsMark, releaseHeld, toConfirm } from '../src/field/unsigned.ts';
+
+/** The same answer for every punch that is asked about, one at a time. */
+const answerPunches = (punches, claim, officeHolds) => toConfirm(punches).reduce((all, each) => answerPunch(all, each.id, claim, officeHolds), punches);
 import { JOB_A, chainLock, counter, listOf, punch } from './helpers.js';
 
 const STORED = { stored: true, officeId: 'office-1', keptAt: null, receivedAt: null, officeLook: false, flags: [] };

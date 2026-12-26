@@ -9,7 +9,7 @@
  * docs/CONNECTED.md lists route by route what is and is not there. Whatever
  * the gateway is, a record counts as stored only when its answer says so.
  */
-import type { LogRecord, Punch } from '../field/types.ts';
+import type { LogRecord, OpenShift, Punch } from '../field/types.ts';
 
 export const MAX_CHAT_LENGTH = 4000;
 export const MAX_CHAT_MESSAGES = 200;
@@ -179,6 +179,8 @@ export interface WriteReceipt {
   officeLook: boolean;
   /** The office's names for what it noted about the record. A mark the phone sent is kept only if it is named here. */
   flags?: string[];
+  /** On a clock-in the office took while an earlier day's shift was open: that shift, which it left open. */
+  leftOpen?: OpenShift | null;
 }
 
 /** Whether the worker is clocked in, as the office has it. */
@@ -192,6 +194,15 @@ export interface ClockStatus {
   todayHours: number | null;
   weekHours: number | null;
   onHold: number;
+  /** Shifts that were never clocked out and wait for the office, oldest first. Empty when the office names none. */
+  leftOpen: OpenShift[];
+}
+
+/** A shift the office left open, from `left_open` in its answer. Null when it is not one. */
+function readOpenShift(value: unknown): OpenShift | null {
+  const { client_id: id, punched_at: at, job_id: job } = (value ?? {}) as Record<string, unknown>;
+  if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null;
+  return { id: typeof id === 'string' ? id : null, at, job: typeof job === 'string' ? job : '' };
 }
 
 export function readClockStatus(payload: unknown): ClockStatus {
@@ -207,6 +218,40 @@ export function readClockStatus(payload: unknown): ClockStatus {
     todayHours: hours(body.today_hours),
     weekHours: hours(body.week_hours),
     onHold: typeof body.on_hold === 'number' ? body.on_hold : 0,
+    leftOpen: (Array.isArray(body.left_open) ? body.left_open : []).map(readOpenShift).filter((shift): shift is OpenShift => shift !== null),
+  };
+}
+
+/** A punch as the office holds it, found by the id the phone sent it with. */
+export interface OfficeRecord {
+  officeId: string;
+  flags: string[];
+  onHold: boolean;
+  withoutSignIn: WithoutSignIn | null;
+  inId: string | null;
+  look: string | null;
+}
+
+/**
+ * The office's own record of one punch, from `GET /v1/timeclock/punches`. A job
+ * switch is two rows under one id. Null when the answer is not live or does
+ * not hold it.
+ */
+export function readPunchAtOffice(payload: unknown, clientId: string): OfficeRecord | null {
+  const body = (payload ?? {}) as Stamped;
+  if (!isLive(body) || !Array.isArray(body.punches)) return null;
+  const rows = (body.punches as Record<string, unknown>[]).filter((row) => (row?.sent as Record<string, unknown> | undefined)?.client_id === clientId);
+  const last = rows.at(-1);
+  if (!last || typeof last.punch_id !== 'string') return null;
+  const sent = last.sent as Record<string, unknown>;
+  const mark = sent.without_sign_in;
+  return {
+    officeId: last.punch_id,
+    flags: [...new Set(rows.flatMap((row) => (Array.isArray(row.flags) ? row.flags.filter((flag): flag is string => typeof flag === 'string') : [])))],
+    onHold: rows.some((row) => row.on_hold === true),
+    withoutSignIn: mark === 'mine' || mark === 'not_mine' || mark === 'not_asked' ? mark : null,
+    inId: typeof sent.in_client_id === 'string' ? sent.in_client_id : null,
+    look: typeof sent.needs_look === 'string' ? sent.needs_look : null,
   };
 }
 
@@ -249,6 +294,7 @@ export function readPunchReceipt(payload: unknown): WriteReceipt {
     officeId,
     keptAt: keptAt ?? null,
     ...arrival(body),
+    leftOpen: readOpenShift(body.left_open),
   };
 }
 

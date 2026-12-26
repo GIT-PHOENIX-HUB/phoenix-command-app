@@ -2,11 +2,14 @@
 import type { ClockStatus } from '../api/contracts.ts';
 import type { OfficePunch } from '../api/errors.ts';
 import { routeIsShut } from './outbox.ts';
-import type { JobRef, Look, Place, Punch, PunchReason } from './types.ts';
+import type { JobRef, Look, OpenShift, Place, Punch, PunchReason } from './types.ts';
 import { dayKey, dayStart, weekStart } from './worktime.ts';
 
-/** `missed` answers an old break: the worker went back to work and did not punch. */
-export type ClockAction = 'start' | 'break' | 'resume' | 'switch' | 'stop' | 'missed';
+/**
+ * `missed` answers an old break: the worker went back to work and did not punch.
+ * `restart` is the morning after a forgotten clock-out: a new shift starts and the old one stays open for the office.
+ */
+export type ClockAction = 'start' | 'break' | 'resume' | 'switch' | 'stop' | 'missed' | 'restart';
 
 export interface ClockState {
   status: 'out' | 'in' | 'break';
@@ -17,8 +20,10 @@ export interface ClockState {
   check: boolean;
   /** The clock-in that is open, by the id it was sent with. Null when there is none, or it is another phone's. */
   inId: string | null;
-  /** The clock-in is not on this phone: the office has it, from another one. */
+  /** This is what the office has, and this phone's own punches do not say it. */
   elsewhere?: boolean;
+  /** With `elsewhere`: what this phone's own punches said instead. */
+  disagrees?: ClockState['status'];
 }
 
 export class ClockRuleError extends Error {
@@ -34,9 +39,25 @@ export class ClockRuleError extends Error {
 /**
  * Without the punches the office starts and ends no shift with: see
  * `heldForOwner`. One of them that is still held on the phone is not at the
- * office at all.
+ * office at all. A punch that rests on one of them does not stand either: the
+ * end of a break nobody took, "done for the day" on that break, or a clock-out
+ * that names a clock-in the office holds. The office refuses or holds those.
  */
-const counted = (punches: Punch[]): Punch[] => (punches.some(heldForOwner) ? punches.filter((punch) => !heldForOwner(punch)) : punches);
+function counted(punches: Punch[]): Punch[] {
+  if (!punches.some(heldForOwner)) return punches;
+  const out = new Set<string>();
+  /** The last punch that went, or would go, to the office. */
+  let before: Punch | null = null;
+  return punches.filter((punch) => {
+    const onBreakNobodyTook = (punch.reason === 'break_end' || punch.state === 'local')
+      && before?.reason === 'break_start' && out.has(before.id);
+    const namesOneLeftOut = punch.action !== 'in' && punch.inId !== undefined && out.has(punch.inId);
+    const left = heldForOwner(punch) || (!punch.fromOffice && (onBreakNobodyTook || namesOneLeftOut));
+    if (left) out.add(punch.id);
+    if (punch.state !== 'local') before = punch;
+    return !left;
+  });
+}
 
 /** A punch that does not build on the ones before it here: a new shift, or one pressed after the office said what it has. */
 const startsClean = (punch: Punch) => punch.reason === 'shift_start' || punch.fromOffice === true;
@@ -61,24 +82,38 @@ function saidByOffice(punches: Punch[]): OfficePunch | null | undefined {
 export function clockState(all: Punch[], office?: ClockStatus | null): ClockState {
   const punches = counted(all);
   const here = stateHere(punches);
-  return (here.status === 'out' && saidByOffice(punches) === undefined && stateElsewhere(punches, office)) || here;
+  return stateAtOffice(all, punches, here, office) ?? here;
 }
 
 /**
- * A clock-in or a break the office has and this phone does not: the worker changed
- * phones, or this one lost its records. Only a live answer newer than
- * everything here counts, and never while something here is still to be sent.
+ * What the office has, where this phone's own punches say something else: the
+ * worker punched on another phone, this one lost a record, or the office
+ * holds or corrected a punch. `office` must be an answer from after the last
+ * change on this phone (see clockwork.ts), and it decides nothing while
+ * something here is still to be sent, because the office does not have that yet.
  */
-function stateElsewhere(punches: Punch[], office?: ClockStatus | null): ClockState | null {
-  if (!office?.known || office.status === 'out' || !office.since) return null;
-  if (punches.some((punch) => punch.state === 'waiting' || punch.state === 'needs_place')) return null;
-  if (office.inId && punches.some((punch) => punch.id === office.inId)) return null;
-  const last = punches.at(-1);
-  if (last && Date.parse(last.at) >= Date.parse(office.since)) return null;
-  // On a break the clock-in is already ended at the office, so there is none to name.
+function stateAtOffice(all: Punch[], punches: Punch[], here: ClockState, office?: ClockStatus | null): ClockState | null {
+  if (!office?.known) return null;
+  if (all.some((punch) => punch.state === 'waiting' || punch.state === 'needs_place')) return null;
+  const sameMoment = (one: string | null, other: string | null) => one !== null && other !== null && Date.parse(one) === Date.parse(other);
+  if (office.status === 'in') {
+    if (here.status === 'in' && (office.inId ? here.inId === office.inId : sameMoment(here.since, office.since))) return null;
+  } else {
+    if (here.status === office.status) return null;
+    // The office does not get "done for the day" on a break, and names a break only on its own day.
+    const sent = punches.filter((punch) => punch.state !== 'local').at(-1);
+    if (here.status !== 'in' && sent?.reason === 'break_start' && sameMoment(sent.at, office.since)) return null;
+  }
+  const differs = here.status !== 'out' || office.status === 'out';
   return {
-    status: office.status, job: office.job ? { id: office.job, title: '' } : null, since: office.since, check: false,
-    inId: office.status === 'in' ? office.inId : null, elsewhere: true,
+    status: office.status,
+    job: office.status !== 'out' && office.job ? { id: office.job, title: '' } : null,
+    since: office.since,
+    check: false,
+    // On a break the clock-in is already ended at the office, so there is none to name.
+    inId: office.status === 'in' ? office.inId : null,
+    elsewhere: true,
+    ...(differs ? { disagrees: here.status } : {}),
   };
 }
 
@@ -87,7 +122,11 @@ function stateElsewhere(punches: Punch[], office?: ClockStatus | null): ClockSta
  * worker said was not theirs, or one that went before the worker was asked.
  * The office starts and ends no shift with it, so neither does the phone.
  */
-export const heldForOwner = (punch: Punch): boolean => punch.claim === 'not_mine' || punch.claimSent === 'not_asked';
+export const heldForOwner = (punch: Punch): boolean => (
+  punch.claim === 'not_mine'
+  // An office set to count a punch nobody answered for says so by not holding it.
+  || (punch.claimSent === 'not_asked' && !(punch.state === 'stored' && punch.officeLook !== true))
+);
 
 function stateHere(punches: Punch[]): ClockState {
   const shift = punches.slice(Math.max(0, lastIndex(punches, (punch) => punch.reason === 'shift_start')));
@@ -154,7 +193,40 @@ export function freezePunch(punch: Punch, all: Punch[]): Partial<Punch> {
 /** Sets a refused punch free to be sent again as it stands then. */
 export const THAWED: Partial<Punch> = { lookSent: undefined, inIdSent: undefined, claimSent: undefined };
 
+/** The office refused the punch because of where the worker's clock stood, not because of what the punch says. */
+const refusedByClock = (punch: Punch): boolean => punch.state === 'refused' && punch.problem?.kind === 'conflict' && punch.problem.code !== 'CONFLICT';
+
+/**
+ * For the moment the office stored `stored`: every punch pressed after it that
+ * the office refused before it had that one goes again by itself, under the
+ * same id. A punch refused since then stays refused.
+ */
+export function retryAfter(punches: Punch[], stored: Punch): Punch[] {
+  const from = punches.findIndex((punch) => punch.id === stored.id);
+  const arrived = Date.parse(stored.sentAt ?? '');
+  return punches.map((punch, index) => {
+    const triedBefore = punch.lastTryAt === null || Number.isNaN(arrived) || Date.parse(punch.lastTryAt) <= arrived;
+    return index > from && from >= 0 && refusedByClock(punch) && triedBefore ? { ...punch, state: 'waiting' as const, problem: null } : punch;
+  });
+}
+
 const FORGOTTEN_AFTER_HOURS = 14;
+/** A shift longer than this counts for nothing until the office settles it. The office uses the same length. */
+const LONG_MS = FORGOTTEN_AFTER_HOURS * 3_600_000;
+
+/**
+ * The open shift began on an earlier Colorado day. The worker may be working
+ * through the night, or may have forgotten to clock out: only they know, so
+ * the screens offer both.
+ */
+export function beganEarlier(state: ClockState, now: Date): boolean {
+  return state.status === 'in' && state.since !== null && dayKey(new Date(state.since)) < dayKey(now);
+}
+
+/** Shifts this phone left open for the office by starting a new one, oldest first. One the office refused left nothing. */
+export const leftOpenHere = (punches: Punch[]): OpenShift[] => (
+  punches.filter((punch) => punch.leavesOpen && punch.state !== 'refused').map((punch) => punch.leavesOpen!)
+);
 
 /** A stretch this long is more likely a missed punch than a working day. */
 export function looksForgotten(state: ClockState, now: Date): boolean {
@@ -192,7 +264,10 @@ export function punchFor(
 
   let look: Look | null = null;
   if (clockMoved || sinceLast < 0) look = 'clock';
-  else if (looksForgotten(state, now)) look = 'missed';
+  // A new shift after a forgotten clock-out is whole. The shift it leaves open carries the mark.
+  else if (looksForgotten(state, now) && action !== 'restart') look = 'missed';
+  // The office and this phone did not agree, so a punch is missing between them. Both get to say so.
+  else if (state.disagrees !== undefined) look = 'missed';
 
   const fromOffice = saidByOffice(punches) !== undefined || state.elsewhere === true;
   const make = (direction: Punch['action'], reason: PunchReason, onJob: JobRef | null): Punch => ({
@@ -220,6 +295,11 @@ export function punchFor(
       if (state.status !== 'out') throw new ClockRuleError('already_in');
       if (!job) throw new ClockRuleError('job_needed');
       return make('in', 'shift_start', job);
+    case 'restart':
+      if (state.status !== 'in') throw new ClockRuleError('already_out');
+      if (!beganEarlier(state, now)) throw new ClockRuleError('already_in');
+      if (!job) throw new ClockRuleError('job_needed');
+      return { ...make('in', 'shift_start', job), leavesOpen: { id: state.inId, at: state.since!, job: state.job?.id ?? '' } };
     case 'break':
       if (state.status !== 'in') throw new ClockRuleError('already_out');
       return make('out', 'break_start', state.job);
@@ -271,20 +351,24 @@ export function stretches(punches: Punch[], now: Date): Stretch[] {
 
   const close = (start: Punch, end: Date, isOpen: boolean, look: boolean) => {
     const from = new Date(start.at);
+    // As at the office: too long to be a working day, so no hours until a person settles it.
+    const long = end.getTime() - from.getTime() > LONG_MS;
     result.push({
       job: start.job,
       from,
-      to: end > from ? end : from,
-      punchedTo: end,
+      to: end > from && !long ? end : from,
+      punchedTo: long ? from : end,
       open: isOpen,
-      look: look || needsLook(start) || end.getTime() < from.getTime() - (isOpen ? SCREEN_LAG_MS : 0),
+      look: look || long || needsLook(start) || end.getTime() < from.getTime() - (isOpen ? SCREEN_LAG_MS : 0),
     });
   };
 
   for (const punch of counted(punches)) {
     const at = new Date(punch.at);
-    // An "in" on top of an "in", or an "out" with nothing open, has lost its other half.
-    if (open) close(open, at, false, needsLook(punch) || punch.action === 'in');
+    // An "in" on top of an "in" was never clocked out: it counts for nothing, as at the office.
+    // An "out" with nothing open has lost its other half too.
+    if (open && punch.action === 'in') close(open, new Date(open.at), false, true);
+    else if (open) close(open, at, false, needsLook(punch));
     else if (punch.action === 'out' && (needsLook(punch) || punch.state !== 'local')) {
       const from = new Date((punch.state === 'local' && lastOut?.at) || punch.at);
       result.push({ job: punch.job, from, to: from, punchedTo: from, open: false, look: true });

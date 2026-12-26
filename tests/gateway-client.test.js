@@ -117,7 +117,7 @@ test('stored means a live answer that names the record', () => {
   assert.equal(readPunchReceipt({ punch_id: 'punch_1', stored: true }).stored, false, 'no readiness');
   assert.equal(readPunchReceipt(null).stored, false);
   assert.deepEqual(readPunchReceipt({ ...live, stored: true, punch_id: 'punch_1', ts: '2026-12-14T15:00:00Z' }), {
-    stored: true, officeId: 'punch_1', keptAt: '2026-12-14T15:00:00Z', receivedAt: null, officeLook: false, flags: [],
+    stored: true, officeId: 'punch_1', keptAt: '2026-12-14T15:00:00Z', receivedAt: null, officeLook: false, flags: [], leftOpen: null,
   });
   assert.equal(readLogReceipt({ stored: false, job_id: 'x', _readiness: 'scaffold', _scaffold: true }).stored, false);
   assert.equal(readLogReceipt({ ...live, log_id: 'log_1' }).stored, false, 'stored was not said');

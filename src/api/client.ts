@@ -9,10 +9,11 @@ import {
   readPhotoReceipt,
   readClockStatus,
   readKeepsMark,
+  readPunchAtOffice,
   readPunchReceipt,
   readTree,
 } from './contracts.ts';
-import type { ChatTurn, ClockStatus, CrewMember, FileEntry, FileRoot, Job, ReadResult, WriteReceipt } from './contracts.ts';
+import type { ChatTurn, ClockStatus, CrewMember, FileEntry, FileRoot, Job, OfficeRecord, ReadResult, WriteReceipt } from './contracts.ts';
 import {
   REQUEST_ROUTES,
   buildAnswer,
@@ -46,9 +47,12 @@ import type { BillingJob, CrewCount, Review, Weather } from './proposed.ts';
 import type { Lesson } from '../learn/types.ts';
 import type { Idea } from '../me/ideas.ts';
 import { photoType } from '../field/photosending.ts';
+import { dayKey } from '../field/worktime.ts';
 import type { LogRecord, Punch, VoiceRef } from '../field/types.ts';
 
 const REQUEST_TIMEOUT_MS = 20_000;
+/** The office may have corrected a punch's time, so its record is looked for some days to either side. */
+const READ_BACK_DAYS = 7;
 /** The gateway gives the model 60 seconds before it answers with an error itself. */
 const CHAT_TIMEOUT_MS = 75_000;
 /** The lesson service sleeps between uses and can take half a minute to wake. */
@@ -77,6 +81,8 @@ export interface GatewayClient {
   clockStatus(token: string): Promise<ClockStatus>;
   /** Whether the office keeps the mark of a punch added without a sign-in. Null when its answer cannot tell. See `readKeepsMark`. */
   keepsSignInMark(token: string): Promise<boolean | null>;
+  /** The punch as the office holds it, found by the id it was sent with. Null when the office's answer does not hold it. */
+  punchAtOffice(punch: Punch, token: string): Promise<OfficeRecord | null>;
 
   // The rest ask for routes the gateway does not have yet. See proposed.ts and proposed-requests.ts.
   me(token: string): Promise<ReadResult<{ name: string; role: Role }>>;
@@ -205,6 +211,10 @@ export function createGatewayClient({ base, fetch: fetchImpl, isOnline }: Client
     },
     async keepsSignInMark(token) {
       return readKeepsMark(await request('/v1/timeclock/punches', { token }));
+    },
+    async punchAtOffice(punch, token) {
+      const day = (offset: number) => dayKey(new Date(Date.parse(punch.at) + offset * 86_400_000));
+      return readPunchAtOffice(await request(`/v1/timeclock/punches${query({ from: day(-READ_BACK_DAYS), to: day(READ_BACK_DAYS) })}`, { token }), punch.id);
     },
     async me(token) {
       return readMe(await request(REQUEST_ROUTES.me, { token }));

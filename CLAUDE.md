@@ -47,6 +47,8 @@ Node 22.18 or newer: the tests import the TypeScript files directly.
   as a fallback in code.
 - Never say stored, sent, signed or received unless the gateway's answer said
   so. One record must never stop the records behind it, and hours go first.
+  Punches are the one exception: they go strictly in the order they were
+  pressed, and nothing is sent past one that may still arrive.
 - Never show made-up data as real. A screen shows what the gateway marked
   live, or says it is not connected. Sample data lives under `tests/` only,
   and `npm run verify:production` fails if it reaches a build.

@@ -1,6 +1,6 @@
 """Run the real Phoenix gateway on this machine for the app's live tests.
 
-    python tests/live/serve_gateway.py <copy of python-runtime> <data folder> <port> [--secured]
+    python tests/live/serve_gateway.py <copy of python-runtime> <data folder> <port> [--secured] [--workers N] [--clock]
 
 The gateway code is the real one. Only what it would reach outside is replaced,
 by the gateway's own test stand-ins for the model and for Service Fusion.
@@ -9,6 +9,9 @@ tokens of made-up workers, of one made-up reviewer and an expired token are
 written to ``<data folder>/tokens.json``.
 Every request body is written to ``<data folder>/requests.jsonl``.
 ``--secured`` also sets the gateway's own token, as a deployed gateway has.
+``--workers N`` makes N made-up workers instead of 40.
+``--clock`` gives the field records the time written in ``<data folder>/clock.txt``
+instead of this machine's, so tests/live/days.js can run whole days in seconds.
 """
 
 from __future__ import annotations
@@ -16,13 +19,14 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 runtime, data, port = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), int(sys.argv[3])
 secured = "--secured" in sys.argv
+count = int(sys.argv[sys.argv.index("--workers") + 1]) if "--workers" in sys.argv else 40
 
-WORKERS = [f"aaaaaaaa-0000-4000-8000-{number:012d}" for number in range(1, 41)]
+WORKERS = [f"aaaaaaaa-0000-4000-8000-{number:012d}" for number in range(1, count + 1)]
 REVIEWER = "bbbbbbbb-0000-4000-8000-000000000001"
 
 home = data / "home"
@@ -73,6 +77,11 @@ msal.set_test_transport(httpx.MockTransport(identity.KeyServer()))
 }), encoding="utf-8")
 
 app = create_gateway()
+
+if "--clock" in sys.argv:
+    from phoenix.runtime.field_records import get_field_store  # noqa: E402
+
+    get_field_store()._now = lambda: datetime.fromisoformat((data / "clock.txt").read_text(encoding="utf-8").strip())
 
 @app.middleware("http")
 async def record(request: Request, call_next):
