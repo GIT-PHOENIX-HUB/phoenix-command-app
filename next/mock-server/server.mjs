@@ -354,7 +354,8 @@ function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel.endsWith('/')) rel += 'index.html';
   let file = path.join(DIST, rel);
-  if (!file.startsWith(DIST)) return send(res, 403, { error: 'no' });
+  const inside = path.relative(DIST, file);
+  if (inside.startsWith('..') || path.isAbsolute(inside)) return send(res, 403, { error: 'no' });
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     if (path.extname(rel)) return send(res, 404, { error: 'not found' });
     file = path.join(DIST, 'index.html');
