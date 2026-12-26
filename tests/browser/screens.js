@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { translate } from '../../src/i18n/text.ts';
+import { reviewFixes, tapTwice } from './review.js';
 import { STAND_IN_WORKER, createStandIn } from './stand-in-gateway.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -311,7 +312,8 @@ async function walk(browser, standIn, { view, lang, connected, deep, dark = fals
       const reopened = await context.newPage();
       await reopened.goto(`${APP}/?screen=clock`);
       await reopened.getByRole('button', { name: t('app.workOffline', { name: 'Sample Tech' }), exact: true }).click();
-      await reopened.getByRole('button', { name: t('clock.stop'), exact: true }).click();
+      await reopened.waitForTimeout(3_200);
+      await tapTwice(reopened, t('clock.stop'), t('home.tapAgainOut'));
       await reopened.locator('.rows .badge-waiting').waitFor();
       await reopened.locator('.unsigned').getByRole('button').click();
       await reopened.getByRole('heading', { name: t('confirm.title') }).waitFor();
@@ -354,7 +356,7 @@ async function walk(browser, standIn, { view, lang, connected, deep, dark = fals
       await button(t('clock.switchTo')).click();
       await page.getByText(t('clock.noRoute')).waitFor();
       await rest();
-      await button(t('clock.stop')).click();
+      await tapTwice(page, t('clock.stop'), t('home.tapAgainOut'));
       await page.waitForFunction(() => document.querySelectorAll('.rows .badge-received').length === 2);
       await check('today-switch-has-no-route');
       const tried = standIn.state.writes.filter((write) => write.path.startsWith('/v1/timeclock'));
@@ -421,7 +423,7 @@ async function walk(browser, standIn, { view, lang, connected, deep, dark = fals
       if (connected) await second.getByText(t('mark.kept')).waitFor();
       await second.screenshot({ path: join(SHOTS, `${label}-no-location.png`), fullPage: true });
       const [punch] = standIn.state.writes.slice(before).filter((write) => write.path === '/v1/timeclock');
-      assert.deepEqual([punch.sent.no_location, 'lat' in punch.sent, 'lng' in punch.sent], ['denied', false, false], 'sent without a made-up place');
+      assert.deepEqual(['lat' in punch.sent, 'lng' in punch.sent], [false, false], 'sent without a made-up place');
       await blind.close();
     }
 
@@ -465,6 +467,11 @@ try {
     if (only && !only.includes(name)) continue;
     pictures += await walk(browser, standIn, each);
     walks += 1;
+  }
+  for (const lang of ['en', 'es']) {
+    if (only && !only.includes(`review-${lang}`)) continue;
+    await reviewFixes(browser, standIn, { lang, app: APP, shots: SHOTS, scale: SCALE });
+    console.log(`ok: the review's fixes at phone size with touch, ${lang}`);
   }
   console.log(`ok: ${walks} walks of ${SCREENS.length} screens, ${pictures} pictures in ${SHOTS}`);
 } catch (error) {

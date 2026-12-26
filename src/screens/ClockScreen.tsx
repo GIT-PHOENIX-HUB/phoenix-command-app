@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Coffee, LogIn, LogOut, MapPinOff, Repeat } from 'lucide-react';
+import { OFFICE_FLAGS } from '../api/contracts.ts';
 import type { Problem } from '../api/errors.ts';
 import ConfirmButton from '../components/ConfirmButton';
 import JobPicker from '../components/JobPicker';
@@ -32,9 +33,6 @@ const LOOK_TEXT = (punch: Punch): TextKey => (
   punch.state === 'held' ? 'look.held' : punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : punch.claim === 'not_mine' ? 'look.notMine' : 'look.office'
 );
 
-/** What the office named in its answer, by the mark the phone sent. A mark counts as kept only when it is named. */
-const OFFICE_NAMES = { place: 'no_location', signIn: 'without_sign_in' } as const;
-
 /** What a punch carries besides its time, and whether the office said it kept that. */
 const Marks: React.FC<{ punch: Punch; signedIn: boolean }> = ({ punch, signedIn }) => {
   const { t } = useLanguage();
@@ -43,11 +41,11 @@ const Marks: React.FC<{ punch: Punch; signedIn: boolean }> = ({ punch, signedIn 
   return (
     <>
       {punch.noPlace && (
-        <span className="mark-line"><MapPinOff size={16} aria-hidden="true" /> {t(punch.noPlace === 'denied' ? 'mark.noPlaceDenied' : 'mark.noPlace')}{kept(OFFICE_NAMES.place)}</span>
+        <span className="mark-line"><MapPinOff size={16} aria-hidden="true" /> {t(punch.noPlace === 'denied' ? 'mark.noPlaceDenied' : 'mark.noPlace')}{kept(OFFICE_FLAGS.noPlace)}</span>
       )}
       {signedIn && punch.unsigned && (
         <span className="mark-line">
-          {t(punch.claim === 'mine' ? 'mark.unsignedMine' : punch.claim === 'not_mine' ? 'mark.unsignedNotMine' : 'unsigned.added')}{kept(OFFICE_NAMES.signIn)}
+          {t(punch.claim === 'mine' ? 'mark.unsignedMine' : punch.claim === 'not_mine' ? 'mark.unsignedNotMine' : 'unsigned.added')}{kept(OFFICE_FLAGS.withoutSignIn)}
         </span>
       )}
     </>

@@ -59,7 +59,7 @@ test('a job switch is one request that names both jobs', async () => {
   });
   assert.equal('from_job_id' in buildJobSwitch({ ...change, fromJob: null }), false);
   assert.throws(() => buildJobSwitch({ ...change, job: null }), /a job to go to/);
-  assert.equal(buildJobSwitch({ ...change, place: null }).no_location, 'unavailable');
+  assert.equal('lat' in buildJobSwitch({ ...change, place: null }), false);
   assert.throws(() => buildTimePunch(change), /sent as a switch/);
 });
 
@@ -71,7 +71,7 @@ test('a punch made after the phone clock changed says so to the office', () => {
 test('a punch is never sent with a made-up location', () => {
   for (const place of [null, { lat: NaN, lng: 1, accuracy: null, at: '' }]) {
     const body = buildTimePunch(punch({ place }));
-    assert.deepEqual(['lat' in body, 'lng' in body, 'located_at' in body, body.no_location], [false, false, false, 'unavailable']);
+    assert.deepEqual(['lat' in body, 'lng' in body, 'located_at' in body, 'accuracy_m' in body], [false, false, false, false]);
   }
 });
 

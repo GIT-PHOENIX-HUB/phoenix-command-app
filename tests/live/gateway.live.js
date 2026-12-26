@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { createGatewayClient } from '../../src/api/client.ts';
+import { OFFICE_FLAGS } from '../../src/api/contracts.ts';
 import { dayKey } from '../../src/field/worktime.ts';
 import { JOB_A, JOB_B, logRecord, punch } from '../helpers.js';
 
@@ -18,7 +19,7 @@ const here = (name) => {
 const gateway = createGatewayClient({ base: here('LIVE_GATEWAY') });
 const secured = createGatewayClient({ base: here('LIVE_GATEWAY_SECURED') });
 const tokens = async (name) => JSON.parse(await readFile(`${process.env[name]}/tokens.json`, 'utf8'));
-const { workers, expired } = await tokens('LIVE_DATA');
+const { workers, reviewer, expired } = await tokens('LIVE_DATA');
 const [worker, backwards] = workers.map(({ token }) => token);
 const securedWorker = (await tokens('LIVE_DATA_SECURED')).workers[0].token;
 const problem = (kind, status) => ({ problem: found }) => {
@@ -169,21 +170,31 @@ test('the office tells a second phone that the worker is clocked in, and since w
   assert.deepEqual([status.known, status.status, status.job, status.inId, status.since], [true, 'in', JOB_A.id, 'status-1', started.at]);
 });
 
-// What the gateway does not do yet. Each of these is expected to fail the day it does, and the app's screens then fill in by themselves.
-test('NOT YET: a punch without a location is refused by the gateway, and the app keeps it and says so', async () => {
+test('a punch and a job switch without a location are kept and marked, never refused', async () => {
   const [, , , , , , blind] = workers.map(({ token }) => token);
-  await assert.rejects(gateway.sendPunch(punch({ id: 'blind-1', place: null, noPlace: 'denied' }), blind), problem('invalid', 400));
+  const started = await gateway.sendPunch(punch({ id: 'blind-1', place: null, noPlace: 'denied' }), blind);
+  assert.deepEqual([started.stored, started.flags.includes(OFFICE_FLAGS.noPlace)], [true, true], JSON.stringify(started));
+  const moved = await gateway.sendPunch(punch({ id: 'blind-2', inId: 'blind-1', action: 'switch', reason: 'switch', fromJob: JOB_A, job: JOB_B, at: '2026-12-14T18:00:00.000Z', place: null }), blind);
+  assert.deepEqual([moved.stored, moved.flags.includes(OFFICE_FLAGS.noPlace)], [true, true], JSON.stringify(moved));
+  assert.equal((await gateway.sendPunch(punch({ id: 'blind-1', place: null, noPlace: 'denied' }), blind)).officeId, started.officeId, 'one punch, however often it is sent');
 });
 
-test('NOT YET: the mark on a punch added without a sign-in is taken and not named back', async () => {
+// What the gateway does not do yet. Each of these is expected to fail the day it does, and the app's screens then fill in by themselves.
+test('NOT YET: the mark on a punch added without a sign-in is taken and not named back, and the office does not say it holds a "not mine" punch', async () => {
   const [, , , , , , , other] = workers.map(({ token }) => token);
-  const receipt = await gateway.sendPunch(punch({ id: 'mark-1', unsigned: 'visit-1', claim: 'not_mine' }), other);
+  const receipt = await gateway.sendPunch(punch({ id: 'mark-1', unsigned: 'visit-1', claim: 'mine' }), other);
   assert.equal(receipt.stored, true);
-  assert.equal(receipt.flags.includes('without_sign_in'), false, 'so the app does not say the office kept the mark');
+  assert.equal(receipt.flags.includes(OFFICE_FLAGS.withoutSignIn), false, 'so the app does not say the office kept the mark');
+  const status = await gateway.clockStatus(other);
+  assert.deepEqual([status.known, status.holdsNotMine], [true, false], 'so the app holds a "not mine" punch on the phone');
 });
 
-test('NOT YET: signing a log changes nothing at the gateway, and the app does not call it signed', async () => {
-  assert.equal(await gateway.signLog('log_any', worker), false);
+test('a worker who is not a reviewer cannot sign a log', async () => {
+  await assert.rejects(gateway.signLog('log_any', worker), problem('refused', 403));
+});
+
+test('NOT YET: a reviewer\'s signature changes nothing at the gateway, and the app does not call the log signed', async () => {
+  assert.equal(await gateway.signLog('log_any', reviewer.token), false);
 });
 
 test('NOT YET: requests, answers, voice notes, the inbox, the brief and the role have no route', async () => {

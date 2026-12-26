@@ -8,8 +8,10 @@
 //     A clock punch and a daily log get an answer that stores nothing, a job
 //     switch, a photo and every route in src/api/proposed*.ts answer 404, and
 //     signing a log answers "not approved".
-//   - "connected": every route answers with made-up records marked live, takes
-//     a punch without a location, and names the marks it kept.
+//   - "connected": every route answers with made-up records marked live, keeps
+//     a punch without a location and names `no_place`, keeps the mark of a
+//     punch added without a sign-in, and holds one the worker says is not
+//     theirs, as docs/CONNECTED.md asks of the gateway.
 //
 // node tests/browser/stand-in-gateway.js <port> [--connected]
 import { createServer } from 'node:http';
@@ -86,7 +88,7 @@ const FILES = { '': [{ name: 'shop', path: 'shop', type: 'dir' }, { name: 'sampl
 
 export function createStandIn({ connected = false } = {}) {
   const state = {
-    connected, writes: [], count: 0,
+    connected, writes: [], punches: [], count: 0,
     /** The role the connected stand-in gives the made-up worker. */
     role: 'owner',
     requests: sampleRequests(), logs: sampleLogs(),
@@ -140,16 +142,21 @@ export function createStandIn({ connected = false } = {}) {
     const { connected: all } = state;
     if (path === '/v1/timeclock' && request.method === 'POST') {
       if (!sent?.client_id) return problem(422, 'VALIDATION_ERROR', 'client_id is required');
-      if (typeof sent.lat !== 'number' && !(all && sent.no_location)) return problem(422, 'VALIDATION_ERROR', 'lat: Field required');
+      if (typeof sent.lat !== 'number' && !all) return problem(422, 'VALIDATION_ERROR', 'lat: Field required');
       if (!all) return answer(200, scaffold({ action: sent.action, user: 'sample.tech@example.test' }));
-      state.lastPunch = sent;
-      const flags = [sent.no_location ? 'no_location' : '', sent.without_sign_in ? 'without_sign_in' : ''].filter(Boolean);
-      return answer(200, live({ stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags }));
+      const had = state.punches.find((each) => each.client_id === sent.client_id);
+      if (had) return answer(200, live({ ...had.answer, repeat: true }));
+      const held = sent.without_sign_in === 'not_mine';
+      if (!held) state.lastPunch = sent;
+      const flags = [typeof sent.lat === 'number' ? '' : 'no_place', sent.without_sign_in ? 'without_sign_in' : ''].filter(Boolean);
+      const kept = { stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags, on_hold: held };
+      state.punches.push({ client_id: sent.client_id, answer: kept });
+      return answer(200, live(kept));
     }
     if (path === '/v1/timeclock/switch' && request.method === 'POST') {
       if (!all) return problem(404, 'NOT_FOUND', 'Not Found');
       state.lastPunch = { ...sent, action: 'in', job_id: sent.to_job_id };
-      return answer(200, live({ stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags: sent.no_location ? ['no_location'] : [] }));
+      return answer(200, live({ stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags: typeof sent.lat === 'number' ? [] : ['no_place'] }));
     }
     if (path === '/v1/dailylog' && request.method === 'POST') {
       if (!sent?.client_id || !sent.job_id) return problem(422, 'VALIDATION_ERROR', 'client_id and job_id are required');
@@ -201,7 +208,7 @@ export function createStandIn({ connected = false } = {}) {
     if (all && path === '/v1/timeclock/status') {
       const last = state.lastPunch;
       const on = last?.action === 'in';
-      return answer(200, live({ status: on ? 'in' : 'out', since: last?.punched_at ?? null, job_id: on ? last.job_id ?? null : null, in_client_id: on ? last.client_id : null, today_hours: 0, week_hours: 0, on_hold: 0 }));
+      return answer(200, live({ status: on ? 'in' : 'out', since: last?.punched_at ?? null, job_id: on ? last.job_id ?? null : null, in_client_id: on ? last.client_id : null, today_hours: 0, week_hours: 0, on_hold: 0, keeps_without_sign_in: true }));
     }
     if (all && path === '/v1/me') return answer(200, live({ id: STAND_IN_WORKER.id, name: 'Sample Tech', role: state.role }));
     if (all && path === '/v1/requests/mine') return answer(200, live({ items: state.requests.filter((each) => each.client_id) }));
@@ -228,7 +235,7 @@ export function createStandIn({ connected = false } = {}) {
   return {
     state,
     /** Forgets what earlier walks sent. */
-    reset: () => Object.assign(state, { writes: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner' }),
+    reset: () => Object.assign(state, { writes: [], punches: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner' }),
     listen: (port) => new Promise((resolve) => { server.listen(port, '127.0.0.1', () => resolve(server.address().port)); }),
     close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
   };

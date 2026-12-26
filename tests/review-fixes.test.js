@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildDailyLog, buildJobSwitch, buildTimePunch, readClockStatus, readPunchReceipt } from '../src/api/contracts.ts';
+import { OFFICE_FLAGS, buildDailyLog, buildJobSwitch, buildTimePunch, readClockStatus, readPunchReceipt } from '../src/api/contracts.ts';
 import { GatewayProblem } from '../src/api/errors.ts';
 import { leaving, onlyHere } from '../src/field/leaving.ts';
 import { emptyLog, signedAs, stillNeeded } from '../src/field/log.ts';
@@ -32,15 +32,14 @@ function outbox(records, send, extra = {}) {
 
 // ── 1. A punch without a location ────────────────────────────────────────────
 
-test('review 1: a punch without a location is built for the office and says "no location"', () => {
+test('review 1: a punch without a location is built the way the office takes it, with no place and nothing made up', () => {
   const body = buildTimePunch(punch({ place: null, noPlace: 'denied' }));
-  assert.equal(body.no_location, 'denied');
+  assert.deepEqual(Object.keys(body).sort(), ['action', 'client_id', 'job_id', 'punched_at', 'reason']);
   assert.equal('lat' in body, false);
   assert.equal('lng' in body, false);
   assert.equal(body.client_id, 'p-1');
   const moved = buildJobSwitch(punch({ action: 'switch', reason: 'switch', fromJob: JOB_A, job: JOB_B, place: null, noPlace: 'unavailable' }));
-  assert.equal(moved.no_location, 'unavailable');
-  assert.equal('lat' in moved, false);
+  assert.deepEqual(Object.keys(moved).sort(), ['client_id', 'from_job_id', 'punched_at', 'to_job_id']);
 });
 
 test('review 1: when the location is refused the punch waits to be sent, and nothing behind it is held', async () => {
@@ -65,8 +64,9 @@ test('review 1: a location that never comes stops nothing for longer than the wa
 });
 
 test('review 1: the office says it kept the mark, or the phone does not claim it', () => {
-  const kept = readPunchReceipt({ _readiness: 'live', stored: true, punch_id: 'punch_1', flags: ['no_location'] });
-  assert.deepEqual(kept.flags, ['no_location']);
+  const kept = readPunchReceipt({ _readiness: 'live', stored: true, punch_id: 'punch_1', flags: ['no_place'] });
+  assert.deepEqual(kept.flags, ['no_place']);
+  assert.deepEqual(OFFICE_FLAGS, { noPlace: 'no_place', withoutSignIn: 'without_sign_in' }, 'the office\'s own names for the marks');
   assert.deepEqual(readPunchReceipt({ _readiness: 'live', stored: true, punch_id: 'punch_1' }).flags, []);
 });
 

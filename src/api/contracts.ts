@@ -14,16 +14,18 @@ import type { LogRecord, Punch } from '../field/types.ts';
 export const MAX_CHAT_LENGTH = 4000;
 export const MAX_CHAT_MESSAGES = 200;
 
-/** Sent in place of `lat` and `lng` when the phone gave no location. The gateway does not take this yet. */
-export type NoLocation = 'denied' | 'unavailable';
-/** On a punch added without a sign-in: what the worker said about it after signing in. The gateway does not keep this yet. */
+/**
+ * On a punch added without a sign-in: what the worker said about it after
+ * signing in. The gateway does not keep this yet; docs/CONNECTED.md says what
+ * it needs to do. Until it says it holds a `not_mine` punch, the phone does
+ * not send one. See field/unsigned.ts.
+ */
 export type WithoutSignIn = 'mine' | 'not_mine' | 'not_asked';
 
 export interface TimePunchBody {
   action: 'in' | 'out';
   lat?: number;
   lng?: number;
-  no_location?: NoLocation;
   without_sign_in?: WithoutSignIn;
   accuracy_m?: number;
   job_id?: string;
@@ -45,7 +47,6 @@ export interface JobSwitchBody {
   to_job_id: string;
   lat?: number;
   lng?: number;
-  no_location?: NoLocation;
   without_sign_in?: WithoutSignIn;
   accuracy_m?: number;
   located_at?: string;
@@ -53,11 +54,19 @@ export interface JobSwitchBody {
   needs_look?: string;
 }
 
-/** A punch without a location still goes, and says so. No made-up place is ever sent. */
-function placeFields({ place, noPlace }: Punch) {
-  if (!place || !Number.isFinite(place.lat) || !Number.isFinite(place.lng)) {
-    return { no_location: noPlace ?? ('unavailable' as const) };
-  }
+/**
+ * The office's own names, in an answer's `flags`, for the marks the phone
+ * shows. A mark counts as kept only when the office names it.
+ */
+export const OFFICE_FLAGS = { noPlace: 'no_place', withoutSignIn: 'without_sign_in' } as const;
+
+/**
+ * A punch without a location still goes: it carries no `lat` and `lng`, and the
+ * gateway's field-records work keeps it and names `no_place`. No made-up place
+ * is ever sent.
+ */
+function placeFields({ place }: Punch) {
+  if (!place || !Number.isFinite(place.lat) || !Number.isFinite(place.lng)) return {};
   return {
     lat: place.lat,
     lng: place.lng,

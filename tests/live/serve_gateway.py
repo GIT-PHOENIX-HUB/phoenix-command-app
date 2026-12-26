@@ -5,8 +5,8 @@
 The gateway code is the real one. Only what it would reach outside is replaced,
 by the gateway's own test stand-ins for the model and for Service Fusion.
 Sign-ins are real too, from a made-up tenant with its own key. The ids and
-tokens of made-up workers and an expired token are written to
-``<data folder>/tokens.json``.
+tokens of made-up workers, of one made-up reviewer and an expired token are
+written to ``<data folder>/tokens.json``.
 Every request body is written to ``<data folder>/requests.jsonl``.
 ``--secured`` also sets the gateway's own token, as a deployed gateway has.
 """
@@ -23,6 +23,7 @@ runtime, data, port = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), 
 secured = "--secured" in sys.argv
 
 WORKERS = [f"aaaaaaaa-0000-4000-8000-{number:012d}" for number in range(1, 41)]
+REVIEWER = "bbbbbbbb-0000-4000-8000-000000000001"
 
 home = data / "home"
 (home / "memory").mkdir(parents=True, exist_ok=True)
@@ -39,6 +40,7 @@ os.environ.update(
     PHOENIX_MSAL_TENANT_ID="11111111-2222-3333-4444-555555555555",
     PHOENIX_MSAL_CLIENT_ID="66666666-7777-8888-9999-aaaaaaaaaaaa",
     PHOENIX_FIELD_WORKERS=",".join(WORKERS),
+    PHOENIX_FIELD_REVIEWERS=REVIEWER,
     SF_CLIENT_ID="made-up-id",
     SF_CLIENT_SECRET="made-up-secret",
 )
@@ -66,6 +68,7 @@ ollama.set_test_app(create_browser_ollama())
 msal.set_test_transport(httpx.MockTransport(identity.KeyServer()))
 (data / "tokens.json").write_text(json.dumps({
     "workers": [{"id": worker, "token": identity.token(worker)} for worker in WORKERS],
+    "reviewer": {"id": REVIEWER, "token": identity.token(REVIEWER)},
     "expired": identity.token(exp=1_700_000_000, nbf=1_699_990_000),
 }), encoding="utf-8")
 
