@@ -83,6 +83,9 @@ export function useRemote<T>(path: string | null, pollMs = 0): Remote<T> {
     setState((s) => (s.key === key && s.data !== undefined ? s : { key, data: cached?.data, savedAt: cached?.at, stale: false, loading: true }));
     try {
       const data = await runtime.api.get<T>(path);
+      // The answer belongs to whoever was signed in when it was asked for. If that changed, drop it:
+      // it must never be saved or shown under another person's name.
+      if (runtime.getState().me?.id !== key.split(':')[0]) return;
       const at = new Date().toISOString();
       await runtime.store.put('cache', key, { data, at } satisfies Cached<T>).catch(() => undefined);
       if (alive.current) setState({ key, data, savedAt: at, stale: false, loading: false });

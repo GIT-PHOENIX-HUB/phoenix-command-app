@@ -241,6 +241,18 @@ describe('outbox: an entry on hold (waiting a moment for a location)', () => {
     expect((await outbox.flush()).sent).toBe(1);
   });
 
+  it('an amend that races with a send can never overwrite the sent entry', async () => {
+    const { outbox, server, setNow } = setup();
+    const e = await outbox.add('clock', punchIn, { holdMs: 1000 });
+    setNow('2026-01-15T12:00:02.000Z'); // the hold has just run out
+    const [flushed, amended] = await Promise.all([outbox.flush(), outbox.amend<'clock'>(e.id, { location: { lat: 1, lng: 2 } })]);
+    expect(flushed.sent).toBe(1);
+    expect(amended).toBe(false);
+    expect(outbox.getSnapshot()[0].state).toBe('sent');
+    expect((await outbox.flush()).sent).toBe(0);
+    expect(server.calls).toHaveLength(1);
+  });
+
   it('release() lets it go without a location', async () => {
     const { outbox } = setup();
     const e = await outbox.add('clock', punchIn, { holdMs: 6000 });

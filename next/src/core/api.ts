@@ -143,8 +143,12 @@ export function createApi(deps: ApiDeps) {
   }
 
   async function authed(path: string): Promise<Response> {
+    const asked = deps.currentOwner?.();
     const token = await deps.getToken();
     if (!token) throw new ApiError('auth', 'sign-in needed', 401);
+    // Same rule as for writes: if the signed-in person changed while waiting for the token,
+    // this request belongs to a screen that is gone. Do not ask with someone else's sign-in.
+    if (deps.currentOwner && deps.currentOwner() !== asked) throw new ApiError('http', 'signed-in person changed');
     let res: Response;
     try {
       res = await call(path, { headers: { Authorization: `Bearer ${token}` } });

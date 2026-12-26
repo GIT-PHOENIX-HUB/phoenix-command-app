@@ -147,67 +147,84 @@ export class Outbox {
       res.stopped = 'auth';
     } else {
       // Loop on the live list so entries added while sending go out in the same run.
-      for (;;) {
-        // Someone else may have signed in on this phone while the last entry was on its way.
-        // Their sign-in must never carry this person's entries: stop this run at once.
-        if (this.deps.ownerId() !== owner) {
-          res.stopped = 'auth';
-          break;
-        }
-        const next = this.entries.find((e) => e.state === 'queued' && e.ownerId === owner);
-        if (!next) break;
-        // Another tab may have sent it already: trust what is stored.
-        const stored = await this.deps.store.get<OutboxEntry>('outbox', next.id);
-        if (!stored) {
-          this.entries = this.entries.filter((e) => e.id !== next.id);
-          continue;
-        }
-        if (stored.state !== 'queued') {
-          this.replace(stored);
-          continue;
-        }
-        if (stored.holdUntil && stored.holdUntil > this.now()) {
-          // Still being completed (e.g. waiting a moment for a location fix). Keep order: wait.
-          res.held = true;
-          break;
-        }
-        const blob = stored.hasBlob ? await this.deps.store.get<Blob>('blobs', stored.id) : undefined;
-        let result: SendResult;
-        try {
-          result = await this.deps.send(stored, blob);
-        } catch (err) {
-          result = { ok: false, reason: 'network', message: String((err as Error)?.message ?? err) };
-        }
-        const updated: OutboxEntry = { ...stored, attempts: stored.attempts + 1 };
-        if (result.ok) {
-          updated.state = 'sent';
-          updated.sentAt = this.now();
-          updated.duplicate = result.duplicate || undefined;
-          updated.lastError = undefined;
-          await this.deps.store.put('outbox', updated.id, updated);
-          if (updated.hasBlob) await this.deps.store.del('blobs', updated.id);
-          this.replace(updated);
-          res.sent++;
-          continue;
-        }
-        updated.lastError = result.message ?? result.reason;
-        if (result.reason === 'rejected') {
-          updated.state = 'rejected';
-          await this.deps.store.put('outbox', updated.id, updated);
-          this.replace(updated);
-          res.rejected++;
-          continue;
-        }
-        await this.deps.store.put('outbox', updated.id, updated);
-        this.replace(updated);
-        res.stopped = result.reason;
-        break;
+      // One entry at a time, and never while an entry is being amended (see exclusive()).
+      while (await this.exclusive(() => this.step(owner, res))) {
+        /* next entry */
       }
     }
     res.remaining = this.pending(owner).length;
     this.lastStop = res.stopped;
     this.emit();
     return res;
+  }
+
+  /** Sends the next waiting entry. Returns false when the run should stop. */
+  private async step(owner: string, res: FlushResult): Promise<boolean> {
+    // Someone else may have signed in on this phone while the last entry was on its way.
+    // Their sign-in must never carry this person's entries: stop this run at once.
+    if (this.deps.ownerId() !== owner) {
+      res.stopped = 'auth';
+      return false;
+    }
+    const next = this.entries.find((e) => e.state === 'queued' && e.ownerId === owner);
+    if (!next) return false;
+    // Another tab may have sent it already: trust what is stored.
+    const stored = await this.deps.store.get<OutboxEntry>('outbox', next.id);
+    if (!stored) {
+      this.entries = this.entries.filter((e) => e.id !== next.id);
+      return true;
+    }
+    if (stored.state !== 'queued') {
+      this.replace(stored);
+      return true;
+    }
+    if (stored.holdUntil && stored.holdUntil > this.now()) {
+      // Still being completed (e.g. waiting a moment for a location fix). Keep order: wait.
+      res.held = true;
+      return false;
+    }
+    const blob = stored.hasBlob ? await this.deps.store.get<Blob>('blobs', stored.id) : undefined;
+    let result: SendResult;
+    try {
+      result = await this.deps.send(stored, blob);
+    } catch (err) {
+      result = { ok: false, reason: 'network', message: String((err as Error)?.message ?? err) };
+    }
+    const updated: OutboxEntry = { ...stored, attempts: stored.attempts + 1 };
+    if (result.ok) {
+      updated.state = 'sent';
+      updated.sentAt = this.now();
+      updated.duplicate = result.duplicate || undefined;
+      updated.lastError = undefined;
+      await this.deps.store.put('outbox', updated.id, updated);
+      if (updated.hasBlob) await this.deps.store.del('blobs', updated.id);
+      this.replace(updated);
+      res.sent++;
+      return true;
+    }
+    updated.lastError = result.message ?? result.reason;
+    if (result.reason === 'rejected') {
+      updated.state = 'rejected';
+      await this.deps.store.put('outbox', updated.id, updated);
+      this.replace(updated);
+      res.rejected++;
+      return true;
+    }
+    await this.deps.store.put('outbox', updated.id, updated);
+    this.replace(updated);
+    res.stopped = result.reason;
+    return false;
+  }
+
+  /**
+   * Runs fn alone: sending an entry and amending an entry never overlap, so an amend can
+   * never be written over an entry that was sent in between its check and its write.
+   */
+  private gate: Promise<unknown> = Promise.resolve();
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.gate.then(fn, fn);
+    this.gate = run.catch(() => undefined);
+    return run;
   }
 
   private replace(e: OutboxEntry) {
@@ -229,7 +246,11 @@ export class Outbox {
    * Complete an entry that was added on hold, then release it.
    * Does nothing if the hold already ran out and the entry may have been sent.
    */
-  async amend<K extends EntryKind>(id: string, patch: Partial<PayloadByKind[K]>): Promise<boolean> {
+  amend<K extends EntryKind>(id: string, patch: Partial<PayloadByKind[K]>): Promise<boolean> {
+    return this.exclusive(() => this.amendNow<K>(id, patch));
+  }
+
+  private async amendNow<K extends EntryKind>(id: string, patch: Partial<PayloadByKind[K]>): Promise<boolean> {
     const stored = await this.deps.store.get<OutboxEntry>('outbox', id);
     if (!stored || stored.state !== 'queued' || !stored.holdUntil || stored.holdUntil <= this.now()) {
       return false;
@@ -241,9 +262,13 @@ export class Outbox {
   }
 
   /** Release a hold without changing the entry. */
-  async release(id: string): Promise<void> {
+  release(id: string): Promise<void> {
+    return this.exclusive(() => this.releaseNow(id));
+  }
+
+  private async releaseNow(id: string): Promise<void> {
     const stored = await this.deps.store.get<OutboxEntry>('outbox', id);
-    if (!stored || !stored.holdUntil) return;
+    if (!stored || stored.state !== 'queued' || !stored.holdUntil) return;
     const updated: OutboxEntry = { ...stored, holdUntil: undefined };
     await this.deps.store.put('outbox', id, updated);
     this.replace(updated);

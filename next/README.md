@@ -51,7 +51,7 @@ To see it work with no signal: in Chrome's developer tools choose Network → Of
 ## Tests
 
 ```
-npm test            # 91 unit tests
+npm test            # 93 unit tests
 npm run demo        # builds; leave it or stop it
 npm run e2e         # 25 walk-throughs in Chromium at phone size (needs the build)
 npm run screenshots # retakes docs/screenshots/
