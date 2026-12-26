@@ -136,3 +136,12 @@ export function requestRoute(requests: RequestRecord[], asked: Problem | 'answer
   if (requests.some((request) => request.state === 'waiting' && request.problem?.kind === 'missing')) return 'none';
   return requests.some((request) => request.state === 'stored') ? 'open' : 'unknown';
 }
+
+/**
+ * What the office just answered on the requests route, for `requestRoute`. An
+ * answer that is not live says nothing about whether a request can go.
+ */
+export function routeAsked(reading: { status: string; data: { known: boolean } | null; problem: Problem | null }): Problem | 'answered' | null {
+  if (reading.status === 'problem') return reading.problem;
+  return reading.status === 'ready' && reading.data?.known ? 'answered' : null;
+}

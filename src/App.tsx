@@ -40,7 +40,7 @@ import type { Display } from './state/browser.ts';
 import { useDraft } from './state/useDraft.ts';
 import { useField } from './state/useField.ts';
 import { useRequestDraft } from './state/useRequestDraft.ts';
-import { requestRoute, unreadAnswers } from './field/requests.ts';
+import { requestRoute, routeAsked, unreadAnswers } from './field/requests.ts';
 
 const Entry: React.FC = () => {
   const { t } = useLanguage();
@@ -143,8 +143,8 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
   const [me] = useReading(async () => gateway.me(await getToken()), [person.id, signedIn]);
   const role = me.status === 'ready' && me.data.known ? me.data.items[0]?.role ?? null : null;
   // Asked when the app opens, so a worker is told before writing a request that the office cannot take one.
-  const [requestsAsked] = useReading(async () => { await gateway.myAnswers(await getToken()); }, [person.id, signedIn]);
-  const route = requestRoute(field.requests, requestsAsked.status === 'problem' ? requestsAsked.problem : requestsAsked.status === 'ready' ? 'answered' : null);
+  const [requestsAsked] = useReading(async () => gateway.myAnswers(await getToken()), [person.id, signedIn]);
+  const route = requestRoute(field.requests, routeAsked(requestsAsked));
   const goals = useGoals(person.id);
   const requestDraft = useRequestDraft(person.id);
   const [askView, setAskView] = useState<AskView>('need');

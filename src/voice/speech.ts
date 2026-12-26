@@ -43,7 +43,7 @@ export function speechParts(text: string, max = 200): string[] {
   for (const sentence of clean.match(/[^.!?:;]+[.!?:;]*/g) ?? [clean]) {
     const piece = sentence.trim();
     if (piece.length <= max) add(piece);
-    else for (const word of piece.split(' ')) add(word.length > max ? word.slice(0, max) : word);
+    else for (const word of piece.split(' ')) for (let from = 0; from < word.length; from += max) add(word.slice(from, from + max));
   }
   if (part) parts.push(part);
   return parts;

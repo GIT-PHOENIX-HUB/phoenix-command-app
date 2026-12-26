@@ -8,7 +8,7 @@ Branch `claude/command-app-one`. Eight findings of the independent review of thi
 
 | Check | Command | Result |
 |---|---|---|
-| Types, lint, tests | `npm run check` | clean, 262 tests passed |
+| Types, lint, tests | `npm run check` | clean, 264 tests passed |
 | Real requests, against the gateway's field-records pull request (#163) at `6854fe5`, on this machine | `npm run test:live` | 23 passed, 2 of them named "NOT YET" for what the gateway does not do |
 | Every screen in a browser | `npm run test:screens` | 20 walks of 17 screens, then the eight fixes at 390 px with touch, in English and in Spanish |
 | The full browser walk, against the same gateway code | `tests/browser/walk.js` | 6 views, 32 screens each |

@@ -81,7 +81,7 @@ test('long text is read in pieces that end at a sentence or a word', () => {
   assert.ok(long.length > 1);
   for (const part of long) assert.ok(part.length <= 40 && !part.startsWith(' ') && !part.endsWith(' '));
   assert.equal(long.join(' '), `${'word '.repeat(30)}end.`);
-  assert.deepEqual(speechParts('x'.repeat(90), 40), ['x'.repeat(40)], 'one endless word is cut, not looped on');
+  assert.deepEqual(speechParts('x'.repeat(90), 40), ['x'.repeat(40), 'x'.repeat(40), 'x'.repeat(10)], 'one endless word is read whole, in pieces');
 });
 
 test('the screens without a tab have addresses, and sit under More', () => {
@@ -91,4 +91,11 @@ test('the screens without a tab have addresses, and sit under More', () => {
   }
   assert.equal(screenFrom('?screen=knowledgebuilder'), 'learn', 'the address pull request #1 used');
   for (const tab of ['home', 'clock', 'log', 'ask', 'more']) assert.equal(tabOf(tab), tab);
+});
+
+test('a word longer than a piece is read whole, in pieces, and never cut short', () => {
+  const long = 'x'.repeat(450);
+  const parts = speechParts(`Before ${long} after.`, 200);
+  assert.equal(parts.join('').replace(/ /g, ''), `Before${long}after.`);
+  assert.ok(parts.every((part) => part.length <= 200));
 });

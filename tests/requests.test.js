@@ -7,7 +7,7 @@ import {
 } from '../src/api/proposed-requests.ts';
 import { fileCount, sendAttachments, sendsToRetry } from '../src/field/attachments.ts';
 import { sendWaiting } from '../src/field/outbox.ts';
-import { emptyRequest, requestFrom, requestNeeds, requestRoute, stepOf, unreadAnswers, withAnswers } from '../src/field/requests.ts';
+import { emptyRequest, requestFrom, requestNeeds, requestRoute, routeAsked, stepOf, unreadAnswers, withAnswers } from '../src/field/requests.ts';
 import { translate } from '../src/i18n/text.ts';
 import { briefToSpeech, composeBrief, inboxOrder } from '../src/office/brief.ts';
 import { JOB_A, chainLock, listOf } from './helpers.js';
@@ -245,4 +245,12 @@ test('whether the office can take a request is known before the form is filled i
   assert.equal(requestRoute([record({ state: 'waiting', problem: noRoute })], null), 'none', 'an earlier request already met the missing route');
   assert.equal(requestRoute([record({ state: 'stored', officeId: 'request_1' })], noRoute), 'none', 'the newest answer counts');
   assert.equal(requestRoute([record({ state: 'stored', officeId: 'request_1' })], null), 'open');
+});
+
+test('an answer on the requests route that is not live opens nothing', () => {
+  assert.equal(routeAsked({ status: 'ready', data: { known: false }, problem: null }), null, 'answered without live data: nothing is claimed');
+  assert.equal(routeAsked({ status: 'ready', data: { known: true }, problem: null }), 'answered');
+  assert.equal(routeAsked({ status: 'loading', data: null, problem: null }), null);
+  const noRoute = new GatewayProblem({ kind: 'missing', status: 404 }).problem;
+  assert.equal(routeAsked({ status: 'problem', data: null, problem: noRoute }), noRoute);
 });
