@@ -8,7 +8,7 @@ import type { PunchAtOffice } from '../api/contracts.ts';
 import { LONG_MS, counted, hoursBetween, isNote, stretches } from './timeclock.ts';
 import type { Stretch } from './timeclock.ts';
 import type { JobRef, Punch, PunchReason } from './types.ts';
-import { dayStart } from './worktime.ts';
+import { dayKey, dayStart } from './worktime.ts';
 
 const MINUTE_MS = 60_000;
 
@@ -96,8 +96,10 @@ export interface ShownHours {
   between(start: Date, end: Date): number;
   /** What the punches on this phone come to by themselves. */
   here(start: Date, end: Date): number;
-  /** On some day between the two they are a minute or more apart. */
+  /** On some day between the two they are a minute or more apart, and not only because another phone has that day's punches. */
   differs(start: Date, end: Date): boolean;
+  /** On some day between the two the office counts hours from punches this phone does not have, and changed none of them. */
+  elsewhere(start: Date, end: Date): boolean;
   /** This phone's own stretches, which carry the marks "Needs a look". */
   own: Stretch[];
 }
@@ -107,19 +109,52 @@ export function shownHours(punches: Punch[], listed: PunchAtOffice[] | null, now
   const office = listed ? officeStretches(punches, listed, now) : own;
   const here = (start: Date, end: Date) => hoursBetween(own, start, end);
   const between = (start: Date, end: Date) => hoursBetween(office, start, end);
-  return {
-    between,
-    here,
-    own,
-    differs(start, end) {
-      if (office === own) return false;
-      for (let day = start; day < end; day = dayStart(day, 1)) {
-        const next = dayStart(day, 1);
-        if (Math.abs(between(day, next) - here(day, next)) * 60 * MINUTE_MS >= MINUTE_MS) return true;
-      }
-      return false;
-    },
+  const days = (punches: { at: string }[]) => new Set(punches.map((punch) => dayKey(new Date(punch.at))));
+  const ownDays = days(counted(punches));
+  const touched = days((listed ?? []).filter((punch) => punch.change !== null || punch.void || !punch.counts || !punch.startCounts));
+  /** The days on which the two are a minute or more apart: `plain` for those where the reason is only another phone's punches. */
+  const apart = (start: Date, end: Date, plain: boolean): boolean => {
+    if (office === own) return false;
+    for (let day = start; day < end; day = dayStart(day, 1)) {
+      const next = dayStart(day, 1);
+      if (Math.abs(between(day, next) - here(day, next)) * 60 * MINUTE_MS < MINUTE_MS) continue;
+      const key = dayKey(day);
+      if (plain === (here(day, next) === 0 && !ownDays.has(key) && !touched.has(key))) return true;
+    }
+    return false;
   };
+  return { between, here, own, differs: (start, end) => apart(start, end, false), elsewhere: (start, end) => apart(start, end, true) };
+}
+
+/** Why the office does not simply count a punch, or a shift. */
+export type DoubtReason = 'open' | 'held' | 'missed' | 'clock';
+
+/** A punch on the office's list that it holds, does not count or doubts, from whichever phone, or a shift nobody ended. */
+export interface OfficeDoubt {
+  id: string;
+  at: string;
+  why: DoubtReason;
+}
+
+/**
+ * What stands against "every punch is clean" on the office's own list. A punch
+ * the office set aside is settled, and so is a doubt about a time once the
+ * office gave or confirmed that time.
+ */
+export function officeDoubts(punches: Punch[], listed: PunchAtOffice[] | null, now: Date): OfficeDoubt[] {
+  if (!listed) return [];
+  const found: OfficeDoubt[] = [];
+  for (const { id, at, look, strong, ends, counts, startCounts, void: aside } of listed) {
+    if (aside) continue;
+    const held = !counts || !startCounts;
+    if (held || (strong && !ends)) found.push({ id, at, why: look ?? 'held' });
+  }
+  const doubted = new Set(found.map((doubt) => doubt.at));
+  for (const { open, from, to, punchedTo } of officeStretches(punches, listed, now)) {
+    const at = from.toISOString();
+    if (open && to.getTime() === from.getTime() && punchedTo > from && !doubted.has(at)) found.push({ id: `open:${at}`, at, why: 'open' });
+  }
+  return found.sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
 }
 
 /** A punch the office set aside, corrected or added. */

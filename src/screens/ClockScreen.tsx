@@ -11,17 +11,18 @@ import MissedPunch from '../components/MissedPunch';
 import { Button, Card, CopyButton, HandIn, HandInPunches, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
 import { cleanJob, jobName } from '../field/job.ts';
 import { lateOnDay } from '../field/late.ts';
-import { officeChanges, shownHours } from '../field/officehours.ts';
+import { officeChanges, officeDoubts, shownHours } from '../field/officehours.ts';
 import type { OfficeChange } from '../field/officehours.ts';
 import { beganEarlier, breakNeedsAnswer, needsLook, notTakenYet, weekDays } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { JobRef, Punch } from '../field/types.ts';
 import { dayStart, weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
-import { punchText, REASON_TEXT } from '../i18n/record.ts';
+import { DOUBT_TEXT, punchText, REASON_TEXT } from '../i18n/record.ts';
 import type { TextKey } from '../i18n/translations.ts';
 import { useNow } from '../state/browser.ts';
 import type { Field } from '../state/useField.ts';
+import { useShown } from '../state/useShown.ts';
 
 export const STATUS_TEXT: Record<ClockState['status'], TextKey> = { out: 'clock.out', in: 'clock.in', break: 'clock.break' };
 
@@ -30,20 +31,15 @@ export const notSaved = (field: Field): Punch | null => field.unkept.filter((pun
 
 export const ClockFace: React.FC<{ state: ClockState; unsaved?: Punch | null }> = ({ state, unsaved = null }) => {
   const { t, format } = useLanguage();
-  if (unsaved) {
-    return (
-      <div className="face face-unsaved">
-        <p className="face-status">{t('clock.notSaved')}</p>
-        <p className="face-job">{t(REASON_TEXT[unsaved.reason])}: {format.dayTime(unsaved.at)}</p>
-        <p>{t('clock.notSavedHelp')}</p>
-      </div>
-    );
-  }
+  // Always three lines of one height, so the buttons below never move. What does not fit is said in full below them.
+  const job = unsaved ? `${t(REASON_TEXT[unsaved.reason])}: ${format.dayTime(unsaved.at)}` : state.job ? jobName(state.job) : '';
+  const since = !unsaved && state.since && state.status !== 'out'
+    ? t('clock.since', { time: breakNeedsAnswer(state, new Date()) || beganEarlier(state, new Date()) ? format.dayTime(state.since) : format.time(state.since) }) : '';
   return (
-    <div className={`face face-${state.status}`}>
-      <p className="face-status">{t(STATUS_TEXT[state.status])}</p>
-      {state.job && <p className="face-job">{jobName(state.job)}</p>}
-      {state.since && state.status !== 'out' && <p>{t('clock.since', { time: breakNeedsAnswer(state, new Date()) || beganEarlier(state, new Date()) ? format.dayTime(state.since) : format.time(state.since) })}</p>}
+    <div className={`face face-${unsaved ? 'unsaved' : state.status}`}>
+      <p className="face-status">{t(unsaved ? 'clock.notSaved' : STATUS_TEXT[state.status])}</p>
+      <p className="face-job">{job || '\u00a0'}</p>
+      <p className="face-since">{since || '\u00a0'}</p>
     </div>
   );
 };
@@ -123,6 +119,9 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, way, schedule, schedul
     const next = dayStart(day.date, 1);
     return { ...day, here: day.hours, hours: shown.between(day.date, next), differs: shown.differs(day.date, next) };
   });
+  const doubts = officeDoubts(field.punches, field.listed, now);
+  /** Why the office does not simply count that day, each reason once. */
+  const doubtsOn = (day: Date) => [...new Set(doubts.filter(({ at }) => dayStart(new Date(at)).getTime() === day.getTime()).map(({ why }) => why))];
   const monday = weekStart(now);
   // In the order they were pressed. A changed clock can give one an earlier time than the one before it.
   const firstThisWeek = field.punches.findIndex((punch) => new Date(punch.at) >= monday);
@@ -139,6 +138,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, way, schedule, schedul
   const changeText = ({ change, at }: OfficeChange) => t(CHANGE_TEXT[change], { hours: dayHours(new Date(at)) });
   const oldBreak = breakNeedsAnswer(state, now);
   const earlier = beganEarlier(state, now);
+  const held = useShown(field, 'on-clock', String(oldBreak));
 
   const press = async (action: ClockAction, onJob?: JobRef | null) => {
     if (await field.press(action, onJob)) {
@@ -163,11 +163,9 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, way, schedule, schedul
   return (
     <div className="screen">
       <h1>{t('clock.title')}</h1>
-      <HandInPunches punches={field.punches} now={now} calm={false} />
-      <div className="columns">
-        <Card className="clock-card">
+      <div className="columns" onClickCapture={held}>
+        <Card className={`clock-card${field.settling ? ' settling' : ''}`}>
           <ClockFace state={state} unsaved={notSaved(field)} />
-          <ClockNotes field={field} now={now} />
 
           {state.status === 'out' && (
             <>
@@ -209,7 +207,6 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, way, schedule, schedul
 
           {state.status === 'in' && !moving && !fresh && (
             <>
-              {earlier && <h2>{t('clock.stillWorking')}</h2>}
               <Button big onClick={() => void press('break')}>
                 <Coffee size={22} aria-hidden="true" /> {t('clock.takeBreak')}
               </Button>
@@ -219,14 +216,6 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, way, schedule, schedul
               <ConfirmButton look="primary" again={t('home.tapAgainOut')} onConfirm={() => void press('stop')}>
                 <LogOut size={22} aria-hidden="true" /> {t('clock.stop')}
               </ConfirmButton>
-              {earlier && (
-                <>
-                  <h2>{t('clock.restartTitle')}</h2>
-                  <Button big onClick={() => { setFresh(true); setJob(null); }}>
-                    <Sunrise size={22} aria-hidden="true" /> {t('clock.forgotOut')}
-                  </Button>
-                </>
-              )}
             </>
           )}
 
@@ -259,8 +248,18 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, way, schedule, schedul
             </>
           )}
           <MissedPunch field={field} />
-          <p className="help">{t('clock.privacy')}</p>
+          {state.status === 'in' && !moving && !fresh && earlier && (
+            <>
+              <h2>{t('clock.restartTitle')}</h2>
+              <Button big onClick={() => { setFresh(true); setJob(null); }}>
+                <Sunrise size={22} aria-hidden="true" /> {t('clock.forgotOut')}
+              </Button>
+            </>
+          )}
           {way}
+          <ClockNotes field={field} now={now} />
+          <HandInPunches punches={field.punches} now={now} calm={false} />
+          <p className="help">{t('clock.privacy')}</p>
           {notTakenYet(field.punches, now).length === 0 && <HandIn records={field.punches} kind="clock" />}
         </Card>
 
@@ -274,6 +273,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, way, schedule, schedul
                   <strong>{day.ahead ? '' : format.hours(day.hours)}</strong>
                   {day.late && <LateLine />}
                   {day.differs && <span className="office-line">{t('office.dayDiffers', { hours: format.hours(day.here) })}</span>}
+                  {doubtsOn(day.date).map((why) => <span key={why} className="office-line">{t(DOUBT_TEXT[why])}</span>)}
                 </li>
               ))}
               <li className="week-total">
@@ -285,7 +285,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, way, schedule, schedul
             {field.officeWord === 'unreached' && <Message tone="info">{t('office.unreached')}</Message>}
             {looks > 0 && <Message tone="warn">{t('look.help')}</Message>}
             <LateNote late={late} />
-            <p className="help">{t(days.some((day) => day.differs) ? 'office.differs' : 'home.countedHere')}</p>
+            <p className="help">{t(days.some((day) => day.differs) ? 'office.differs' : shown.elsewhere(monday, dayStart(monday, 7)) ? 'office.counted' : 'home.countedHere')}</p>
           </Card>}
 
           <Card title={t(signedIn ? 'clock.punches' : 'unsigned.punches')}>

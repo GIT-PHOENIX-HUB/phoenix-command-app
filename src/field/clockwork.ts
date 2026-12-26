@@ -17,17 +17,22 @@ import type { Lock, RecordList } from './store.ts';
 import { ClockRuleError, THAWED, freezePunch, leftOpenHere, markClock, notesOwed, officeKeepsFailing, punchFor, retryAfter } from './timeclock.ts';
 import type { ClockAction, ClockState } from './timeclock.ts';
 import type { Claim, JobRef, OpenShift, Punch } from './types.ts';
+import { dayKey, dayStart } from './worktime.ts';
 import { CLAIM_WAIT_MS, answerPunch, heldPunches, officeKeepsMark, releaseHeld, shownPunches, shownState, toConfirm } from './unsigned.ts';
 
-/** `place_denied` and `place_failed` only tell the worker how the punch went. They stop nothing. */
-export type Notice = ClockRuleError['code'] | 'device_full' | 'place_denied' | 'place_failed';
+/**
+ * `place_denied` and `place_failed` only tell the worker how the punch went. They stop nothing. `not_taken`: the buttons had
+ * just changed by themselves, so the press was not aimed at the one it landed on. See steady.ts.
+ */
+export type Notice = ClockRuleError['code'] | 'device_full' | 'place_denied' | 'place_failed' | 'not_taken';
 
 export interface ClockGateway {
   sendPunch(punch: Punch, token: string): Promise<WriteReceipt>;
   clockStatus(token: string): Promise<ClockStatus>;
   keepsSignInMark(token: string): Promise<boolean | null>;
   punchAtOffice(punch: Punch, token: string): Promise<OfficeRecord | null>;
-  punchesAtOffice(token: string): Promise<PunchAtOffice[] | null>;
+  /** The worker's punches from the day `from` on. Null when the office did not answer about all of those days. */
+  punchesAtOffice(token: string, from: string): Promise<PunchAtOffice[] | null>;
 }
 
 export interface ClockworkOptions {
@@ -70,6 +75,8 @@ export interface ClockView {
   leftOpen: OpenShift[];
   /** The office's own list of the worker's punches, as it was last read or as the device kept it. Null without a sign-in, or when there is none. */
   listed: PunchAtOffice[] | null;
+  /** The first day that list was asked about, as `dayKey` gives it. Null for a list the device kept from an earlier time. */
+  listedFrom: string | null;
   word: OfficeWord;
   /** Punches the office says were sent late, from this phone and, for a signed-in worker, from any other. */
   late: LatePunch[];
@@ -90,6 +97,8 @@ export interface Clockwork {
   keepAgain(): Promise<boolean>;
   sendAgain(id: string): Promise<void>;
   sendUnstored(): Promise<void>;
+  /** The worker signed out, or the screen is gone: no answer that is still on its way is used or kept. */
+  stop(): void;
   view(): ClockView;
 }
 
@@ -99,14 +108,11 @@ const basisOf = (punches: Punch[]): string => punches.map((punch) => `${punch.id
 /** The office's list of punches is long, so it is read again only after this, or when something changed. */
 const LIST_AGE_MS = 10 * 60_000;
 
-/** The office gives the last two weeks. What it said of older punches is kept for the weeks "Where I stand" counts. */
-const LISTED_DAYS_MS = 13 * 86_400_000;
-const KEPT_DAYS_MS = 35 * 86_400_000;
-function withOlder(before: PunchAtOffice[], read: PunchAtOffice[], now: Date): PunchAtOffice[] {
-  const ids = new Set(read.map((punch) => punch.id));
-  const age = (punch: PunchAtOffice) => now.getTime() - Date.parse(punch.at);
-  return [...before.filter((punch) => !ids.has(punch.id) && age(punch) > LISTED_DAYS_MS && age(punch) < KEPT_DAYS_MS), ...read];
-}
+/**
+ * The office is asked about this many days before today, by the phone's own clock: the four weeks "Where I stand"
+ * counts, and a week to spare. Without a day the office gives two weeks, and a correction to an older punch is not seen.
+ */
+export const LISTED_DAYS = 35;
 
 /** A punch as the office holds it, written over the phone's copy, so the phone says what the office has. */
 const asAtOffice = (record: OfficeRecord): Partial<Punch> => ({
@@ -139,10 +145,14 @@ export function clockwork(options: ClockworkOptions): Clockwork {
   /** Whether the office answered when it was last asked, about the clock and about the list. */
   let reached: boolean | null = null;
   /** The office's own list of this worker's punches, and what the clock looked like when it was read. */
-  let listed: { punches: PunchAtOffice[]; basis: string; at: number } | null = null;
+  let listed: { punches: PunchAtOffice[]; basis: string; at: number; from: string | null } | null = null;
   const kept = officeList?.read();
   // With no basis, so it is read again as soon as the office can be asked.
-  if (kept) listed = { punches: kept, basis: '', at: 0 };
+  if (kept) listed = { punches: kept, basis: '', at: 0, from: null };
+  /** Every question to the office has a number, and an answer to an earlier one than the last that was settled is dropped. */
+  let questions = 0;
+  let settled = 0;
+  let stopped = false;
 
   const change = (work: (punches: Punch[]) => Punch[]) => list.update(work, { carry: true });
   const freshOffice = (punches: Punch[]): ClockStatus | null => (
@@ -162,21 +172,21 @@ export function clockwork(options: ClockworkOptions): Clockwork {
     return officeKeepsMark(punches, marksKept);
   };
 
-  const readList = async (status: ClockStatus, basis: string): Promise<boolean> => {
+  /** The office's list as it stands for this answer about the clock: the one in hand, a new one, or null when it could not be read. */
+  const readList = async (status: ClockStatus, basis: string): Promise<NonNullable<typeof listed> | null> => {
     const { status: is, since, inId, onHold, leftOpen, weekHours } = status;
+    const asked = now();
+    const from = dayKey(dayStart(asked, -LISTED_DAYS));
     // While the worker is on the clock the hours grow by themselves.
-    const seen = JSON.stringify([basis, is, since, inId, onHold, leftOpen, is === 'in' ? null : weekHours]);
-    const age = listed === null ? Infinity : now().getTime() - listed.at;
-    if (listed?.basis === seen && age >= 0 && age < LIST_AGE_MS) return true;
+    const seen = JSON.stringify([basis, is, since, inId, onHold, leftOpen, is === 'in' ? null : weekHours, from]);
+    const age = listed === null ? Infinity : asked.getTime() - listed.at;
+    if (listed?.basis === seen && age >= 0 && age < LIST_AGE_MS) return listed;
     try {
-      const punches = await gateway.punchesAtOffice(await quietToken());
-      if (!punches) return false;
-      listed = { punches: withOlder(listed?.punches ?? [], punches, now()), basis: seen, at: now().getTime() };
-      officeList?.write(listed.punches);
-      return true;
+      const punches = await gateway.punchesAtOffice(await quietToken(), from);
+      return punches && { punches, basis: seen, at: asked.getTime(), from };
     } catch {
       // No signal: the phone goes by the list it kept and by its own punches.
-      return false;
+      return null;
     }
   };
 
@@ -276,19 +286,28 @@ export function clockwork(options: ClockworkOptions): Clockwork {
     },
 
     async readOffice() {
-      if (!signedIn()) return;
+      if (!signedIn() || stopped) return;
+      const question = questions += 1;
       const basis = basisOf(list.read());
+      let status: ClockStatus | null = null;
+      let read: NonNullable<typeof listed> | null = null;
       try {
-        const status = await gateway.clockStatus(await quietToken());
-        if (!status.known) reached = false;
-        else {
-          office = { status, basis };
-          officeAnsweredAt = now().getTime();
-          reached = await readList(status, basis);
-        }
+        status = await gateway.clockStatus(await quietToken());
+        if (status.known) read = await readList(status, basis);
       } catch {
-        reached = false;
         // No such route yet, or no signal: the phone goes by its own punches, as the screen says.
+      }
+      // A later question was settled while this one was on its way, so this answer is the older one.
+      if (stopped || question < settled) return;
+      settled = question;
+      if (status?.known) {
+        office = { status, basis };
+        officeAnsweredAt = now().getTime();
+      }
+      reached = read !== null;
+      if (read && read !== listed) {
+        listed = read;
+        officeList?.write(read.punches, read.at);
       }
       if (await learnMark() && heldPunches(list.read()).length > 0) await change(releaseHeld);
     },
@@ -311,6 +330,10 @@ export function clockwork(options: ClockworkOptions): Clockwork {
       await change((all) => all.map((punch) => (punch.state === 'received' ? { ...punch, state: 'waiting' as const } : punch)));
     },
 
+    stop() {
+      stopped = true;
+    },
+
     view() {
       const all = list.read();
       const who = visit();
@@ -326,6 +349,7 @@ export function clockwork(options: ClockworkOptions): Clockwork {
         office: who === null ? office?.status ?? null : null,
         leftOpen: who !== null ? [] : status ? status.leftOpen : leftOpenHere(all),
         listed: who === null ? listed?.punches ?? null : null,
+        listedFrom: who === null ? listed?.from ?? null : null,
         word: who !== null || reached === null ? 'waiting' : !reached ? 'unreached' : status ? 'current' : 'waiting',
         late: latePunches(punches, who === null ? listed?.punches ?? null : null),
       };

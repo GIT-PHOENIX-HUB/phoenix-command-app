@@ -97,6 +97,12 @@ export function createStandIn({ connected = false } = {}) {
     lastPunch: null,
     /** By path: how many milliseconds an answer takes, or a function that says so each time. */
     slow: {},
+    /** What the office says of the worker's clock, when it is not what the last punch here says: a shift from another phone. */
+    clock: null,
+    /** The punch the office has last, when it refuses the next one because of it. */
+    refuses: null,
+    /** How far the office's clock is from this machine's, for a browser that is given another time. */
+    clockOff: 0,
   };
 
   const server = createServer(async (request, response) => {
@@ -143,7 +149,7 @@ export function createStandIn({ connected = false } = {}) {
     }
 
     if (!signedIn) return problem(401, 'UNAUTHORIZED', 'Sign in');
-    const now = new Date().toISOString();
+    const now = new Date(Date.now() + state.clockOff).toISOString();
     const scaffold = (body) => ({ _readiness: 'scaffold', _scaffold: true, ...body });
     const { connected: all } = state;
     if (path === '/v1/timeclock' && request.method === 'POST') {
@@ -152,6 +158,7 @@ export function createStandIn({ connected = false } = {}) {
       if (!all) return answer(200, scaffold({ action: sent.action, user: 'sample.tech@example.test' }));
       const had = state.punches.find((each) => each.client_id === sent.client_id);
       if (had) return answer(200, live({ ...had.answer, repeat: true }));
+      if (state.refuses) return answer(409, { error: { code: 'STATE_MISMATCH', message: 'Made-up refusal', request_id: next('stand-in'), context: { last: state.refuses } } });
       const held = sent.without_sign_in === 'not_mine' || sent.without_sign_in === 'not_asked';
       if (!held) state.lastPunch = sent;
       const flags = [typeof sent.lat === 'number' ? '' : 'no_place', sent.without_sign_in ? 'without_sign_in' : '', held ? sent.without_sign_in : ''].filter(Boolean);
@@ -211,13 +218,14 @@ export function createStandIn({ connected = false } = {}) {
     }
     if (path === '/v1/files/file') return answer(200, { content: `# Sample sheet\n\n${SAMPLE}`, size: 42 });
 
+    if (all && path === '/v1/timeclock/status' && state.clock) return answer(200, live({ today_hours: 0, week_hours: 0, on_hold: 0, left_open: [], ...state.clock }));
     if (all && path === '/v1/timeclock/status') {
       const last = state.lastPunch;
       const on = last?.action === 'in';
       return answer(200, live({ status: on ? 'in' : 'out', since: last?.punched_at ?? null, job_id: on ? last.job_id ?? null : null, in_client_id: on ? last.client_id : null, today_hours: 0, week_hours: 0, on_hold: 0 }));
     }
     if (all && path === '/v1/timeclock/punches') {
-      return answer(200, live({ punches: state.punches.map((each) => ({ punch_id: each.answer.punch_id, flags: each.answer.flags, on_hold: each.answer.on_hold, sent: each.sent })) }));
+      return answer(200, live({ from: url.searchParams.get('from') ?? workDay(), punches: state.punches.map((each) => ({ punch_id: each.answer.punch_id, flags: each.answer.flags, on_hold: each.answer.on_hold, sent: each.sent })) }));
     }
     if (all && path === '/v1/me') return answer(200, live({ id: STAND_IN_WORKER.id, name: 'Sample Tech', role: state.role }));
     if (all && path === '/v1/requests/mine') return answer(200, live({ items: state.requests.filter((each) => each.client_id) }));
@@ -244,7 +252,7 @@ export function createStandIn({ connected = false } = {}) {
   return {
     state,
     /** Forgets what earlier walks sent. */
-    reset: () => Object.assign(state, { writes: [], punches: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner', slow: {} }),
+    reset: () => Object.assign(state, { writes: [], punches: [], requests: sampleRequests(), logs: sampleLogs(), lastPunch: null, role: 'owner', slow: {}, clock: null, refuses: null, clockOff: 0 }),
     listen: (port) => new Promise((resolve) => { server.listen(port, '127.0.0.1', () => resolve(server.address().port)); }),
     close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
   };

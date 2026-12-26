@@ -308,11 +308,14 @@ const SENT_REASONS: ReadonlySet<unknown> = new Set<PunchReason>(['shift_start', 
 /**
  * The office's list, from `GET /v1/timeclock/punches`. A job switch is two rows
  * under one id and one punch here. One the office added has no id from a phone
- * and gets one from the office's own. Null when the answer is not live.
+ * and gets one from the office's own. Null when the answer is not live, or does
+ * not cover the days that were asked about.
  */
-export function readPunchesAtOffice(payload: unknown): PunchAtOffice[] | null {
+export function readPunchesAtOffice(payload: unknown, from?: string): PunchAtOffice[] | null {
   const body = (payload ?? {}) as Stamped;
   if (!isLive(body) || !Array.isArray(body.punches)) return null;
+  // Asked about the days from `from` on, the office has to say that its answer starts there or earlier.
+  if (from !== undefined && !(typeof body.from === 'string' && body.from <= from)) return null;
   const found = new Map<string, PunchAtOffice>();
   /** Punches a phone sent a note about later, because its clock was wrong. See `notesOwed` in field/timeclock.ts. */
   const wrongClock = new Set<string>();

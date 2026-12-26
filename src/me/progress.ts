@@ -4,7 +4,8 @@
  * of the worker's punches and the hours it counts. Nothing here is sent to it.
  */
 import type { PunchAtOffice } from '../api/contracts.ts';
-import { officeChanges, shownHours } from '../field/officehours.ts';
+import { officeChanges, officeDoubts, shownHours } from '../field/officehours.ts';
+import type { DoubtReason } from '../field/officehours.ts';
 import { looksBetween } from '../field/timeclock.ts';
 import type { LatePunch } from '../field/late.ts';
 import type { LogRecord, Punch } from '../field/types.ts';
@@ -22,6 +23,10 @@ export interface Progress {
   hours: number;
   /** The office counts other hours on some day than the punches on this device come to. `hours` are the office's. */
   officeDiffers: boolean;
+  /** Some of the `hours` are from punches this phone does not have, and the office changed none of them. */
+  officeElsewhere: boolean;
+  /** The days on which the office holds, does not count or doubts a punch, or has a shift nobody ended, with the reason. */
+  doubts: { day: Date; why: DoubtReason }[];
   /** Days worked that have a log written from this device. */
   daysLogged: number;
   logs: number;
@@ -29,8 +34,9 @@ export interface Progress {
   /** Stretches of time a person still has to look at. */
   looks: number;
   /**
-   * Punches the office says were sent late, does not have yet, holds, set aside, corrected or added, and shifts never
-   * clocked out, from whichever phone. One more while the office has not just been asked, because then nobody knows.
+   * Punches the office says were sent late, does not have yet, holds, doubts, set aside, corrected or added, and shifts
+   * never clocked out, from whichever phone. One more while the office has not just been asked about every day counted
+   * here, because then nobody knows.
    */
   unsure: number;
   goals: GoalCount;
@@ -38,8 +44,10 @@ export interface Progress {
 }
 
 export function progress(
-  { punches, late, onHold = 0, leftOpen = 0, listed = null, asked = true, logs, goals, answers, now, weeks = 4 }: {
-    punches: Punch[]; late: LatePunch[]; onHold?: number; leftOpen?: number; listed?: PunchAtOffice[] | null; asked?: boolean;
+  { punches, late, onHold = 0, leftOpen = 0, listed = null, listedFrom = null, asked = true, logs, goals, answers, now, weeks = 4 }: {
+    punches: Punch[]; late: LatePunch[]; onHold?: number; leftOpen?: number; listed?: PunchAtOffice[] | null;
+    /** The first day the office's list was asked about, as `dayKey` gives it. Null when that is not known. */
+    listedFrom?: string | null; asked?: boolean;
     logs: LogRecord[]; goals: Goal[]; answers: QuizAnswer[]; now: Date; weeks?: number;
   },
 ): Progress {
@@ -53,6 +61,9 @@ export function progress(
   const toKey = dayKey(now);
   const counted = logs.filter((log) => log.form.date >= fromKey && log.form.date <= toKey);
   const logDays = new Set(counted.map((log) => log.form.date));
+  const doubts = officeDoubts(punches, listed, now).filter(inside);
+  const doubtDays = new Map(doubts.map(({ at, why }) => [`${dayKey(new Date(at))} ${why}`, { day: dayStart(new Date(at)), why }]));
+  const wholePeriod = listed === null || (listedFrom !== null && listedFrom <= fromKey);
 
   let daysWorked = 0;
   let daysLogged = 0;
@@ -68,12 +79,14 @@ export function progress(
     daysWorked,
     hours: worked.between(from, end),
     officeDiffers: worked.differs(from, end),
+    officeElsewhere: worked.elsewhere(from, end),
+    doubts: [...doubtDays.values()],
     daysLogged,
     logs: counted.length,
     logsStored: counted.filter((log) => log.state === 'stored').length,
     looks: looksBetween(worked.own, from, end),
     unsure: late.filter(inside).length + notThere.filter(inside).length + officeChanges(punches, listed).filter(inside).length
-      + onHold + leftOpen + Number(!asked),
+      + doubts.length + onHold + leftOpen + Number(!asked || !wholePeriod),
     goals: goalCount(goals, fromKey, toKey),
     quiz: quizScore(answers, from),
   };

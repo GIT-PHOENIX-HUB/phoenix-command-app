@@ -182,7 +182,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
   };
 
   const bar = (part: SyncPart) => <SyncBar field={field} draft={draft.form} online={online} onSignIn={() => void signInToSend()} part={part} />;
-  // On the two screens with the clock's buttons only what needs the worker stays above them.
+  // On the two screens with the clock's buttons nothing that comes and goes stands above them.
   const clocks = screen === 'home' || screen === 'clock';
 
   return (
@@ -193,7 +193,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
         onSettings={() => setSettings(true)}
         unsigned={signedIn ? null : { name: person.name, online, onSignIn: () => void auth.signIn() }}
         answers={unreadAnswers(field.requests, answersRead)}
-        bar={bar(clocks ? 'alerts' : 'all')}
+        bar={clocks ? null : bar('all')}
       >
         {/* On every screen: it is the first thing the worker has to answer after signing in. */}
         <ConfirmPunches field={field} />

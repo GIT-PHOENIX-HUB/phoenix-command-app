@@ -36,7 +36,7 @@ const hours = (punches, listed, now = NOW) => {
   const shown = shownHours(punches, listed, now);
   return [shown.between(...day), shown.here(...day), shown.differs(...day)];
 };
-const clean = (more) => feedback(progress({ punches: DAY, late: [], logs: [], goals: [], answers: [], now: NOW, ...more })).good.includes('cleanClock');
+const clean = (more) => feedback(progress({ punches: DAY, late: [], logs: [], goals: [], answers: [], now: NOW, listedFrom: '2026-11-09', ...more })).good.includes('cleanClock');
 
 test('"Every punch is clean" is not said while a shift is open from another phone, or the office was not just asked', () => {
   const listed = list(row('in', 0), row('out', 8, { action: 'out', inId: 'in' }));
@@ -205,16 +205,14 @@ test('a correction that changes the week is read at once while the worker is off
   assert.equal(phone.asked, 2);
 });
 
-test('what the office did to a punch is remembered after its list has passed on, for the weeks that are shown', async () => {
+test('the list is the office\'s answer for the weeks that are shown, and nothing older is kept beside it', async () => {
   const { work, office, world } = app({ storage: stored(), office: { rows: ROWS } });
   await work.readOffice();
+  assert.deepEqual(work.view().listed.map(({ id }) => id), ['in', 'out']);
   office.rows = [];
   world.now += 14 * 24 * HOUR;
   await work.readOffice();
-  assert.deepEqual(work.view().listed.map(({ id }) => id), ['in', 'out']);
-  world.now += 22 * 24 * HOUR;
-  await work.readOffice();
-  assert.deepEqual(work.view().listed, []);
+  assert.deepEqual(work.view().listed, [], 'the office was asked about these days again, and that is its answer');
 });
 
 test('a kept list from before this version is not used', () => {

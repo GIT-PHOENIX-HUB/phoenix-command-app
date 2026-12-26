@@ -18,7 +18,7 @@ const REST_MS = 3_200;
 const LOAD_MS = 900;
 
 /** Watches the top and the height of the buttons with these words, counted from the top of the page. */
-const watch = (page, names) => page.evaluate((wanted) => {
+export const watch = (page, names) => page.evaluate((wanted) => {
   const seen = Object.fromEntries(wanted.map((name) => [name, []]));
   globalThis.placesSeen = seen;
   const look = () => {
@@ -35,7 +35,7 @@ const watch = (page, names) => page.evaluate((wanted) => {
   };
   look();
 }, names);
-const places = (page) => page.evaluate(() => { const seen = globalThis.placesSeen; globalThis.placesSeen = null; return seen; });
+export const places = (page) => page.evaluate(() => { const seen = globalThis.placesSeen; globalThis.placesSeen = null; return seen; });
 
 async function walk(browser, { app, gateway, shots, size, lang }) {
   const t = (key) => translate(lang, key);

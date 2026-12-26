@@ -102,6 +102,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale, o
     await other.locator('.face-out').waitFor();
     await other.locator('.unsigned').getByRole('button', { name: t('unsigned.signIn'), exact: true }).tap();
     await other.getByRole('heading', { name: t('confirm.title') }).waitFor();
+    await other.locator('.confirm').getByText(t('confirm.tellOffice'), { exact: true }).waitFor();
     await other.getByText(t('confirm.help')).waitFor();
     await other.getByRole('button', { name: t('confirm.notMine'), exact: true }).tap();
     await other.getByRole('heading', { name: t('held.title') }).waitFor();
@@ -125,6 +126,9 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale, o
     // The office now keeps punches. Its record of the worker's own clock-in shows that it keeps the mark, and the held punch goes.
     standIn.state.connected = true;
     await other.goto(`${app}/?screen=clock`);
+    // The held punch goes by itself now, the screen changes, and for a second after that no button takes a press.
+    await other.getByRole('button', { name: t('state.sendAgain'), exact: true }).waitFor();
+    await other.locator('.settling').waitFor({ state: 'detached' });
     await other.getByRole('button', { name: t('state.sendAgain'), exact: true }).tap();
     await other.getByText(`${t('mark.unsignedNotMine')} ${t('mark.kept')}`).waitFor();
     await other.getByRole('heading', { name: t('held.title') }).waitFor({ state: 'detached' });

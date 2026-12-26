@@ -11,7 +11,7 @@
 // leaves its pictures in .run/screens/. Needs Playwright and its browser:
 // either installed where Node finds it, or PLAYWRIGHT=<folder of the package>.
 // ONLY=still or ONLY=review-en runs one part. ONLY=steady with TIMES=30 and SLOW=200 repeats the steps that leave a page,
-// with answers up to that many milliseconds late. For parts at the same time give each its own STAND_IN_PORT, SCREENS_PORT
+// with answers up to that many milliseconds late. ONLY=press with TIMES and SLOW does the same for the walks of right-button.js. For parts at the same time give each its own STAND_IN_PORT, SCREENS_PORT
 // and SCREENS_APP.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 import { translate } from '../../src/i18n/text.ts';
 import { reviewFixes, tapTwice } from './review.js';
+import { rightButton } from './right-button.js';
 import { stillButtons } from './still-buttons.js';
 import { STAND_IN_WORKER, createStandIn } from './stand-in-gateway.js';
 
@@ -505,6 +506,10 @@ try {
   if (!only || only.includes('still')) {
     await stillButtons(browser, { app: APP, gateway: GATEWAY, shots: SHOTS });
     console.log('ok: the clock\'s buttons stay where they are while something loads or is sent, on phones and tablets, in both languages');
+  }
+  if (!only || only.includes('press')) {
+    const ran = await rightButton(browser, { app: APP, gateway: GATEWAY, shots: SHOTS, times: only ? Number(process.env.TIMES) || 1 : 1, slow: Number(process.env.SLOW) || 0, steps: process.env.STEPS?.split(',') });
+    console.log(`ok: ${ran} walks in which the clock changes by itself: the buttons kept their places and no press landed on another one`);
   }
   console.log(`ok: ${walks} walks of ${SCREENS.length} screens, ${pictures} pictures in ${SHOTS}`);
 } catch (error) {

@@ -1,5 +1,6 @@
-// The phone says what the office says: a shift left open from another phone, and a punch the office set aside, corrected or
-// added, in the real app in a browser at phone size with touch, in English and Spanish, against a real local gateway.
+// The phone says what the office says: a shift left open from another phone, a punch the office set aside, corrected or
+// added, a second phone that has none of the punches itself, and the office's hours on Today, Clock and the daily log, in
+// the real app in a browser at phone size with touch, in English and Spanish, against a real local gateway.
 // Needs: npm run build:test, tests/browser/serve.js and tests/live/serve_gateway.py running.
 // PLAYWRIGHT=<folder of an installed playwright package> APP=http://127.0.0.1:9352
 // GATEWAY=http://127.0.0.1:9351 DATA=<a new gateway data folder> SHOTS=<folder> node tests/browser/office-word.js
@@ -11,10 +12,11 @@ import { pathToFileURL } from 'node:url';
 import { createGatewayClient } from '../../src/api/client.ts';
 import { dayStart, weekStart } from '../../src/field/worktime.ts';
 import { formatter, translate } from '../../src/i18n/text.ts';
-import { punch } from '../helpers.js';
+import { JOB_A, punch } from '../helpers.js';
 import { testPerson } from './identity.js';
 
 const { PLAYWRIGHT, APP, GATEWAY, DATA, SHOTS } = process.env;
+const SLOW = Number(process.env.SLOW) || 0;
 const { chromium } = (await import(pathToFileURL(join(PLAYWRIGHT, 'index.js')).href)).default;
 await mkdir(SHOTS, { recursive: true });
 const { workers, reviewer } = JSON.parse(await readFile(join(DATA, 'tokens.json'), 'utf8'));
@@ -45,6 +47,8 @@ async function walk(browser, lang, workersFrom) {
       locale: lang === 'es' ? 'es-MX' : 'en-US', geolocation: { latitude: 39.7, longitude: -104.9, accuracy: 9 }, permissions: ['geolocation'],
     });
     await context.addInitScript((each) => { globalThis.phoenixTestWorker = each; }, worker);
+    // SLOW=<milliseconds>: every answer from the office comes up to that much late.
+    if (SLOW) await context.route(`${GATEWAY}/**`, async (route) => { await new Promise((done) => { setTimeout(done, Math.random() * SLOW); }); await route.continue(); });
     await context.addInitScript(([key, value]) => { if (location.protocol !== 'about:' && !localStorage.getItem(key)) localStorage.setItem(key, value); }, [`phoenix-punches:${testPerson(worker).id}`, JSON.stringify(stored)]);
     const faults = [];
     context.on('page', (page) => page.on('pageerror', (error) => faults.push(error.message)));
@@ -85,7 +89,8 @@ async function walk(browser, lang, workersFrom) {
     punch({ id: `${id}-in-${lang}`, at: at(9), place: null }),
     punch({ id: `${id}-out-${lang}`, inId: `${id}-in-${lang}`, action: 'out', reason: 'shift_end', at: at(17), place: null, ...end }),
   ];
-  const [one, two, three, four] = workers.slice(workersFrom);
+  const [one, two, three, four, five, six, seven, eight, nine, ten] = workers.slice(workersFrom);
+  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 
   // Another phone began a shift the day before and nobody ended it. This phone's own day is whole. No punch here is late: the
   // office says so of every one that is sent now for yesterday, so it confirms the times first.
@@ -107,6 +112,12 @@ async function walk(browser, lang, workersFrom) {
   await settle(aside.stored);
   await aside.open();
   await aside.stands(8, true);
+  // The same clean day when the office cannot be asked: nobody knows, so nothing is called clean.
+  await aside.context.route(`${GATEWAY}/**`, (route) => route.abort());
+  await aside.open();
+  await aside.stands(8, false);
+  await aside.says('office.unreached');
+  await aside.context.unroute(`${GATEWAY}/**`);
   const [first] = aside.stored;
   const { corrections } = (await (await fetch(`${GATEWAY}/v1/timeclock/punches`, { headers: { Authorization: `Bearer ${two.token}` } })).json()).punches[0];
   await correct({ client_id: `aside-${lang}`, kind: 'void', punch_id: first.officeId, seen: corrections.at(-1).correction_id });
@@ -159,12 +170,77 @@ async function walk(browser, lang, workersFrom) {
     await added.shot('clock');
   }
   await added.close();
+  // A second phone, with no punches of its own. After a normal day it calls every punch clean, and says whose hours these are
+  // without saying that they differ.
+  const monday = async (worker, tag) => {
+    const made = [];
+    // The day before yesterday, so that yesterday is free for what goes wrong.
+    const [began, ended] = shift(tag);
+    for (const each of [{ ...began, at: at(9, 1) }, { ...ended, at: at(17, 1) }]) made.push({ id: each.id, officeId: (await office.sendPunch(each, worker.token)).officeId });
+    await settle(made);
+  };
+  await monday(five, 'normal');
+  const normal = await phone(five, 'second-normal');
+  await normal.open();
+  await normal.stands(8, true);
+  await normal.says('office.counted');
+  assert.equal(await normal.page.getByText(t('office.differs'), { exact: true }).count(), 0, 'a normal day on another phone is no difference');
+  await normal.close();
+
+  // The same second phone when the office has a doubt: no all-clear, and the reason beside the day.
+  const doubts = {
+    // Clocked in yesterday at one in the morning and never out.
+    open: [punch({ id: `never-in-${lang}`, at: at(1), place: null })],
+    // A shift of fifteen hours, which the office counts for nothing until it has looked.
+    held: [punch({ id: `long-in-${lang}`, at: at(1), place: null }), punch({ id: `long-out-${lang}`, inId: `long-in-${lang}`, action: 'out', reason: 'shift_end', at: at(16), place: null })],
+    // Just now, with the phone's own word that a punch is missing.
+    missed: [punch({ id: `miss-in-${lang}`, at: ago(10), place: null }), punch({ id: `miss-out-${lang}`, inId: `miss-in-${lang}`, action: 'out', reason: 'shift_end', at: ago(0), place: null, look: 'missed' })],
+    // Just now, on a phone whose clock is ten minutes fast.
+    clock: [punch({ id: `fast-in-${lang}`, at: ago(10), place: null }), punch({ id: `fast-out-${lang}`, inId: `fast-in-${lang}`, action: 'out', reason: 'shift_end', at: ago(-10), place: null })],
+  };
+  const second = [six, seven, eight, nine];
+  for (const [index, why] of Object.keys(doubts).entries()) {
+    const worker = second[index];
+    await monday(worker, `before-${why}`);
+    for (const each of doubts[why]) await office.sendPunch(each, worker.token);
+    const other = await phone(worker, `second-${why}`);
+    await other.open();
+    await other.stands(why === 'missed' || why === 'clock' ? 8 + 10 / 60 + (why === 'clock' ? 10 / 60 : 0) : 8, false);
+    await other.page.locator('.message-warn', { hasText: t(`office.doubt.${why}`) }).waitFor();
+    if (LISTED || why === 'missed' || why === 'clock') {
+      await other.go('nav.clock');
+      await other.page.locator('.week .office-line', { hasText: t(`office.doubt.${why}`) }).waitFor();
+      await other.shot('clock');
+    }
+    await other.close();
+  }
+
+  // Today's shift of two hours, of which the office counts one and a half. Today, the week on Clock and the daily log say so.
+  const today = [
+    punch({ id: `today-in-${lang}`, at: ago(180), place: null }),
+    punch({ id: `today-out-${lang}`, inId: `today-in-${lang}`, action: 'out', reason: 'shift_end', at: ago(60), place: null }),
+  ];
+  const short = await phone(ten, 'today', ...today);
+  await correct({ client_id: `today-${lang}`, kind: 'change', punch_id: short.stored[0].officeId, punched_at: ago(150) });
+  await short.open();
+  await short.page.locator('.timecard-number', { hasText: /^1:30$/ }).waitFor();
+  await short.page.locator('.timecard-week strong', { hasText: hours(1.5) }).waitFor();
+  await short.says('office.differs');
+  await short.shot('today');
+  await short.go('nav.clock');
+  await short.page.locator('.week-total strong', { hasText: hours(1.5) }).waitFor();
+  await short.page.locator('.week li.today strong', { hasText: hours(1.5) }).waitFor();
+  await short.go('nav.log');
+  await short.page.getByLabel(t('job.type')).first().fill(JOB_A.id);
+  await short.says('log.hoursAtOffice', { hours: hours(1.5) });
+  await short.shot('log');
+  await short.close();
   console.log(`ok: the phone says what the office says, ${lang}`);
 }
 
 const browser = await chromium.launch();
 try {
-  await Promise.all([walk(browser, 'en', 4), walk(browser, 'es', 8)]);
+  await Promise.all([walk(browser, 'en', 4), walk(browser, 'es', 16)]);
 } finally {
   await browser.close();
 }

@@ -467,7 +467,7 @@ async function runSeed(seed) {
       for (let day = dayFromKey(from); day <= dayFromKey(to); day = dayStart(day, 1)) {
         const next = dayStart(day, 1);
         shown.days += 1;
-        if (Math.abs(hours.between(day, next) - hours.here(day, next)) >= 0.02 && !hours.differs(day, next)) shown.unsaid += 1;
+        if (Math.abs(hours.between(day, next) - hours.here(day, next)) >= 0.02 && !hours.differs(day, next) && !hours.elsewhere(day, next)) shown.unsaid += 1;
       }
     }
     return { rows, punches };

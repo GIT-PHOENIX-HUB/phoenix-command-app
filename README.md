@@ -36,7 +36,9 @@ How records are kept, and why:
 - A punch somebody adds without signing in carries that mark. At the next sign-in the worker is asked "Was this you?". "Yes" goes to the office with the punch. "No" never goes as plain hours: the punch is sent, marked, only to an office that has shown it keeps that mark and holds such a punch. Until then it is held on the phone, shown with the words to tell the office, and counts for nothing. `docs/CONNECTED.md` has the field and the hold.
 - Sign-in always asks for the password. A worker who is signed in gets a new token without being asked again.
 - The hours shown are the office's once the phone has read the office's list of the worker's punches, with the punches the office does not have yet beside them. Where they are not what the punches on the phone come to, the screen says so. When the office cannot be asked, it says that the hours may be out of date.
-- The clock's buttons keep their places while the jobs load and while a punch is sent: what comes and goes by itself stands below them.
+- The clock's buttons keep their places while the jobs load, while a punch is sent, when the office's word arrives, when a punch is refused and at midnight: everything that comes and goes by itself stands below them, and what stands above them has one height.
+- When the buttons themselves change without a press (the office has the worker on another phone, a punch is refused, a break grows old), no button there takes a press for one second. The buttons are shown pale, and a press in that second is answered with "nothing was punched".
+- "Every punch is clean" is said only when the office has just been asked about every day counted, and holds or doubts none of the worker's punches, from whichever phone. A day with a doubt names the reason.
 - Clocking out takes two taps with a short pause between them, on Today and on Clock. A double tap does nothing.
 - A daily log needs one signature, the worker's own. A lead signs from the lead's own phone, with the lead's own sign-in; there is no name to type.
 - A request, and a voice note, is kept on the phone first like a punch. The five steps on a request (on this phone, sent, seen, being handled, done) light up only from the office's own answers.
@@ -63,7 +65,7 @@ The gateway keeps records, so every run needs new data folders. It needs the gat
 4. `tests/browser/walk.js` walks every screen. Its first lines list what it needs.
 5. `tests/browser/second-review.js` tries the second review's fixes on the screen. Its first lines list what it needs.
 6. `tests/browser/third-review.js` tries the third review's fixes on the screen, with browser storage that is really full. Its first lines list what it needs.
-7. `tests/browser/office-word.js` tries what the phone says when the office set a punch aside, corrected it or added one, and when a shift was left open from another phone. Its first lines list what it needs.
+7. `tests/browser/office-word.js` tries what the phone says when the office set a punch aside, corrected it or added one, when a shift was left open from another phone, on a second phone that has none of the punches, and where Today, Clock and the daily log show the office's hours. Its first lines list what it needs.
 8. `tests/browser/late-punch.js` tries a punch that was sent late, on the phone it was pressed on and on another one. Its first lines list what it needs.
 9. Whole seeded working days with a bad signal: `python tests/live/serve_gateway.py <copy of python-runtime> .run/days 9361 --workers 1200 --clock`, then `DAYS_GATEWAY=http://127.0.0.1:9361 DAYS_DATA=.run/days npm run test:days`. It prints every seed that breaks the rule at the top of `tests/live/days.js`, and every day on which a phone shows other hours than the office counts.
 

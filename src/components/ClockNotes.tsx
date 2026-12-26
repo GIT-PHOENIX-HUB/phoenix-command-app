@@ -13,12 +13,15 @@ const OFFICE_SAYS: Record<ClockState['status'], TextKey> = {
 /**
  * What the worker has to know about the clock besides its face: where the
  * office has them when this phone said otherwise, a shift that began on an
- * earlier day, and shifts left open for the office. `plain` is for the card on Today.
+ * earlier day, shifts left open for the office, and a punch that is only on
+ * this screen. They come and go by themselves, so they stand below the clock's
+ * buttons. `plain` is for the card on Today.
  */
 const ClockNotes: React.FC<{ field: Field; now: Date; plain?: boolean }> = ({ field, now, plain = false }) => {
   const { t, format } = useLanguage();
   const { state } = field;
   const notes: { key: string; tone: 'info' | 'warn'; text: string }[] = [];
+  if (field.unkept.some((punch) => punch.state !== 'stored')) notes.push({ key: 'unsaved', tone: 'warn', text: t('clock.notSavedHelp') });
   if (state.elsewhere) {
     notes.push({
       key: 'office', tone: state.disagrees ? 'warn' : 'info',
