@@ -59,7 +59,10 @@ function namer(all: PunchAtOffice[]): (inId: string | null, start: PunchAtOffice
   };
 }
 
-/** Each stretch of work the office counts. One it does not count has no hours. An open one runs to `now`. */
+/**
+ * Each stretch of work the office counts. One it does not count has no hours. An open one runs to `now`. A clock-in with
+ * no clock-out before the next clock-in is one with no hours that needs a look: the office lists it to settle.
+ */
 export function officeStretches(punches: Punch[], listed: PunchAtOffice[], now: Date): Stretch[] {
   const all = together(punches, listed);
   const ends = namer(all);
@@ -85,7 +88,12 @@ export function officeStretches(punches: Punch[], listed: PunchAtOffice[], now: 
       if (punch.action === 'switch') began = open.began;
       open = null;
     }
-    if (punch.action !== 'out') open = { punch, began };
+    if (punch.action === 'out') continue;
+    if (open) {
+      const from = new Date(open.punch.at);
+      found.push({ job: open.punch.job ? { id: open.punch.job, title: '' } : null, from, to: from, punchedTo: from, open: false, look: true });
+    }
+    open = { punch, began };
   }
   if (open) close(now, true, true);
   return found;
@@ -150,9 +158,10 @@ export function officeDoubts(punches: Punch[], listed: PunchAtOffice[] | null, n
     if (held || (strong && !ends)) found.push({ id, at, why: look ?? 'held' });
   }
   const doubted = new Set(found.map((doubt) => doubt.at));
-  for (const { open, from, to, punchedTo } of officeStretches(punches, listed, now)) {
+  for (const { open, look, from, to, punchedTo } of officeStretches(punches, listed, now)) {
     const at = from.toISOString();
-    if (open && to.getTime() === from.getTime() && punchedTo > from && !doubted.has(at)) found.push({ id: `open:${at}`, at, why: 'open' });
+    const neverEnded = look || (open && to.getTime() === from.getTime() && punchedTo > from);
+    if (neverEnded && !doubted.has(at)) found.push({ id: `open:${at}`, at, why: 'open' });
   }
   return found.sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
 }

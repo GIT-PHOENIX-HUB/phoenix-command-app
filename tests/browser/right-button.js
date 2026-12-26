@@ -1,9 +1,12 @@
 // A press never lands on another button than the one the worker meant. Each walk makes the clock change by itself in the
-// real app in a browser, at two phone sizes with touch, in English and Spanish: the office's word arrives on a second
+// real app in a browser, at three phone sizes with touch, in English and Spanish: the office's word arrives on a second
 // phone, a shift left open is named between the two taps of "Clock out", the office refuses a punch, a full phone hears
-// that the office has its punch, midnight passes in a night shift, and the office has the worker out while the phone
-// says in. Two things are checked every time. The buttons that stay keep their places, to the pixel. And a press in the
-// second after the buttons changed is not taken, and the screen says so.
+// that the office has its punch, midnight passes in a night shift or a break, the office has the worker out while the
+// phone says in, and "Was this you?" or a held punch comes or goes. Three things are checked every time. The buttons that
+// stay keep their places, to the pixel. A press in the second after the buttons changed is not taken. And the answer to a
+// press stands in view just above the bottom menu, and moves no button.
+//
+// Other walks tap more often than the worker means to: the words that come are true, and one press makes one punch.
 //
 // The page's clock stands still around each change, so "the second after" is the same second on a slow machine.
 import assert from 'node:assert/strict';
@@ -17,7 +20,7 @@ import { JOB_A, punch } from '../helpers.js';
 import { testPerson } from './identity.js';
 import { STAND_IN_WORKER, createStandIn } from './stand-in-gateway.js';
 
-export const PRESS_SIZES = [{ name: 'android', width: 360, height: 640 }, { name: 'phone', width: 390, height: 844 }];
+export const PRESS_SIZES = [{ name: 'android', width: 360, height: 640 }, { name: 'phone-bars', width: 390, height: 664 }, { name: 'phone', width: 390, height: 844 }];
 const HOUR = 3_600_000;
 const FULL = () => {
   const { setItem } = Storage.prototype;
@@ -32,6 +35,9 @@ async function phone(browser, { app, gateway, shots, size, lang, slow = 0, store
   const t = (key, values) => translate(lang, key, values);
   const office = createStandIn({ connected: true });
   const port = await office.listen(0);
+  // The office has the punches this phone says it has.
+  const last = stored.filter((each) => each.state === 'stored').at(-1);
+  if (last) office.state.lastPunch = { client_id: last.id, action: last.action, punched_at: last.at, job_id: last.job.id };
   const wait = {};
   /** How long the answers on a path take, besides the delay every answer has in a slow run. */
   const delay = (path, ms) => { wait[path] = ms; };
@@ -63,6 +69,21 @@ async function phone(browser, { app, gateway, shots, size, lang, slow = 0, store
   });
   const placesOf = async (keys) => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await placeOf(button(key))])));
   const punchesSent = () => office.state.writes.filter((write) => write.path.startsWith('/v1/timeclock')).map((write) => write.sent.reason ?? write.sent.action);
+  const still = async (before, when) => assert.deepEqual(moved(before, await placesOf(Object.keys(before))), [], `${size.name} ${lang}, ${when}: the buttons kept their places`);
+  /** The answer to a press, in view just above the bottom menu with nothing over it. */
+  const says = async (key) => {
+    const words = page.getByText(t(key), { exact: true }).first();
+    await words.waitFor();
+    const seen = await words.evaluate((element) => {
+      const row = element.closest('.sync-row');
+      const box = row.getBoundingClientRect();
+      const menu = document.querySelector('nav.tabs').getBoundingClientRect();
+      const spots = [[box.left + 3, box.top + 3], [box.right - 3, box.top + 3], [box.left + 3, box.bottom - 3], [box.right - 3, box.bottom - 3], [box.left + box.width / 2, box.top + box.height / 2]];
+      return { gap: Math.round(menu.top - box.bottom), top: box.top > document.querySelector('header.bar').getBoundingClientRect().bottom, bare: spots.every(([x, y]) => row.contains(document.elementFromPoint(x, y))) };
+    });
+    assert.ok(seen.gap >= 0 && seen.gap <= 12 && seen.top && seen.bare, `${size.name} ${lang}: "${t(key)}" is in view just above the menu: ${JSON.stringify(seen)}`);
+    assert.equal(await page.getByText(t(key), { exact: true }).count(), 1, 'and is said once');
+  };
   const moved = (before, after) => Object.keys(before).filter((key) => !same(before[key], after[key])).map((key) => `"${t(key)}" from ${before[key].top}/${before[key].height} to ${after[key].top}/${after[key].height}`);
   return {
     t, office, page, context, button, placeOf, placesOf, delay,
@@ -72,11 +93,36 @@ async function phone(browser, { app, gateway, shots, size, lang, slow = 0, store
       await page.locator('main#main').waitFor();
     },
     /** The buttons named are where they were, and as high. */
-    still: async (before, when) => assert.deepEqual(moved(before, await placesOf(Object.keys(before))), [], `${size.name} ${lang}, ${when}: the buttons kept their places`),
+    still,
+    says,
+    /** A press just after the buttons changed by themselves: they look pale, the press is not taken, and the words about it move no button. */
+    refused: async (keys, press) => {
+      const pale = await page.locator('.settling .btn-big').evaluateAll((all) => all.map((element) => Number(getComputedStyle(element).opacity)));
+      assert.ok(pale.length > 0 && pale.every((opacity) => opacity < 0.6), `the big buttons look pale: ${pale}`);
+      const before = await placesOf(keys);
+      await press();
+      await says('clock.notTaken');
+      await still(before, 'the words about a press that was not taken');
+    },
+    /** No words say that a press was lost, and no button waits. */
+    noWait: async (when) => {
+      assert.equal(await page.getByText(t('clock.notTaken'), { exact: true }).count(), 0, `${when}: the phone does not say that nothing was punched`);
+      assert.equal(await page.locator('.settling').count(), 0, `${when}: no button waits`);
+    },
     /** A finger put down on a place, whatever stands there now. */
     tapAt: ({ x, y }) => page.touchscreen.tap(x, y),
     /** Stops the page's clock, so the second after a change lasts until `pass`. */
-    hold: async () => page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 50)),
+    hold: async () => {
+      // On a busy machine the time to stop at can be over before the browser is told, so then it is asked again for a later one.
+      for (const ahead of [50, 100, 200, 400]) {
+        try {
+          return await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + ahead));
+        } catch (error) {
+          if (ahead === 400 || !error.message.includes('to the past')) throw error;
+        }
+      }
+      return undefined;
+    },
     pass: async (ms) => { await page.clock.runFor(ms); await page.clock.resume(); },
     punchesSent,
     /** Waits until the office has been sent that many punches, and gives them. */
@@ -84,8 +130,9 @@ async function phone(browser, { app, gateway, shots, size, lang, slow = 0, store
       while (punchesSent().length < count) await page.waitForTimeout(20);
       return punchesSent();
     },
-    notTaken: () => page.locator('.sync-row', { hasText: t('clock.notTaken') }),
     shot: (name) => page.screenshot({ path: join(shots, `press-${size.name}-${lang}-${name}.png`), fullPage: true }),
+    /** What the worker sees without scrolling. */
+    view: (name) => page.screenshot({ path: join(shots, `press-${size.name}-${lang}-${name}.png`) }),
     close: async () => {
       await context.close();
       await office.close();
@@ -103,11 +150,32 @@ const same = (one, other) => Math.abs(one.top - other.top) < NO_MOVE && Math.abs
 const ago = (ms, from = Date.now()) => new Date(from - ms).toISOString();
 const elsewhere = (since) => ({ status: 'in', since, job_id: JOB_A.id, in_client_id: 'on-another-phone' });
 const CLOCK_BUTTONS = ['clock.takeBreak', 'clock.switch', 'clock.stop'];
+/** Milliseconds between two taps nobody meant as two. */
+const DOUBLE_TAPS = [150, 400];
+const LAST_JOB = { id: 'TEST-0007', title: 'Test Customer Omega' };
+const JSON_ANSWER = { contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' } };
+/** With no schedule from the office, "Clock in" on Today starts the job worked last, in one tap. */
+const NO_JOBS = (route) => route.fulfill({ ...JSON_ANSWER, status: 404, body: '{}' });
+const ONE_JOB = { ...JSON_ANSWER, status: 200, body: JSON.stringify({ _readiness: 'live', items: [{ number: JOB_A.id, customer_name: JOB_A.title, description: 'Sample rough-in', status: 'Scheduled' }], _meta: { totalCount: 1 } }) };
+/** The day before, on another job. */
+const BEFORE = () => [
+  punch({ id: 'before-in', at: ago(30 * HOUR), job: LAST_JOB, state: 'stored', officeId: 'punch-1', place: null }),
+  punch({ id: 'before-out', inId: 'before-in', action: 'out', reason: 'shift_end', at: ago(22 * HOUR), job: LAST_JOB, state: 'stored', officeId: 'punch-2', place: null }),
+];
+/** A shift that began two hours ago. */
+const IN = () => [punch({ id: 'here-in', at: ago(2 * HOUR), state: 'stored', officeId: 'punch-here', place: null })];
+/** A shift with a break that began at `at` and has not ended. */
+const BREAK = (at) => [
+  punch({ id: 'break-in', at: ago(4 * HOUR, Date.parse(at)), state: 'stored', officeId: 'punch-1', place: null }),
+  punch({ id: 'break-out', inId: 'break-in', action: 'out', reason: 'break_start', at, state: 'stored', officeId: 'punch-2', place: null }),
+];
+/** A note somebody added without a sign-in. It moves no clock, so only the question about it comes and goes. */
+const NOT_SIGNED_IN = () => punch({ id: 'note', action: 'out', reason: 'note_missed', look: 'missed', at: ago(HOUR), place: null, unsigned: 'a-visit' });
 
 const WALKS = {
   // Phone B is opened on Clock and shows the list of jobs. The office's word arrives: phone A clocked the worker in.
   async 'office-word'(make) {
-    const { office, page, button, placeOf, open, tapAt, hold, pass, punchesSent, sent, notTaken, delay, close, t } = await make({ at: new Date() });
+    const { office, page, button, placeOf, open, tapAt, hold, pass, punchesSent, sent, refused, view, delay, close, t } = await make({ at: new Date() });
     office.state.clock = elsewhere(ago(2 * HOUR));
     delay('/v1/timeclock/status', 1_500);
     await open('clock');
@@ -117,18 +185,21 @@ const WALKS = {
     const aimed = await placeOf(job);
     await hold();
     await button('clock.takeBreak').waitFor();
-    await tapAt(aimed);
-    await button('clock.takeBreak').tap();
-    await notTaken().waitFor();
+    await refused(CLOCK_BUTTONS, async () => { await tapAt(aimed); await button('clock.takeBreak').tap(); });
+    await view('words-clock');
     assert.deepEqual(punchesSent(), [], 'the press that was aimed at a job stopped no hours');
     assert.ok(same(await placeOf(page.locator('.face')), face), 'what stands above the buttons is where it was, and as high');
     assert.equal(await page.locator('.clock-card.settling').count(), 1, 'the buttons show that they take no press yet');
     await pass(SETTLE_MS + 100);
     await page.locator('.clock-card:not(.settling)').waitFor();
+    // The next press that is taken ends the words, also one that opens something and punches nothing.
+    await button('clock.switch').tap();
+    await button('clock.cancel').waitFor();
+    assert.equal(await page.getByText(t('clock.notTaken')).count(), 0, 'the words are gone after a press that was taken');
+    await button('clock.cancel').tap();
     await button('clock.takeBreak').tap();
     await button('clock.resume').waitFor();
     assert.deepEqual(await sent(1), ['break_start'], 'a press on purpose, a moment later, is taken');
-    assert.equal(await page.getByText(t('clock.notTaken')).count(), 0);
     await close();
   },
 
@@ -176,7 +247,7 @@ const WALKS = {
     // The office refuses a break: it has the worker clocked out. Other buttons stand there now, and take no press at first.
     const began = ago(2 * HOUR);
     const stored = [punch({ id: 'here-in', at: began, state: 'stored', officeId: 'punch-here', place: null })];
-    const { office, page, button, placeOf, open, hold, pass, punchesSent, notTaken, delay, close, t } = await make({ at: new Date(), stored });
+    const { office, page, button, placeOf, open, hold, pass, punchesSent, says, delay, close, t } = await make({ at: new Date(), stored });
     office.state.clock = { status: 'in', since: began, job_id: JOB_A.id, in_client_id: 'here-in' };
     await open('clock');
     await button('clock.takeBreak').waitFor();
@@ -190,7 +261,9 @@ const WALKS = {
     await hold();
     await page.locator('.face-out').waitFor();
     await button('missed.open').tap();
-    await notTaken().waitFor();
+    // The punch was made a moment ago, so the phone does not say that nothing was punched.
+    await says('clock.rule.too_soon');
+    assert.equal(await page.getByText(t('clock.notTaken'), { exact: true }).count(), 0);
     assert.equal(await page.getByText(t('missed.title'), { exact: true }).count(), 0, 'the press opened nothing');
     assert.deepEqual(punchesSent(), ['break_start'], 'and sent nothing');
     assert.ok(same(await placeOf(page.locator('.face')), above), 'what stands above the buttons is where it was, and as high');
@@ -249,24 +322,17 @@ const WALKS = {
   // Today offers "Clock in" on the job worked last. Then the day's schedule arrives with one other job, and the same button
   // would start that one.
   async 'job-arrives'(make) {
-    const last = { id: 'TEST-0007', title: 'Test Customer Omega' };
-    const stored = [
-      punch({ id: 'before-in', at: ago(30 * HOUR), job: last, state: 'stored', officeId: 'punch-1', place: null }),
-      punch({ id: 'before-out', inId: 'before-in', action: 'out', reason: 'shift_end', at: ago(22 * HOUR), job: last, state: 'stored', officeId: 'punch-2', place: null }),
-    ];
-    const { page, context, open, hold, pass, punchesSent, sent, notTaken, close } = await make({ at: new Date(), stored });
-    const answer = { _readiness: 'live', items: [{ number: JOB_A.id, customer_name: JOB_A.title, description: 'Sample rough-in', status: 'Scheduled' }], _meta: { totalCount: 1 } };
+    const { page, context, open, hold, pass, punchesSent, sent, refused, close } = await make({ at: new Date(), stored: BEFORE() });
     await context.route('**/v1/sf/jobs**', async (route) => {
       await new Promise((done) => { setTimeout(done, 1_500); });
-      await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(answer) });
+      await route.fulfill(ONE_JOB);
     });
     await open('home');
     const start = page.locator('.timecard .btn-start');
-    await start.filter({ hasText: last.title }).waitFor();
+    await start.filter({ hasText: LAST_JOB.title }).waitFor();
     await hold();
     await start.filter({ hasText: JOB_A.title }).waitFor();
-    await start.tap();
-    await notTaken().waitFor();
+    await refused(['missed.open'], () => start.tap());
     assert.deepEqual(punchesSent(), [], 'a press aimed at the job worked last started no other job');
     await pass(SETTLE_MS + 100);
     await page.locator('.timecard:not(.settling)').waitFor();
@@ -279,9 +345,8 @@ const WALKS = {
   // This phone says the worker is in. The office has the worker out, and Today goes by the office: "Clock in" stands there.
   async 'office-out'(make) {
     const stored = [punch({ id: 'here-in', at: ago(2 * HOUR), state: 'stored', officeId: 'punch-here', place: null })];
-    const { office, page, context, button, placeOf, open, tapAt, hold, pass, punchesSent, sent, notTaken, delay, close } = await make({ at: new Date(), stored });
-    // With no schedule from the office, "Clock in" on Today starts the job worked last, in one tap.
-    await context.route('**/v1/sf/jobs**', (route) => route.fulfill({ status: 404, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' }));
+    const { office, page, context, button, placeOf, open, tapAt, hold, pass, punchesSent, sent, refused, delay, close } = await make({ at: new Date(), stored });
+    await context.route('**/v1/sf/jobs**', NO_JOBS);
     office.state.clock = { status: 'out', since: ago(HOUR), job_id: null, in_client_id: null };
     delay('/v1/timeclock/status', 1_500);
     await open('home');
@@ -292,10 +357,7 @@ const WALKS = {
     await hold();
     const start = page.locator('.timecard .btn-start');
     await start.waitFor();
-    await tapAt(aimed);
-    await tapAt(out);
-    await start.tap();
-    await notTaken().waitFor();
+    await refused(['missed.open'], async () => { await tapAt(aimed); await tapAt(out); await start.tap(); });
     assert.equal(await page.locator('.timecard').count(), 1, 'and opened no other screen');
     assert.deepEqual(punchesSent(), [], 'a press aimed at "Take a break" clocked nobody in');
     assert.ok(same(await placeOf(page.locator('.timecard-top')), above), 'what stands above the buttons is where it was, and as high');
@@ -306,11 +368,188 @@ const WALKS = {
     assert.deepEqual(await sent(1), ['shift_start'], 'a press on purpose, a moment later, is taken');
     await close();
   },
+
+  // Two quick taps on "Clock in". On Today the job stands on the button, so the first tap is the punch.
+  async 'double-in'(make, screen) {
+    for (const gap of DOUBLE_TAPS) {
+      const { page, context, open, says, noWait, placeOf, tapAt, button, sent, punchesSent, close } = await make({ stored: screen === 'home' ? BEFORE() : [] });
+      if (screen === 'home') await context.route('**/v1/sf/jobs**', NO_JOBS);
+      await open(screen);
+      if (screen === 'clock') await page.locator('.job-option', { hasText: JOB_A.title }).first().tap();
+      const start = screen === 'home' ? page.locator('.timecard .btn-start') : button('clock.start');
+      await start.waitFor();
+      await page.waitForTimeout(SETTLE_MS + 200);
+      await start.scrollIntoViewIfNeeded();
+      const aimed = await placeOf(start);
+      await tapAt(aimed);
+      await page.waitForTimeout(gap);
+      await noWait(`${screen}, ${gap} ms after the clock-in`);
+      if (screen === 'home') {
+        // "Clock out" or a break stands there now. A clock-out needs two taps, and a break this soon is not taken.
+        await button('clock.takeBreak').tap();
+        await says('clock.rule.too_soon');
+      } else await tapAt(aimed);
+      await page.waitForTimeout(300);
+      await noWait(`${screen}, after the second tap`);
+      await sent(1);
+      await page.waitForTimeout(300);
+      assert.deepEqual(punchesSent(), ['shift_start'], 'two taps are one clock-in');
+      await close();
+    }
+  },
+
+  // "Clock out", the tap that confirms it, and one more by accident where "Clock in" stands now.
+  async 'extra-out'(make, screen) {
+    for (const gap of DOUBLE_TAPS) {
+      const { page, context, open, says, noWait, placeOf, tapAt, button, sent, punchesSent, view, close } = await make({ stored: IN() });
+      await context.route('**/v1/sf/jobs**', NO_JOBS);
+      await open(screen);
+      await button('clock.stop').waitFor();
+      await page.waitForTimeout(SETTLE_MS + 200);
+      await button('clock.stop').tap();
+      await page.waitForTimeout(PAUSE_MS + 100);
+      const aimed = await placeOf(button('home.tapAgainOut'));
+      await tapAt(aimed);
+      await page.waitForTimeout(gap);
+      await tapAt(aimed);
+      if (screen === 'home') {
+        await says('clock.rule.too_soon');
+        await view('words-today');
+      }
+      await page.waitForTimeout(300);
+      await noWait(`${screen}, a tap ${gap} ms after the clock-out`);
+      await sent(1);
+      await page.waitForTimeout(300);
+      assert.deepEqual(punchesSent(), ['shift_end'], 'the extra tap started no new shift');
+      await page.locator(screen === 'home' ? '.timecard-out' : '.face-out').waitFor();
+      await close();
+    }
+  },
+
+  // The worker answers for last night's break: "I was done for the day". Other buttons stand there now, by the worker's own press.
+  async 'old-break'(make) {
+    const { page, open, says, noWait, button, punchesSent, close } = await make({ stored: BREAK(ago(26 * HOUR)) });
+    await open('clock');
+    await button('clock.oldBreakDone').waitFor();
+    await page.waitForTimeout(SETTLE_MS + 200);
+    await button('clock.oldBreakDone').tap();
+    await page.locator('.face-out').waitFor();
+    await noWait('done for the day');
+    await page.locator('.job-option', { hasText: JOB_A.title }).first().tap();
+    await button('clock.start').tap();
+    await says('clock.rule.too_soon');
+    await noWait('a tap just after');
+    assert.deepEqual(punchesSent(), [], 'nothing started, and "done for the day" on a break is not sent');
+    await close();
+  },
+
+  // Midnight passes on a break while Clock is open: the buttons for a break of the day before stand there now.
+  async 'break-grows-old'(make) {
+    const night = new Date(dayStart(new Date(), 1).getTime() - 20_000);
+    const { page, open, hold, refused, button, punchesSent, close } = await make({ at: night, stored: BREAK(ago(HOUR, night.getTime())) });
+    await open('clock');
+    await button('clock.resume').waitFor();
+    await hold();
+    for (let turn = 0; turn < 80 && await button('clock.oldBreakDone').count() === 0; turn += 1) await page.clock.runFor(500);
+    await refused(['clock.oldBreakDone', 'clock.oldBreakMissed', 'clock.oldBreakNow'], () => button('clock.oldBreakDone').tap());
+    assert.deepEqual(punchesSent(), []);
+    await close();
+  },
+
+  // Another open tab adds a note nobody signed in for: "Was this you?" comes, and moves what stands below it.
+  async 'was-this-you'(make) {
+    const { page, t, open, hold, refused, button, close } = await make({ at: new Date(), stored: IN() });
+    await open('clock');
+    await button('clock.stop').waitFor();
+    await page.waitForTimeout(SETTLE_MS + 200);
+    await hold();
+    await page.evaluate((note) => {
+      const key = Object.keys(localStorage).find((name) => name.startsWith('phoenix-punches:'));
+      localStorage.setItem(key, JSON.stringify([...JSON.parse(localStorage.getItem(key)), note]));
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    }, NOT_SIGNED_IN());
+    await page.getByRole('heading', { name: t('confirm.title') }).waitFor();
+    await refused(CLOCK_BUTTONS, () => button('clock.takeBreak').tap());
+    await close();
+  },
+
+  // The worker's own answer to "Was this you?" starts no wait: the next tap is taken.
+  async 'that-was-me'(make, screen) {
+    const { page, t, open, noWait, button, close } = await make({ stored: [...IN(), NOT_SIGNED_IN()] });
+    await open(screen);
+    await page.getByRole('heading', { name: t('confirm.title') }).waitFor();
+    await button('clock.stop').waitFor();
+    await page.waitForTimeout(SETTLE_MS + 200);
+    await button('confirm.mine').tap();
+    await page.getByRole('heading', { name: t('confirm.title') }).waitFor({ state: 'detached' });
+    await noWait('"Yes, that was me"');
+    await button('missed.open').tap();
+    await page.getByText(t('missed.title'), { exact: true }).waitFor();
+    await noWait('the next tap');
+    await close();
+  },
+
+  // The office shows that it keeps the mark "not mine", so the held punch goes and its box with it.
+  async 'held-goes'(make) {
+    const { office, page, t, open, hold, refused, button, delay, close } = await make({ at: new Date(), stored: [...IN(), { ...NOT_SIGNED_IN(), claim: 'not_mine', state: 'held' }] });
+    office.state.punches.push({ client_id: 'here-in', answer: { punch_id: 'punch-here', flags: [], on_hold: false }, sent: { client_id: 'here-in', punched_at: ago(2 * HOUR), without_sign_in: null } });
+    delay('/v1/timeclock/punches', 1_000);
+    await open('clock');
+    await page.getByRole('heading', { name: t('held.title') }).waitFor();
+    await button('clock.takeBreak').waitFor();
+    await hold();
+    await page.getByRole('heading', { name: t('held.title') }).waitFor({ state: 'detached' });
+    await refused(CLOCK_BUTTONS, () => button('clock.takeBreak').tap());
+    await close();
+  },
+
+  // The day's schedule arrives while Clock is open. Back on Today its button is new to the worker, so nothing there waits.
+  async 'screen-left'(make) {
+    const { page, context, t, open, noWait, close } = await make({ stored: BEFORE() });
+    let answer;
+    const asked = new Promise((done) => { answer = done; });
+    await context.route('**/v1/sf/jobs**', async (route) => { await asked; await route.fulfill(ONE_JOB); });
+    const to = (key) => page.getByRole('navigation').getByRole('button', { name: t(key), exact: true }).tap();
+    await open('home');
+    const start = page.locator('.timecard .btn-start');
+    await start.filter({ hasText: LAST_JOB.title }).waitFor();
+    await to('nav.clock');
+    await page.locator('.clock-card').waitFor();
+    answer();
+    await page.locator('.job-option', { hasText: JOB_A.title }).first().waitFor();
+    await page.waitForTimeout(SETTLE_MS + 200);
+    await to('nav.home');
+    await start.filter({ hasText: JOB_A.title }).waitFor();
+    await noWait('Today is opened again');
+    await close();
+  },
+
+  // The worker signs out while the office's list is on its way. It is not kept on the phone after that.
+  async 'sign-out'(make) {
+    const { page, t, open, button, delay, close } = await make({ stored: IN() });
+    const kept = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('phoenix-office-punches')));
+    const path = (each) => new URL(each.url()).pathname === '/v1/timeclock/punches' && each.method() === 'GET';
+    delay('/v1/timeclock/punches', 2_500);
+    const asked = page.waitForRequest(path);
+    await open('home');
+    const answered = (await asked).response();
+    await button('settings.title').tap();
+    await button('settings.signOut').tap();
+    await button('leave.signOut').tap();
+    await button('app.signIn').waitFor();
+    assert.deepEqual(await kept(), [], 'the office had not answered yet');
+    assert.equal((await answered).status(), 200);
+    await page.waitForTimeout(400);
+    assert.deepEqual(await kept(), [], `${t('settings.signOut')}: an answer that comes after it is not kept`);
+    await close();
+  },
 };
 
-export const PRESS_STEPS = [['job-arrives'], ['office-word'], ['left-open', 'clock'], ['left-open', 'home'], ['refused'], ['full-phone', 'clock'], ['full-phone', 'home'], ['midnight', 'clock'], ['midnight', 'home'], ['office-out']];
+export const PRESS_STEPS = [['job-arrives'], ['office-word'], ['left-open', 'clock'], ['left-open', 'home'], ['refused'], ['full-phone', 'clock'], ['full-phone', 'home'], ['midnight', 'clock'], ['midnight', 'home'], ['office-out'],
+  ['double-in', 'home'], ['double-in', 'clock'], ['extra-out', 'home'], ['extra-out', 'clock'], ['old-break'], ['break-grows-old'], ['was-this-you'],
+  ['that-was-me', 'home'], ['that-was-me', 'clock'], ['held-goes'], ['screen-left'], ['sign-out']];
 
-/** Every walk at both phone sizes in both languages, `times` over. `steps` names the walks to take. */
+/** Every walk at each phone size in both languages, `times` over. `steps` names the walks to take. */
 export async function rightButton(browser, { app, gateway, shots, times = 1, slow = 0, steps = null }) {
   const failed = [];
   let ran = 0;

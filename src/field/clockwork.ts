@@ -99,6 +99,8 @@ export interface Clockwork {
   sendUnstored(): Promise<void>;
   /** The worker signed out, or the screen is gone: no answer that is still on its way is used or kept. */
   stop(): void;
+  /** A clock is started when it is made. This starts one that was stopped. */
+  start(): void;
   view(): ClockView;
 }
 
@@ -332,6 +334,10 @@ export function clockwork(options: ClockworkOptions): Clockwork {
 
     stop() {
       stopped = true;
+    },
+
+    start() {
+      stopped = false;
     },
 
     view() {

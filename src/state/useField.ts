@@ -160,7 +160,11 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     },
   }), [punchList, id, watch]);
   // A worker who signed out, or another worker's sign-in, ends this clock: what it still hears from the office is not used.
-  useEffect(() => () => clock.stop(), [clock]);
+  // It is started here too: React's development mode runs every effect, its end and the effect again when a screen opens.
+  useEffect(() => {
+    clock.start();
+    return () => clock.stop();
+  }, [clock]);
 
   const guard = useMemo(() => steady(), []);
   const [settling, setSettling] = useState(false);
@@ -277,9 +281,10 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   }, [clock, reload, send]);
 
   const taken = useCallback(() => {
-    const may = guard.taken(performance.now());
+    const now = performance.now();
+    const may = guard.taken(now);
     // The words about a press that was not taken go with the next one that is.
-    setNotice((current) => (may ? (current === 'not_taken' ? null : current) : 'not_taken'));
+    setNotice((current) => (may ? (current === 'not_taken' ? null : current) : guard.refusal(now)));
     return may;
   }, [guard]);
 
@@ -289,7 +294,10 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     const { ok, notice: why } = await clock.press(action, job, { inView: inView.current });
     if (why) setNotice(why);
     // The buttons this press leads to are the worker's own doing.
-    if (ok) guard.own('clock', buttonsOf(clock.view()));
+    if (ok) {
+      guard.own('clock', buttonsOf(clock.view()));
+      guard.punched(performance.now());
+    }
     reload();
     if (ok) void (punchList.read().some((punch) => punch.state === 'needs_place') ? locate() : send());
     return ok;
@@ -423,7 +431,11 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const [lasting, setLasting] = useState<boolean | null>(null);
   const view = clock.view();
   const buttons = buttonsOf(view);
-  // At every draw, at the moment the screen is changed: before it is painted and before any press on it.
+  // At the moment the screen is changed: before it is painted and before any press on it. It has no list of what to watch,
+  // on purpose. The clock is read from outside React while drawing, and React sometimes draws, sees that none of its own
+  // state changed and throws that drawing away: it keeps the new list but does not run the check, so at the next drawing
+  // the list looks unchanged and the check never runs. Without a list it runs at every drawing that reaches the screen,
+  // and `guard` compares with its own memory.
   useLayoutEffect(() => { if (guard.shown('clock', buttons, performance.now())) moved(); });
   const used = view.punches.length + logs.length > 0;
   useEffect(() => {

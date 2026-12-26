@@ -139,6 +139,9 @@ main { display: block; }
 .sync-below:empty { display: none; }
 .sync-below .sync-row { border: 2px solid var(--gold-line); border-radius: 10px; }
 .sync-here { font-size: 15px; font-weight: 500; }
+/* Over the page, just above the bottom menu and its line. */
+.press-answer { position: fixed; left: 0; right: 0; bottom: calc(var(--tabs-h) + 1px + env(safe-area-inset-bottom)); z-index: 16; }
+.press-answer .sync-row { border-top: 2px solid var(--red); border-bottom: 0; }
 /* Stays in view, so nobody works under another name without seeing it. */
 .unsigned {
   position: sticky; top: calc(var(--bar-h) + 3px + env(safe-area-inset-top)); z-index: 15;
@@ -172,10 +175,12 @@ main { display: block; }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .btn-big { width: 100%; min-height: 64px; font: 800 1.5rem/1.1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
 .btn-huge { min-height: 88px; font-size: 2.1rem; border-radius: 16px; }
-/* On a narrow phone the job under "Clock in" may come or go when the schedule is read. The room for both lines is always there. */
-@media (max-width: 380px) { .btn-start { min-height: 7.2rem; } }
+/* One height, whatever is on it: the job under "Clock in" may come or go when the schedule is read, and the words may take
+   two lines until the heading font has loaded. A job's name has room for two lines. */
+.btn-start { height: 7.2rem; }
 .btn-lines { display: grid; gap: .15rem; text-align: left; }
 .btn-lines small { font: 600 15px/1.2 system-ui, sans-serif; letter-spacing: 0; text-transform: none; opacity: .95; overflow-wrap: anywhere; }
+.btn-start small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .pair .btn-big { font-size: 1.25rem; padding: .4rem .5rem; gap: .4rem; }
 .btn.armed { background: var(--gold-line); border-color: var(--black); color: #111; }
 .btn-primary { background: var(--brand); border-color: var(--brand); color: #fff; }
@@ -352,7 +357,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
   .tab[aria-current="page"] { border-left-color: var(--gold-line); }
 }
 @media print {
-  .bar, .tabs, .sync { display: none; }
+  .bar, .tabs, .sync, .press-answer { display: none; }
 }
 .install-hint { display: flex; align-items: center; justify-content: space-between; gap: .75rem; background: var(--gold-bg); color: var(--ink); padding: calc(.6rem + env(safe-area-inset-top)) .85rem .6rem; }
 
@@ -581,6 +586,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 @media (min-width: 800px) {
   .tabs { grid-template-columns: 1fr; }
   .send-bar { bottom: .75rem; }
+  .press-answer { left: calc(var(--side-w) + env(safe-area-inset-left)); bottom: 0; }
   .tab-count { position: static; }
 }
 @media (max-width: 370px) {

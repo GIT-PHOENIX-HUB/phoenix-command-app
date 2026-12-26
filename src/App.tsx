@@ -5,7 +5,7 @@ import ConfirmPunches from './components/ConfirmPunches';
 import HeldPunches from './components/HeldPunches';
 import SettingsPanel from './components/SettingsPanel';
 import SignInFirst from './components/SignInFirst';
-import SyncBar from './components/SyncBar';
+import SyncBar, { PressAnswer } from './components/SyncBar';
 import type { SyncPart } from './components/SyncBar';
 import { Button } from './components/ui';
 import { emptyLog, isStarted, recentJobs } from './field/log.ts';
@@ -197,7 +197,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
       >
         {/* On every screen: it is the first thing the worker has to answer after signing in. */}
         <ConfirmPunches field={field} />
-        {(screen === 'home' || screen === 'clock') && <HeldPunches field={field} />}
+        {clocks && <HeldPunches field={field} />}
         {screen === 'home' && (
           <HomeScreen
             name={person.name}
@@ -219,6 +219,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
           />
         )}
         {screen === 'clock' && <ClockScreen field={field} way={bar('way')} schedule={signedIn ? scheduleState : 'ready'} scheduled={scheduled} recent={recent} />}
+        {clocks && <PressAnswer field={field} />}
         {screen === 'log' && (
           <LogScreen
             person={person}

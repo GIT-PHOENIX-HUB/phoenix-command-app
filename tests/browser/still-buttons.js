@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
 import { translate } from '../../src/i18n/text.ts';
+import { JOB_A, punch } from '../helpers.js';
+import { testPerson } from './identity.js';
 import { STAND_IN_WORKER, createStandIn } from './stand-in-gateway.js';
 
 const SIZES = [
@@ -13,6 +15,7 @@ const SIZES = [
   { name: 'ipad', width: 820, height: 1180 },
   { name: 'ipad-wide', width: 1180, height: 820 },
 ];
+const FONT_SIZES = [...SIZES, { name: 'phone-wide', width: 412, height: 915 }];
 /** No second press within three seconds of the last. */
 const REST_MS = 3_200;
 const LOAD_MS = 900;
@@ -125,6 +128,62 @@ async function walk(browser, { app, gateway, shots, size, lang }) {
     await context.close();
     await office.close();
   }
+}
+
+/** The heading font arrives late, as on a slow line. "Clock in" on Today and what stands below it stay where they are. */
+async function fontArrives(browser, { app, gateway, shots, size, lang, job }) {
+  const t = (key) => translate(lang, key);
+  const office = createStandIn({ connected: true });
+  const port = await office.listen(0);
+  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: true, hasTouch: true, timezoneId: 'America/Denver', serviceWorkers: 'block', locale: lang === 'es' ? 'es-MX' : 'en-US' });
+  try {
+    await context.addInitScript((worker) => { globalThis.phoenixTestWorker = worker; }, STAND_IN_WORKER);
+    const at = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const stored = job ? [
+      punch({ id: 'before-in', at: at(30), job, state: 'stored', officeId: 'punch-1', place: null }),
+      punch({ id: 'before-out', inId: 'before-in', action: 'out', reason: 'shift_end', at: at(22), job, state: 'stored', officeId: 'punch-2', place: null }),
+    ] : [];
+    await context.addInitScript(([key, value]) => { if (location.protocol !== 'about:') localStorage.setItem(key, value); }, [`phoenix-punches:${testPerson(STAND_IN_WORKER).id}`, JSON.stringify(stored)]);
+    await context.route(`${gateway}/**`, (route) => route.continue({ url: route.request().url().replace(gateway, `http://127.0.0.1:${port}`) }));
+    await context.route('**/v1/sf/jobs**', (route) => route.fulfill({ status: 404, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' }));
+    let release;
+    const held = new Promise((done) => { release = done; });
+    await context.route('**/*.woff2', async (route) => { await held; await route.continue(); });
+    const page = await context.newPage();
+    await page.goto(app);
+    await page.getByRole('button', { name: t('app.signIn'), exact: true }).tap();
+    await page.locator('.timecard .btn-start').waitFor();
+    await page.waitForTimeout(500);
+    const names = [t('clock.start'), t('missed.open')];
+    const label = `font-${size.name}-${lang}-${job ? job.title.length : 'no-job'}`;
+    await watch(page, names);
+    release();
+    await page.waitForFunction(() => [...document.fonts].some((font) => font.status === 'loaded'));
+    await page.waitForTimeout(300);
+    const seen = await places(page);
+    const inside = await page.locator('.timecard .btn-start').evaluate((button) => [button, ...button.querySelectorAll('span, small')].every((part) => part.scrollHeight <= part.clientHeight + 1 || getComputedStyle(part).overflow === 'hidden'));
+    await page.screenshot({ path: join(shots, `${label}.png`) });
+    assert.ok(inside, `${label}: the words fit into the button`);
+    return names.flatMap((name) => {
+      assert.ok(seen[name].length > 0, `${label}: "${name}" was on the screen`);
+      return seen[name].length > 1 ? [`${label}, the font arrives: "${name}" ${seen[name].map((place) => place.join('/')).join(' then ')}`] : [];
+    });
+  } finally {
+    await context.close();
+    await office.close();
+  }
+}
+
+const LONG_JOB = { id: 'TEST-0009', title: 'Test Customer Epsilon, second house behind the barn, panel change and rough-in for the kitchen' };
+
+export async function fontButtons(browser, { app, gateway, shots }) {
+  const moved = [];
+  for (const lang of ['en', 'es']) {
+    for (const job of [null, JOB_A, LONG_JOB]) {
+      moved.push(...(await Promise.all(FONT_SIZES.map((size) => fontArrives(browser, { app, gateway, shots, size, lang, job })))).flat());
+    }
+  }
+  assert.deepEqual(moved, [], `buttons that moved when the font arrived:\n${moved.join('\n')}`);
 }
 
 export async function stillButtons(browser, { app, gateway, shots }) {

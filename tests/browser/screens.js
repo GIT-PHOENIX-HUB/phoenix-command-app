@@ -23,7 +23,8 @@ import { fileURLToPath } from 'node:url';
 import { translate } from '../../src/i18n/text.ts';
 import { reviewFixes, tapTwice } from './review.js';
 import { rightButton } from './right-button.js';
-import { stillButtons } from './still-buttons.js';
+import { devMode } from './dev-mode.js';
+import { fontButtons, stillButtons } from './still-buttons.js';
 import { STAND_IN_WORKER, createStandIn } from './stand-in-gateway.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -506,6 +507,14 @@ try {
   if (!only || only.includes('still')) {
     await stillButtons(browser, { app: APP, gateway: GATEWAY, shots: SHOTS });
     console.log('ok: the clock\'s buttons stay where they are while something loads or is sent, on phones and tablets, in both languages');
+  }
+  if (!only || only.includes('font')) {
+    await fontButtons(browser, { app: APP, gateway: GATEWAY, shots: SHOTS });
+    console.log('ok: "Clock in" stays where it is when the heading font arrives late');
+  }
+  if (!only || only.includes('dev')) {
+    await devMode(browser, { root, gateway: GATEWAY, port: APP_PORT + 1_000 });
+    console.log('ok: npm run dev shows the office\'s word');
   }
   if (!only || only.includes('press')) {
     const ran = await rightButton(browser, { app: APP, gateway: GATEWAY, shots: SHOTS, times: only ? Number(process.env.TIMES) || 1 : 1, slow: Number(process.env.SLOW) || 0, steps: process.env.STEPS?.split(',') });

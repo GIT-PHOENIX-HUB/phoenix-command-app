@@ -89,7 +89,7 @@ async function walk(browser, lang, workersFrom) {
     punch({ id: `${id}-in-${lang}`, at: at(9), place: null }),
     punch({ id: `${id}-out-${lang}`, inId: `${id}-in-${lang}`, action: 'out', reason: 'shift_end', at: at(17), place: null, ...end }),
   ];
-  const [one, two, three, four, five, six, seven, eight, nine, ten] = workers.slice(workersFrom);
+  const [one, two, three, four, five, six, seven, eight, nine, ten, eleven] = workers.slice(workersFrom);
   const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 
   // Another phone began a shift the day before and nobody ended it. This phone's own day is whole. No punch here is late: the
@@ -219,6 +219,23 @@ async function walk(browser, lang, workersFrom) {
     }
     await other.close();
   }
+
+  // Two phones, one after the other: the clock-in of the first had no signal and arrives after the second phone's. The office
+  // counts from the second one and lists the first to settle.
+  await monday(eleven, 'before-twice');
+  for (const each of [
+    punch({ id: `twice-b-${lang}`, at: ago(10), place: null }),
+    punch({ id: `twice-a-${lang}`, at: ago(12), place: null }),
+    punch({ id: `twice-out-${lang}`, inId: `twice-b-${lang}`, action: 'out', reason: 'shift_end', at: ago(0), place: null }),
+  ]) await office.sendPunch(each, eleven.token);
+  const twice = await phone(eleven, 'second-twice');
+  await twice.open();
+  await twice.stands(8 + 10 / 60, false);
+  await twice.page.locator('.message-warn', { hasText: t('office.doubt.open') }).waitFor();
+  await twice.go('nav.clock');
+  await twice.page.locator('.week .office-line', { hasText: t('office.doubt.open') }).waitFor();
+  await twice.shot('clock');
+  await twice.close();
 
   // Today's shift of two hours, of which the office counts one and a half. Today, the week on Clock and the daily log say so.
   const today = [

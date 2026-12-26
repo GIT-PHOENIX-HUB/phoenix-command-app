@@ -283,7 +283,7 @@ export interface ActionInput {
 }
 
 /** Two taps in a row must not clock in and straight out again. */
-const DOUBLE_TAP_MS = 3_000;
+export const DOUBLE_TAP_MS = 3_000;
 
 const makeNote = (id: string, reason: PunchReason, look: Look, at: string, job: JobRef | null): Punch => ({
   id, action: 'out', reason, at, job, fromJob: null, look, place: null,

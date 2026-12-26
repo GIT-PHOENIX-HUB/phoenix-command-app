@@ -9,6 +9,7 @@ import type { Field } from './useField.ts';
  * one that only opens another screen.
  */
 export function useShown({ shows, leaves, taken }: Pick<Field, 'shows' | 'leaves' | 'taken'>, screen: string, key: string): (event: MouseEvent) => void {
+  // With no list of what to watch, on purpose: with one, a change can be missed. See the same check in useField.ts.
   useLayoutEffect(() => { shows(screen, key); });
   useEffect(() => () => leaves(screen), [leaves, screen]);
   return useCallback((event: MouseEvent) => {

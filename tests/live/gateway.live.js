@@ -313,6 +313,22 @@ test('a correction to a punch three weeks old is seen, because the phone asks ab
   assert.equal(await gateway.punchesAtOffice(token, dayKey(dayStart(new Date(), -120))).catch((error) => error.problem?.kind ?? String(error)), 'invalid', 'more than 100 days is refused, and the phone then says it could not ask');
 });
 
+test('a clock-in on top of a clock-in, from two phones, is not called clean, and the hours are the office\'s', async () => {
+  const { token } = workers[17];
+  const now = Date.now();
+  const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
+  const from = dayKey(dayStart(new Date(), -LISTED_DAYS));
+  // The first phone had no signal, so its clock-in arrives after the second phone's.
+  await gateway.sendPunch(punch({ id: 'top-b', at: ago(10) }), token);
+  await gateway.sendPunch(punch({ id: 'top-a', at: ago(12) }), token);
+  await gateway.sendPunch(punch({ id: 'top-out', inId: 'top-b', action: 'out', reason: 'shift_end', at: ago(0) }), token);
+  const listed = await gateway.punchesAtOffice(token, from);
+  const found = progress({ punches: [], late: [], listed, listedFrom: from, logs: [], goals: [], answers: [], now: new Date() });
+  assert.deepEqual([feedback(found).good.includes('cleanClock'), found.doubts.map(({ why }) => why)], [false, ['open']]);
+  const { week_hours: weekHours } = await (await fetch(`${process.env.LIVE_GATEWAY}/v1/timeclock/status`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  assert.ok(Math.abs(found.hours - 1 / 6) < 0.01 && Math.abs(weekHours - found.hours) < 0.01, `${found.hours} on the phone, ${weekHours} at the office`);
+});
+
 test('a worker who is not a reviewer cannot sign a log', async () => {
   await assert.rejects(gateway.signLog('log_any', worker), problem('refused', 403));
 });

@@ -229,6 +229,8 @@ async function walk(browser, lang, workersFrom) {
   }
   await sixth.page.locator('.face-in').waitFor();
   let taken = 0;
+  // Closed first, so this page sends none of them itself.
+  await sixth.page.close();
   await sixth.context.unroute(`${GATEWAY}/**`);
   await sixth.context.route(`${GATEWAY}/v1/timeclock`, (route) => {
     if (route.request().method() !== 'POST') return route.continue();

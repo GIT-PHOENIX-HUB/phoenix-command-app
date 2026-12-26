@@ -160,7 +160,9 @@ export function createStandIn({ connected = false } = {}) {
       if (had) return answer(200, live({ ...had.answer, repeat: true }));
       if (state.refuses) return answer(409, { error: { code: 'STATE_MISMATCH', message: 'Made-up refusal', request_id: next('stand-in'), context: { last: state.refuses } } });
       const held = sent.without_sign_in === 'not_mine' || sent.without_sign_in === 'not_asked';
-      if (!held) state.lastPunch = sent;
+      // A clock-out that names no clock-in and only says that something is missing ends no shift, as at the gateway.
+      const note = sent.action === 'out' && !sent.in_client_id && Boolean(sent.needs_look);
+      if (!held && !note) state.lastPunch = sent;
       const flags = [typeof sent.lat === 'number' ? '' : 'no_place', sent.without_sign_in ? 'without_sign_in' : '', held ? sent.without_sign_in : ''].filter(Boolean);
       const kept = { stored: true, punch_id: next('punch'), punched_at: sent.punched_at, received_at: now, flags, on_hold: held };
       state.punches.push({ client_id: sent.client_id, answer: kept, sent: { client_id: sent.client_id, punched_at: sent.punched_at, without_sign_in: sent.without_sign_in ?? null } });
