@@ -18,7 +18,7 @@ describe('build settings', () => {
   });
 
   it('refuses a local or private gateway address', () => {
-    for (const bad of ['https://localhost', 'https://gateway', 'https://box.internal', 'https://127.0.0.1', 'https://10.1.2.3', 'https://192.168.1.5', 'https://172.20.0.1', 'https://[::1]', 'https://gw.example']) {
+    for (const bad of ['https://localhost', 'https://gateway', 'https://box.internal', 'https://127.0.0.1', 'https://10.1.2.3', 'https://192.168.1.5', 'https://172.20.0.1', 'https://[::1]', 'https://[::ffff:127.0.0.1]', 'https://[::ffff:10.0.0.1]', 'https://gw.example']) {
       expect(() => gatewayOrigin(bad), bad).toThrow(/public/);
     }
   });
