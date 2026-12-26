@@ -57,18 +57,20 @@ export function clockState(punches: Punch[], office?: ClockStatus | null): Clock
 }
 
 /**
- * A clock-in the office has and this phone does not: the worker changed
+ * A clock-in or a break the office has and this phone does not: the worker changed
  * phones, or this one lost its records. Only a live answer newer than
  * everything here counts, and never while something here is still to be sent.
  */
 function stateElsewhere(punches: Punch[], office?: ClockStatus | null): ClockState | null {
-  if (!office?.known || office.status !== 'in' || !office.since) return null;
+  if (!office?.known || office.status === 'out' || !office.since) return null;
   if (punches.some((punch) => punch.state === 'waiting' || punch.state === 'needs_place')) return null;
   if (office.inId && punches.some((punch) => punch.id === office.inId)) return null;
   const last = punches.at(-1);
   if (last && Date.parse(last.at) >= Date.parse(office.since)) return null;
+  // On a break the clock-in is already ended at the office, so there is none to name.
   return {
-    status: 'in', job: office.job ? { id: office.job, title: '' } : null, since: office.since, check: false, inId: office.inId, elsewhere: true,
+    status: office.status, job: office.job ? { id: office.job, title: '' } : null, since: office.since, check: false,
+    inId: office.status === 'in' ? office.inId : null, elsewhere: true,
   };
 }
 

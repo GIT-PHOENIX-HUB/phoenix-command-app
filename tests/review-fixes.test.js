@@ -219,6 +219,15 @@ test('review 6: a phone with no punches of its own shows the clock-in the office
   assert.equal(clockState([out], office).status, 'out', 'an older answer from the office does not undo the punch');
 });
 
+test('review 6: a break started on another phone is shown as a break, not as clocked out', () => {
+  const office = readClockStatus({ _readiness: 'live', status: 'break', since: '2026-12-14T18:00:00Z', job_id: 'TEST-1001', in_client_id: null });
+  const state = clockState([], office);
+  assert.deepEqual([state.status, state.job.id, state.since, state.inId, state.elsewhere], ['break', 'TEST-1001', '2026-12-14T18:00:00Z', null, true]);
+  assert.throws(() => punchFor([], { action: 'start', now: new Date('2026-12-14T18:30:00Z'), job: JOB_B, newId: counter(), office }), /already_in|already_out/, 'no second shift is started');
+  const back = punchFor([], { action: 'resume', now: new Date('2026-12-14T18:30:00Z'), place: PLACE, newId: counter(), office });
+  assert.deepEqual([back.action, back.reason, back.job.id], ['in', 'break_end', 'TEST-1001']);
+});
+
 test('review 6: an answer that is not live decides nothing', () => {
   const office = readClockStatus({ _readiness: 'scaffold', status: 'in', since: '2026-12-14T14:00:00Z' });
   assert.equal(office.known, false);
