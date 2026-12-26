@@ -1,0 +1,89 @@
+/**
+ * "Where am I at?" answered from what this device holds for the worker: their
+ * own punches, logs, goals and quiz answers. Nothing here comes from the
+ * office and nothing here is sent to it.
+ */
+import { hoursBetween, looksBetween, stretches } from '../field/timeclock.ts';
+import type { LogRecord, Punch } from '../field/types.ts';
+import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
+import { quizScore } from '../learn/quiz.ts';
+import type { QuizAnswer, QuizScore } from '../learn/quiz.ts';
+import { goalCount } from './goals.ts';
+import type { Goal, GoalCount } from './goals.ts';
+
+export interface Progress {
+  /** The Monday the count starts on. */
+  from: Date;
+  weeks: number;
+  daysWorked: number;
+  hours: number;
+  /** Days worked that have a log written from this device. */
+  daysLogged: number;
+  logs: number;
+  logsStored: number;
+  /** Stretches of time a person still has to look at. */
+  looks: number;
+  goals: GoalCount;
+  quiz: QuizScore;
+}
+
+export function progress(
+  { punches, logs, goals, answers, now, weeks = 4 }: {
+    punches: Punch[]; logs: LogRecord[]; goals: Goal[]; answers: QuizAnswer[]; now: Date; weeks?: number;
+  },
+): Progress {
+  const from = dayStart(weekStart(now), -7 * (weeks - 1));
+  const end = dayStart(now, 1);
+  const worked = stretches(punches, now);
+  const fromKey = dayKey(from);
+  const toKey = dayKey(now);
+  const counted = logs.filter((log) => log.form.date >= fromKey && log.form.date <= toKey);
+  const logDays = new Set(counted.map((log) => log.form.date));
+
+  let daysWorked = 0;
+  let daysLogged = 0;
+  for (let day = from; day < end; day = dayStart(day, 1)) {
+    if (hoursBetween(worked, day, dayStart(day, 1)) <= 0) continue;
+    daysWorked += 1;
+    if (logDays.has(dayKey(day))) daysLogged += 1;
+  }
+
+  return {
+    from,
+    weeks,
+    daysWorked,
+    hours: hoursBetween(worked, from, end),
+    daysLogged,
+    logs: counted.length,
+    logsStored: counted.filter((log) => log.state === 'stored').length,
+    looks: looksBetween(worked, from, end),
+    goals: goalCount(goals, fromKey, toKey),
+    quiz: quizScore(answers, from),
+  };
+}
+
+export type Good = 'everyDayLogged' | 'allStored' | 'goalsMet' | 'quizRight' | 'cleanClock' | 'showedUp';
+export type Better = 'daysWithoutLog' | 'logsNotStored' | 'looks' | 'noGoals';
+
+/**
+ * What to say first and what to say after. Good news leads, and there is
+ * always some: a worker who opened this screen on a hard week still showed up.
+ * At most one thing to work on is named for every four good ones, and never
+ * more than two.
+ */
+export function feedback(found: Progress): { good: Good[]; better: Better[] } {
+  const good: Good[] = [];
+  const better: Better[] = [];
+  if (found.daysWorked > 0 && found.daysLogged === found.daysWorked) good.push('everyDayLogged');
+  if (found.logs > 0 && found.logsStored === found.logs) good.push('allStored');
+  if (found.goals.set > 0 && found.goals.met * 2 >= found.goals.set) good.push('goalsMet');
+  if (found.quiz.answered > 0 && found.quiz.right * 2 >= found.quiz.answered) good.push('quizRight');
+  if (found.daysWorked > 0 && found.looks === 0) good.push('cleanClock');
+  if (good.length === 0) good.push('showedUp');
+
+  if (found.daysWorked > found.daysLogged) better.push('daysWithoutLog');
+  if (found.looks > 0) better.push('looks');
+  if (found.logs > found.logsStored) better.push('logsNotStored');
+  if (found.goals.set === 0) better.push('noGoals');
+  return { good, better: better.slice(0, Math.min(2, Math.max(1, Math.floor(good.length / 4)))) };
+}

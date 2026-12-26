@@ -1,0 +1,248 @@
+// One real request per feature, through the app's own client, to a gateway that
+// is running on this machine. See tests/live/serve_gateway.py.
+// LIVE_GATEWAY=http://127.0.0.1:9351 LIVE_GATEWAY_SECURED=http://127.0.0.1:9353
+// LIVE_DATA=<data folder> LIVE_DATA_SECURED=<data folder of the secured one> node --test tests/live/gateway.live.js
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+import { createGatewayClient } from '../../src/api/client.ts';
+import { OFFICE_FLAGS } from '../../src/api/contracts.ts';
+import { dayKey } from '../../src/field/worktime.ts';
+import { JOB_A, JOB_B, logRecord, punch } from '../helpers.js';
+
+const here = (name) => {
+  const address = process.env[name];
+  assert.match(address ?? '', /^http:\/\/127\.0\.0\.1:\d+$/, `${name} must be a gateway on this machine`);
+  return address;
+};
+const gateway = createGatewayClient({ base: here('LIVE_GATEWAY') });
+const secured = createGatewayClient({ base: here('LIVE_GATEWAY_SECURED') });
+const tokens = async (name) => JSON.parse(await readFile(`${process.env[name]}/tokens.json`, 'utf8'));
+const { workers, reviewer, expired } = await tokens('LIVE_DATA');
+const [worker, backwards] = workers.map(({ token }) => token);
+const securedWorker = (await tokens('LIVE_DATA_SECURED')).workers[0].token;
+const problem = (kind, status) => ({ problem: found }) => {
+  assert.deepEqual([found.kind, found.status], [kind, status], JSON.stringify(found));
+  return true;
+};
+
+// The office keeps these, so each run needs a new data folder.
+const day = [
+  punch({ id: 'day-1' }),
+  punch({ id: 'day-2', inId: 'day-1', action: 'switch', reason: 'switch', fromJob: JOB_A, job: JOB_B, at: '2026-12-14T18:00:00.000Z' }),
+  punch({ id: 'day-3', inId: 'day-2', action: 'out', reason: 'shift_end', job: JOB_B, at: '2026-12-14T23:00:00.000Z' }),
+];
+
+test('clock in, a job switch and clock out are stored, with the time they were pressed', async () => {
+  for (const record of day) {
+    const receipt = await gateway.sendPunch(record, worker);
+    assert.deepEqual([receipt.stored, receipt.keptAt], [true, record.at]);
+  }
+});
+
+test('sent again after a lost answer, a record is the same record', async () => {
+  for (const record of day) {
+    const [first, again] = [await gateway.sendPunch(record, worker), await gateway.sendPunch(record, worker)];
+    assert.ok(first.officeId);
+    assert.deepEqual(again, first);
+    assert.equal(first.receivedAt, null, 'a repeat is not taken for the office\'s time now');
+  }
+});
+
+test('a second clock-in is refused with what the office has, and so is another punch under a used number', async () => {
+  const first = punch({ id: 'twice-1', at: '2026-12-13T15:00:00.000Z' });
+  await gateway.sendPunch(first, worker);
+  await assert.rejects(gateway.sendPunch(punch({ id: 'twice-2', job: JOB_B, at: '2026-12-13T16:00:00.000Z' }), worker), ({ problem: found }) => {
+    assert.deepEqual([found.kind, found.office], ['conflict', { action: 'in', at: first.at, job: JOB_A.id, id: first.id }]);
+    return true;
+  });
+  await gateway.sendPunch(punch({ id: 'twice-3', inId: 'twice-1', action: 'out', reason: 'shift_end', at: '2026-12-13T17:00:00.000Z' }), worker);
+  await assert.rejects(gateway.sendPunch({ ...first, at: '2026-12-13T15:01:00.000Z' }, worker), problem('conflict', 409));
+});
+
+test('a clock-out that names no open clock-in is kept for the office to settle', async () => {
+  const receipt = await gateway.sendPunch(punch({ id: 'day-4', action: 'out', reason: 'shift_end', at: '2026-12-14T23:30:00.000Z' }), worker);
+  assert.deepEqual([receipt.stored, receipt.officeLook], [true, true]);
+});
+
+test('a clock-out after the phone clock was set back is kept for the office to settle, never refused', async () => {
+  const shift = [
+    punch({ id: 'back-1', at: '2026-12-14T21:00:00.000Z' }),
+    punch({ id: 'back-2', inId: 'back-1', action: 'out', reason: 'shift_end', at: '2026-12-14T20:30:00.000Z', look: 'clock' }),
+    punch({ id: 'back-3', at: '2026-12-14T20:40:00.000Z' }),
+    punch({ id: 'back-4', inId: 'back-3', action: 'out', reason: 'shift_end', at: '2026-12-14T20:50:00.000Z' }),
+  ];
+  const receipts = [];
+  for (const record of shift) receipts.push(await gateway.sendPunch(record, backwards));
+  assert.deepEqual(receipts.map(({ stored, officeLook }) => [stored, officeLook]), [[true, false], [true, true], [true, true], [true, true]]);
+});
+
+test('halves of a job switch kept by an older app are stored', async () => {
+  const token = workers[2].token;
+  for (const record of [
+    punch({ id: 'half-1' }),
+    punch({ id: 'half-2', action: 'out', reason: 'switch_out', at: '2026-12-14T18:00:00.000Z' }),
+    punch({ id: 'half-3', reason: 'switch_in', job: JOB_B, at: '2026-12-14T18:00:00.000Z' }),
+  ]) assert.equal((await gateway.sendPunch(record, token)).stored, true);
+});
+
+test('the time in an answer is the office\'s time now', async () => {
+  const asked = Date.now();
+  const { receivedAt } = await gateway.sendPunch(punch({ id: 'now-1', at: new Date(asked).toISOString() }), workers[3].token);
+  assert.ok(Date.parse(receivedAt) >= asked - 1_000 && Date.parse(receivedAt) <= Date.now() + 1_000, receivedAt);
+});
+
+test('a daily log is stored once, and its photos one by one under their own ids', async () => {
+  const first = await gateway.sendLog(logRecord(), worker);
+  assert.equal(first.stored, true);
+  assert.equal((await gateway.sendLog(logRecord(), worker)).officeId, first.officeId);
+  const blob = new Blob([await readFile(new URL('../../public/icon-192.png', import.meta.url))], { type: 'image/png' });
+  const photo = await gateway.sendPhoto(first.officeId, { id: 'photo-1', name: 'panel.png', blob }, worker);
+  assert.equal(photo.stored, true);
+  assert.equal((await gateway.sendPhoto(first.officeId, { id: 'photo-1', name: 'panel.png', blob }, worker)).officeId, photo.officeId);
+  const notPicture = new Blob(['words'], { type: 'image/png' });
+  await assert.rejects(gateway.sendPhoto(first.officeId, { id: 'photo-2', name: 'a.png', blob: notPicture }, worker), problem('invalid', 422));
+});
+
+test('one worker cannot send under another\'s log', async () => {
+  const { officeId } = await gateway.sendLog(logRecord({ id: 'log-own' }), worker);
+  const blob = new Blob([await readFile(new URL('../../public/icon-192.png', import.meta.url))], { type: 'image/png' });
+  await assert.rejects(gateway.sendPhoto(officeId, { id: 'photo-3', name: 'a.png', blob }, backwards), problem('missing', 404));
+});
+
+test('a clock request without a good sign-in is refused', async () => {
+  await assert.rejects(gateway.sendPunch(punch(), 'not-a-token'), problem('signin', 401));
+  await assert.rejects(gateway.sendPunch(punch(), expired), problem('signin', 401));
+  await assert.rejects(gateway.sendPunch(punch(), `${worker.slice(0, -8)}AAAAAAAA`), problem('signin', 401));
+});
+
+test('chat answers the last question of a whole conversation', async () => {
+  const answer = await gateway.chat([
+    { role: 'user', content: 'first question' },
+    { role: 'assistant', content: 'first answer' },
+    { role: 'user', content: 'second question' },
+  ]);
+  assert.match(answer, /second question/);
+});
+
+test('a model failure comes back as a problem with the gateway words', async () => {
+  await assert.rejects(gateway.chat([{ role: 'user', content: 'force upstream error' }]), ({ problem: found }) => {
+    assert.ok(['down', 'timeout'].includes(found.kind), JSON.stringify(found));
+    assert.ok(found.detail && found.code && found.requestId, JSON.stringify(found));
+    return true;
+  });
+});
+
+test('today\'s jobs are read, and another day is truly empty', async () => {
+  const today = await gateway.jobs(dayKey(new Date()), worker);
+  assert.equal(today.known, true);
+  assert.deepEqual(today.items.map((job) => job.id), ['FAKE-1001', 'FAKE-1002']);
+  assert.deepEqual(await gateway.jobs('2001-01-01', worker).then(({ known, items }) => [known, items.length]), [true, 0]);
+});
+
+test('folders and files are read, and a way out of the folder is refused', async () => {
+  const start = await gateway.files('phoenix_home', '', worker);
+  assert.ok(start.some((entry) => entry.folder && entry.name === 'shop'));
+  assert.deepEqual((await gateway.files('phoenix_home', 'shop', worker)).map((entry) => entry.path), ['shop/torque-values.md']);
+  assert.match((await gateway.file('phoenix_home', 'shop/torque-values.md', worker)).content, /^# Torque values/);
+  await assert.rejects(gateway.files('phoenix_home', '../..', worker), ({ problem: found }) => found.kind === 'invalid' && found.status >= 400);
+});
+
+test('who is where is not known yet', async () => {
+  assert.equal((await gateway.crew(worker)).known, false);
+});
+
+test('a secured gateway takes the worker\'s punches and logs but not the reads', async () => {
+  assert.equal((await secured.sendPunch(punch(), securedWorker)).stored, true);
+  assert.equal((await secured.sendLog(logRecord(), securedWorker)).stored, true);
+  await assert.rejects(secured.jobs(dayKey(new Date()), securedWorker), problem('signin', 401));
+  await assert.rejects(secured.files('memory', '', securedWorker), problem('signin', 401));
+  await assert.rejects(secured.crew(securedWorker), problem('signin', 401));
+});
+
+test('the office tells a second phone that the worker is clocked in, and since when', async () => {
+  const [, , , , , fresh] = workers.map(({ token }) => token);
+  assert.equal((await gateway.clockStatus(fresh)).status, 'out');
+  const started = punch({ id: 'status-1', at: new Date(Date.now() - 3_600_000).toISOString() });
+  assert.equal((await gateway.sendPunch(started, fresh)).stored, true);
+  const status = await gateway.clockStatus(fresh);
+  assert.deepEqual([status.known, status.status, status.job, status.inId, status.since], [true, 'in', JOB_A.id, 'status-1', started.at]);
+});
+
+test('a punch and a job switch without a location are kept and marked, never refused', async () => {
+  const [, , , , , , blind] = workers.map(({ token }) => token);
+  const started = await gateway.sendPunch(punch({ id: 'blind-1', place: null, noPlace: 'denied' }), blind);
+  assert.deepEqual([started.stored, started.flags.includes(OFFICE_FLAGS.noPlace)], [true, true], JSON.stringify(started));
+  const moved = await gateway.sendPunch(punch({ id: 'blind-2', inId: 'blind-1', action: 'switch', reason: 'switch', fromJob: JOB_A, job: JOB_B, at: '2026-12-14T18:00:00.000Z', place: null }), blind);
+  assert.deepEqual([moved.stored, moved.flags.includes(OFFICE_FLAGS.noPlace)], [true, true], JSON.stringify(moved));
+  assert.equal((await gateway.sendPunch(punch({ id: 'blind-1', place: null, noPlace: 'denied' }), blind)).officeId, started.officeId, 'one punch, however often it is sent');
+});
+
+test('the office shows that it keeps the mark of a punch added without a sign-in, before any such punch is sent', async () => {
+  const [, , , , , , , , , marks] = workers.map(({ token }) => token);
+  assert.equal(await gateway.keepsSignInMark(marks), null, 'no punch yet to tell from, so a "not mine" punch stays on the phone');
+  const started = punch({ id: 'keeps-0', at: new Date(Date.now() - 3_600_000).toISOString() });
+  assert.equal((await gateway.sendPunch(started, marks)).stored, true);
+  assert.equal(await gateway.keepsSignInMark(marks), true);
+});
+
+test('the mark on a punch added without a sign-in is kept and named back, and one that is "not mine" is held and ends no shift', async () => {
+  const [, , , , , , , other] = workers.map(({ token }) => token);
+  const started = punch({ id: 'mark-0', at: new Date(Date.now() - 3_600_000).toISOString() });
+  assert.equal((await gateway.sendPunch(started, other)).stored, true);
+  const out = punch({ id: 'mark-1', action: 'out', reason: 'shift_end', at: new Date(Date.now() - 60_000).toISOString(), inId: 'mark-0', unsigned: 'visit-1', claim: 'not_mine' });
+  const receipt = await gateway.sendPunch(out, other);
+  assert.deepEqual([receipt.stored, receipt.officeLook, receipt.flags.includes(OFFICE_FLAGS.withoutSignIn), receipt.flags.includes('not_mine')], [true, true, true, true]);
+  const status = await gateway.clockStatus(other);
+  assert.deepEqual([status.status, status.inId], ['in', 'mark-0'], 'the worker is still clocked in');
+  const mine = await gateway.sendPunch(punch({ id: 'mark-2', action: 'out', reason: 'shift_end', at: new Date(Date.now() - 30_000).toISOString(), inId: 'mark-0', unsigned: 'visit-2', claim: 'mine' }), other);
+  assert.deepEqual([mine.stored, mine.officeLook, mine.flags.includes(OFFICE_FLAGS.withoutSignIn)], [true, false, true], 'one the worker owns counts');
+});
+
+test('the morning after a forgotten clock-out a clock-in starts a new shift, and the office names the one it left open', async () => {
+  const forgetful = workers[10].token;
+  const old = punch({ id: 'morning-1', at: new Date(Date.now() - 30 * 3_600_000).toISOString() });
+  assert.equal((await gateway.sendPunch(old, forgetful)).stored, true);
+  const fresh = punch({ id: 'morning-2', job: JOB_B, at: new Date(Date.now() - 3_600_000).toISOString() });
+  const receipt = await gateway.sendPunch(fresh, forgetful);
+  assert.deepEqual([receipt.stored, receipt.officeLook, receipt.leftOpen], [true, false, { id: 'morning-1', at: old.at, job: JOB_A.id }], JSON.stringify(receipt));
+  assert.deepEqual((await gateway.sendPunch(fresh, forgetful)).leftOpen, receipt.leftOpen, 'the same answer when it is sent again');
+  const status = await gateway.clockStatus(forgetful);
+  assert.deepEqual([status.status, status.inId, status.leftOpen], ['in', 'morning-2', [{ id: 'morning-1', at: old.at, job: JOB_A.id }]]);
+  const out = punch({ id: 'morning-3', action: 'out', reason: 'shift_end', inId: 'morning-2', at: new Date(Date.now() - 60_000).toISOString() });
+  assert.deepEqual([(await gateway.sendPunch(out, forgetful)).officeLook, (await gateway.clockStatus(forgetful)).leftOpen.length], [false, 1], 'the new shift ends, and the old one stays open');
+  await assert.rejects(gateway.sendPunch(punch({ id: 'morning-4', at: new Date(Date.now() - 30_000).toISOString() }), forgetful).then(() => gateway.sendPunch(punch({ id: 'morning-5', at: new Date(Date.now() - 20_000).toISOString() }), forgetful)), problem('conflict', 409));
+});
+
+test('an id the office already has with other contents is a conflict, and the office\'s own record of that punch can be read back', async () => {
+  const late = workers[11].token;
+  const first = punch({ id: 'back-1', at: new Date(Date.now() - 3_600_000).toISOString(), unsigned: 'visit-1', claimSent: 'not_asked' });
+  assert.equal((await gateway.sendPunch(first, late)).officeLook, true);
+  await assert.rejects(gateway.sendPunch({ ...first, claim: 'mine', claimSent: 'mine' }, late), ({ problem: found }) => {
+    assert.deepEqual([found.kind, found.code], ['conflict', 'CONFLICT']);
+    return true;
+  });
+  const held = await gateway.punchAtOffice(first, late);
+  assert.deepEqual([held.onHold, held.withoutSignIn, held.flags.includes('not_asked')], [true, 'not_asked', true]);
+  assert.equal(await gateway.punchAtOffice(punch({ id: 'never-sent' }), late), null);
+});
+
+test('a worker who is not a reviewer cannot sign a log', async () => {
+  await assert.rejects(gateway.signLog('log_any', worker), problem('refused', 403));
+});
+
+// What the gateway does not do yet. Each of these is expected to fail the day it does, and the app's screens then fill in by themselves.
+test('NOT YET: a reviewer\'s signature changes nothing at the gateway, and the app does not call the log signed', async () => {
+  assert.equal(await gateway.signLog('log_any', reviewer.token), false);
+});
+
+test('NOT YET: requests, answers, voice notes, the inbox, the brief and the role have no route', async () => {
+  const missing = problem('missing', 404);
+  await assert.rejects(gateway.myAnswers(worker), missing);
+  await assert.rejects(gateway.inbox(worker), missing);
+  await assert.rejects(gateway.brief(dayKey(new Date()), worker), missing);
+  await assert.rejects(gateway.logsToSign(dayKey(new Date()), worker), missing);
+  await assert.rejects(gateway.me(worker), missing);
+  await assert.rejects(gateway.sendVoice('log', 'log_any', { id: 'voice-1', seconds: 3, lang: 'en', blob: new Blob(['x'], { type: 'audio/webm' }) }, worker), missing);
+});

@@ -1,0 +1,293 @@
+import React, { useState } from 'react';
+import { Coffee, LogIn, LogOut, MapPinOff, Repeat, Sunrise } from 'lucide-react';
+import { OFFICE_FLAGS } from '../api/contracts.ts';
+import type { Problem } from '../api/errors.ts';
+import ClockNotes from '../components/ClockNotes';
+import ConfirmButton from '../components/ConfirmButton';
+import JobPicker from '../components/JobPicker';
+import MissedPunch from '../components/MissedPunch';
+import { Button, Card, CopyButton, HandInPunches, LookBadge, Message, ProblemDetail, StateBadge } from '../components/ui';
+import { cleanJob, jobName } from '../field/job.ts';
+import { beganEarlier, breakNeedsAnswer, needsLook, weekDays } from '../field/timeclock.ts';
+import type { ClockAction, ClockState } from '../field/timeclock.ts';
+import type { JobRef, Punch } from '../field/types.ts';
+import { weekStart } from '../field/worktime.ts';
+import { useLanguage } from '../i18n/LanguageContext';
+import { punchText, REASON_TEXT } from '../i18n/record.ts';
+import type { TextKey } from '../i18n/translations.ts';
+import { useNow } from '../state/browser.ts';
+import type { Field } from '../state/useField.ts';
+
+export const STATUS_TEXT: Record<ClockState['status'], TextKey> = { out: 'clock.out', in: 'clock.in', break: 'clock.break' };
+
+/** The last punch that is only in the open app: a full phone did not keep it and the office does not have it. */
+export const notSaved = (field: Field): Punch | null => field.unkept.filter((punch) => punch.state !== 'stored').at(-1) ?? null;
+
+export const ClockFace: React.FC<{ state: ClockState; unsaved?: Punch | null }> = ({ state, unsaved = null }) => {
+  const { t, format } = useLanguage();
+  if (unsaved) {
+    return (
+      <div className="face face-unsaved">
+        <p className="face-status">{t('clock.notSaved')}</p>
+        <p className="face-job">{t(REASON_TEXT[unsaved.reason])}: {format.dayTime(unsaved.at)}</p>
+        <p>{t('clock.notSavedHelp')}</p>
+      </div>
+    );
+  }
+  return (
+    <div className={`face face-${state.status}`}>
+      <p className="face-status">{t(STATUS_TEXT[state.status])}</p>
+      {state.job && <p className="face-job">{jobName(state.job)}</p>}
+      {state.since && state.status !== 'out' && <p>{t('clock.since', { time: breakNeedsAnswer(state, new Date()) || beganEarlier(state, new Date()) ? format.dayTime(state.since) : format.time(state.since) })}</p>}
+    </div>
+  );
+};
+
+const LOOK_TEXT = (punch: Punch): TextKey => (
+  punch.state === 'held' ? 'look.held' : punch.look === 'clock' ? 'look.clock' : punch.look === 'missed' ? 'look.missed' : punch.claim === 'not_mine' ? 'look.notMine' : punch.claimSent === 'not_asked' ? 'look.notAsked' : 'look.office'
+);
+
+/** What a punch carries besides its time, and whether the office said it kept that. */
+const Marks: React.FC<{ punch: Punch; signedIn: boolean }> = ({ punch, signedIn }) => {
+  const { t } = useLanguage();
+  const atOffice = punch.state === 'stored';
+  const kept = (name: string) => (atOffice ? ` ${t(punch.officeFlags?.includes(name) ? 'mark.kept' : 'mark.notConfirmed')}` : '');
+  // Once it is at the office, the answer shown is the one that went with it.
+  const said = atOffice ? punch.claimSent ?? punch.claim : punch.claim;
+  const answerLost = atOffice && punch.claim !== undefined && punch.claimSent !== undefined && punch.claim !== punch.claimSent;
+  return (
+    <>
+      {punch.noPlace && (
+        <span className="mark-line"><MapPinOff size={16} aria-hidden="true" /> {t(punch.noPlace === 'denied' ? 'mark.noPlaceDenied' : 'mark.noPlace')}{kept(OFFICE_FLAGS.noPlace)}</span>
+      )}
+      {signedIn && punch.unsigned && (
+        <span className="mark-line">
+          {t(said === 'mine' ? 'mark.unsignedMine' : said === 'not_mine' ? 'mark.unsignedNotMine' : said === 'not_asked' ? 'mark.unsignedNotAsked' : 'unsigned.added')}{kept(OFFICE_FLAGS.withoutSignIn)}
+        </span>
+      )}
+      {signedIn && answerLost && (
+        <span className="look-line">{t(punch.claim === 'mine' ? 'mark.answerLostMine' : 'mark.answerLostNotMine')}</span>
+      )}
+    </>
+  );
+};
+
+/** What the office has instead of the punch it did not take. */
+const OfficeHas: React.FC<{ problem: Problem }> = ({ problem }) => {
+  const { t, format } = useLanguage();
+  if (problem.office === undefined) return null;
+  if (problem.office === null) return <p><strong>{t('office.none')}</strong></p>;
+  const { action, at, job } = problem.office;
+  const what = [t(action === 'in' ? 'reason.shift_start' : 'reason.shift_end'), format.dayTime(at), job].filter(Boolean).join(' - ');
+  return <p><strong>{t('office.has', { what })}</strong></p>;
+};
+
+interface ClockScreenProps {
+  field: Field;
+  scheduled: JobRef[];
+  recent: JobRef[];
+}
+
+const ClockScreen: React.FC<ClockScreenProps> = ({ field, scheduled, recent }) => {
+  const { t, format } = useLanguage();
+  const now = useNow(5_000);
+  const { state } = field;
+  const signedIn = field.visit === null;
+  const [job, setJob] = useState<JobRef | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [fresh, setFresh] = useState(false);
+
+  const days = weekDays(field.punches, now);
+  const monday = weekStart(now);
+  // In the order they were pressed. A changed clock can give one an earlier time than the one before it.
+  const firstThisWeek = field.punches.findIndex((punch) => new Date(punch.at) >= monday);
+  const week = firstThisWeek < 0 ? [] : field.punches.slice(firstThisWeek).reverse();
+  const total = days.reduce((sum, day) => sum + day.hours, 0);
+  const looks = days.reduce((sum, day) => sum + day.looks, 0);
+  const oldBreak = breakNeedsAnswer(state, now);
+  const earlier = beganEarlier(state, now);
+
+  const press = async (action: ClockAction, onJob?: JobRef | null) => {
+    if (await field.press(action, onJob)) {
+      setMoving(false);
+      setFresh(false);
+      setJob(null);
+      window.scrollTo(0, 0); // The new status is the answer to the press.
+    }
+  };
+
+  const copy = () => [
+    ...[...week].reverse().map((punch) => punchText(punch, t, format)),
+    ...(signedIn ? [`${t('clock.total')}: ${format.hours(total)}${looks ? ` (${t('look.badge')})` : ''}`] : []),
+  ].join('\n');
+
+  const picker = <JobPicker value={job} onChange={setJob} scheduled={scheduled} recent={recent} />;
+  const chosen = cleanJob(job);
+
+  return (
+    <div className="screen">
+      <h1>{t('clock.title')}</h1>
+      <HandInPunches punches={field.punches} now={now} />
+      <div className="columns">
+        <Card className="clock-card">
+          <ClockFace state={state} unsaved={notSaved(field)} />
+          <ClockNotes field={field} now={now} />
+
+          {state.status === 'out' && (
+            <>
+              <h2>{t('job.choose')}</h2>
+              {picker}
+              <Button look="primary" big disabled={!chosen} onClick={() => void press('start', chosen)}>
+                <LogIn size={22} aria-hidden="true" /> {t('clock.start')}
+              </Button>
+            </>
+          )}
+
+          {state.status === 'in' && fresh && (
+            <>
+              <h2>{t('clock.restartTitle')}</h2>
+              <p>{t('clock.restartHelp')}</p>
+              {picker}
+              <Button look="primary" big disabled={!chosen} onClick={() => void press('restart', chosen)}>
+                <Sunrise size={22} aria-hidden="true" /> {t('clock.restart')}
+              </Button>
+              <Button big onClick={() => { setFresh(false); setJob(null); }}>{t('clock.cancel')}</Button>
+            </>
+          )}
+
+          {state.status !== 'out' && moving && !fresh && (
+            <>
+              <h2>{t('job.choose')}</h2>
+              {picker}
+              <Button
+                look="primary"
+                big
+                disabled={!chosen}
+                onClick={() => void press(state.status === 'in' ? 'switch' : 'resume', chosen)}
+              >
+                <Repeat size={22} aria-hidden="true" /> {t('clock.switchTo')}
+              </Button>
+              <Button big onClick={() => { setMoving(false); setJob(null); }}>{t('clock.cancel')}</Button>
+            </>
+          )}
+
+          {state.status === 'in' && !moving && !fresh && (
+            <>
+              {earlier && <h2>{t('clock.stillWorking')}</h2>}
+              <Button big onClick={() => void press('break')}>
+                <Coffee size={22} aria-hidden="true" /> {t('clock.takeBreak')}
+              </Button>
+              <Button big onClick={() => setMoving(true)}>
+                <Repeat size={22} aria-hidden="true" /> {t('clock.switch')}
+              </Button>
+              <ConfirmButton look="primary" again={t('home.tapAgainOut')} onConfirm={() => void press('stop')}>
+                <LogOut size={22} aria-hidden="true" /> {t('clock.stop')}
+              </ConfirmButton>
+              {earlier && (
+                <>
+                  <h2>{t('clock.restartTitle')}</h2>
+                  <Button big onClick={() => { setFresh(true); setJob(null); }}>
+                    <Sunrise size={22} aria-hidden="true" /> {t('clock.forgotOut')}
+                  </Button>
+                </>
+              )}
+            </>
+          )}
+
+          {oldBreak && !moving && (
+            <>
+              <Message tone="warn">{t('clock.oldBreak', { time: format.dayTime(state.since!) })}</Message>
+              <Button big onClick={() => void press('stop')}>
+                <LogOut size={22} aria-hidden="true" /> {t('clock.oldBreakDone')}
+              </Button>
+              <Button big onClick={() => void press('missed')}>
+                <Repeat size={22} aria-hidden="true" /> {t('clock.oldBreakMissed')}
+              </Button>
+              <Button big onClick={() => void press('resume')}>
+                <LogIn size={22} aria-hidden="true" /> {t('clock.oldBreakNow')}
+              </Button>
+            </>
+          )}
+
+          {state.status === 'break' && !oldBreak && !moving && (
+            <>
+              <Button look="primary" big onClick={() => void press('resume')}>
+                <LogIn size={22} aria-hidden="true" /> {t('clock.resume')}
+              </Button>
+              <Button big onClick={() => setMoving(true)}>
+                <Repeat size={22} aria-hidden="true" /> {t('clock.resumeOther')}
+              </Button>
+              <ConfirmButton again={t('home.tapAgainOut')} onConfirm={() => void press('stop')}>
+                <LogOut size={22} aria-hidden="true" /> {t('clock.doneForDay')}
+              </ConfirmButton>
+            </>
+          )}
+          <MissedPunch field={field} />
+          <p className="help">{t('clock.privacy')}</p>
+        </Card>
+
+        <div>
+          {signedIn && <Card title={t('clock.week')}>
+            <ol className="week">
+              {days.map((day) => (
+                <li key={day.date.toISOString()} className={day.today ? 'today' : day.ahead ? 'ahead' : ''}>
+                  <span>{format.weekday(day.date)}</span>
+                  {day.looks > 0 && <LookBadge />}
+                  <strong>{day.ahead ? '' : format.hours(day.hours)}</strong>
+                </li>
+              ))}
+              <li className="week-total">
+                <span>{t('clock.total')}</span>
+                {looks > 0 && <LookBadge />}
+                <strong>{format.hours(total)}</strong>
+              </li>
+            </ol>
+            {looks > 0 && <Message tone="warn">{t('look.help')}</Message>}
+            <p className="help">{t('home.countedHere')}</p>
+          </Card>}
+
+          <Card title={t(signedIn ? 'clock.punches' : 'unsigned.punches')}>
+            {field.punches.some((punch) => punch.state === 'received') && (
+              <Message tone="info">
+                <p>{t('state.receivedHelp')}</p>
+                {signedIn && <Button look="quiet" onClick={() => void field.sendUnstored('punches')}>{t('state.sendAgain')}</Button>}
+              </Message>
+            )}
+            {week.length === 0 ? <p>{t(signedIn ? 'clock.punchesNone' : 'unsigned.punchesNone')}</p> : (
+              <>
+                <ul className="rows">
+                  {week.map((punch) => (
+                    <li key={punch.id}>
+                      <div className="row-top">
+                        <strong>{format.dayTime(punch.at)}</strong>
+                        <StateBadge state={punch.state} />
+                      </div>
+                      {needsLook(punch) && <span className="look-line">{t(LOOK_TEXT(punch))}</span>}
+                      <span>{t(REASON_TEXT[punch.reason])}{punch.job && `: ${jobName(punch.job)}`}</span>
+                      {punch.officeTime && (
+                        <span className="help">{t('state.officeTime', { time: format.dayTime(punch.officeTime) })}</span>
+                      )}
+                      <Marks punch={punch} signedIn={signedIn} />
+                      {punch.state === 'waiting' && punch.problem?.kind === 'missing' && <span className="help">{t('clock.noRoute')}</span>}
+                      {punch.state === 'refused' && punch.problem && (
+                        <div className="refused">
+                          <p>{t('state.refusedHelp')}</p>
+                          <OfficeHas problem={punch.problem} />
+                          <ProblemDetail problem={punch.problem} />
+                          <Button look="quiet" onClick={() => void field.sendAgain(punch.id)}>{t('problem.retry')}</Button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <CopyButton big text={copy}>{t('clock.copy')}</CopyButton>
+              </>
+            )}
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ClockScreen;

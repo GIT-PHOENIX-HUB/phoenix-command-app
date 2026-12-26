@@ -1,72 +1,44 @@
 import { useMsal, useIsAuthenticated } from '@azure/msal-react';
-import { InteractionRequiredAuthError } from '@azure/msal-browser';
-import { loginRequest, apiRequest } from '../auth/msalConfig';
+import { InteractionStatus } from '@azure/msal-browser';
+import { GatewayProblem } from '../api/errors.ts';
+import { apiRequest, loginRequest } from '../auth/msalConfig';
+import { personOf } from '../auth/person.ts';
+import { signInWith, tokenWith } from '../auth/signin.ts';
+import type { Owner } from '../field/owner.ts';
 
-/**
- * useAuth — wraps MSAL React hooks with convenience methods.
- * Does NOT modify msalConfig, loginRequest, or apiRequest.
- */
-export function useAuth() {
-  const { instance, accounts, inProgress } = useMsal();
-  const isAuthenticated = useIsAuthenticated();
+export type Person = Owner;
 
-  const account = accounts[0] ?? null;
-  const userName = account?.name || account?.username || 'User';
-
-  const handleLogin = async () => {
-    try {
-      await instance.loginPopup(loginRequest);
-    } catch (error: any) {
-      console.error('Login failed:', error);
-      if (error.errorCode === 'popup_window_error') {
-        await instance.loginRedirect(loginRequest);
-      }
-    }
-  };
-
-  const handleLogout = () => {
-    instance.logoutPopup();
-  };
-
-  const getApiToken = async (): Promise<string> => {
-    if (!account) {
-      throw new Error('No authenticated account found');
-    }
-
-    try {
-      const tokenResponse = await instance.acquireTokenSilent({
-        ...apiRequest,
-        account,
-      });
-      return tokenResponse.accessToken;
-    } catch (error: any) {
-      const needsInteraction =
-        error instanceof InteractionRequiredAuthError ||
-        error?.errorCode === 'interaction_required' ||
-        error?.errorCode === 'consent_required';
-
-      if (!needsInteraction) {
-        throw error;
-      }
-
-      const tokenResponse = await instance.acquireTokenPopup({
-        ...apiRequest,
-        account,
-      });
-      return tokenResponse.accessToken;
-    }
-  };
-
-  return {
-    instance,
-    accounts,
-    account,
-    inProgress,
-    isAuthenticated,
-    userName,
-    handleLogin,
-    handleLogout,
-    getApiToken,
-  };
+export interface Auth {
+  ready: boolean;
+  person: Person | null;
+  /** True when the sign-in window finished. It always asks for the password. */
+  signIn: () => Promise<boolean>;
+  signOut: () => Promise<void>;
+  /**
+   * A token for the gateway. Background sending passes `ask: false`, because a
+   * sign-in window may open only when the worker has pressed something. With
+   * `owner`, only a token of that worker, whoever is signed in by now.
+   */
+  getToken: (options?: { ask?: boolean; owner?: string }) => Promise<string>;
 }
 
+export function useAuth(): Auth {
+  const { instance, accounts, inProgress } = useMsal();
+  const isAuthenticated = useIsAuthenticated();
+  // The last one to sign in, when this window has seen more than one worker.
+  const account = instance.getActiveAccount() ?? accounts[0] ?? null;
+  const person = isAuthenticated && account ? personOf(account) : null;
+
+  return {
+    ready: inProgress !== InteractionStatus.Startup && inProgress !== InteractionStatus.HandleRedirect,
+    person,
+    signIn: () => signInWith(instance, loginRequest),
+    signOut: async () => {
+      await instance.logoutPopup();
+    },
+    getToken: async ({ ask = false, owner = person?.id } = {}) => {
+      if (!account || !owner || owner !== person?.id) throw new GatewayProblem({ kind: 'signin' });
+      return tokenWith(instance, apiRequest, account, { owner, ask, online: navigator.onLine !== false });
+    },
+  };
+}
