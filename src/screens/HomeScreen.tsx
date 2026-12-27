@@ -90,7 +90,7 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
   const officeElsewhere = shown.elsewhere(weekStart(now), dayStart(now, 1));
   const todayLooks = looksBetween(worked, dayStart(now), dayStart(now, 1)) > 0;
   const weekLooks = looksBetween(worked, weekStart(now), dayStart(now, 1)) > 0;
-  const logDate = logDay(field.punches, state, now, field.listed);
+  const logDate = logDay(field.punches, state, now, field.listed, field.hiddenShift);
   const today = field.logs.filter((log) => log.form.date === logDate).at(-1);
   const mine = goalsFor(goals, dayKey(now));
   const degrees = (value: number | null) => (value === null ? '' : `${Math.round(value)} °F`);

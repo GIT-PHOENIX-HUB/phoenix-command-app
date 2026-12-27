@@ -267,6 +267,20 @@ export function openFrom(state: ClockState, now: Date): string | null {
   return beganEarlier({ ...state, since }, now) ? since : null;
 }
 
+/** When a shift began, and when it ended or its break began. */
+export interface Shift {
+  from: string;
+  to: string | null;
+}
+
+/** The last shift on this phone. "Done for the day" on a break ends it where the break began, and never goes to the office. */
+export function lastShift(punches: Punch[]): Shift | null {
+  const own = counted(punches).filter((punch) => punch.state !== 'local');
+  const start = lastIndex(own, (punch) => punch.reason === 'shift_start');
+  const last = own.at(-1);
+  return start < 0 || !last ? null : { from: own[start].at, to: last.action === 'out' ? last.at : null };
+}
+
 /** Shifts this phone left open for the office by starting a new one, oldest first. One the office refused left nothing. */
 export const leftOpenHere = (punches: Punch[]): OpenShift[] => (
   punches.filter((punch) => punch.leavesOpen && punch.state !== 'refused').map((punch) => punch.leavesOpen!)

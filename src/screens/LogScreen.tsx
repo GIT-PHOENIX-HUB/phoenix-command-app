@@ -54,7 +54,7 @@ const LogScreen: React.FC<LogScreenProps> = ({ person, field, draft, scheduled, 
   const [recording, setRecording] = useState(false);
 
   const today = dayKey(now);
-  const shiftDay = logDay(field.punches, field.state, now, field.listed);
+  const shiftDay = logDay(field.punches, field.state, now, field.listed, field.hiddenShift);
   const set = <K extends keyof LogForm>(key: K, value: LogForm[K]) => onForm((current) => ({ ...current, [key]: value }));
   const byHand = <K extends 'date' | 'job'>(key: K, value: LogForm[K]) => onForm((current) => pick(current, key, value, shiftDay));
   const setItem = (index: number, change: Partial<WorkItem>) => onForm((current) => ({

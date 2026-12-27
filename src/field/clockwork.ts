@@ -14,8 +14,8 @@ import type { OutboxResult } from './outbox.ts';
 import { givenUpOnPlace } from './place.ts';
 import type { PlaceResult } from './place.ts';
 import type { Lock, RecordList } from './store.ts';
-import { ClockRuleError, THAWED, freezePunch, leftOpenHere, markClock, notesOwed, officeKeepsFailing, punchFor, retryAfter } from './timeclock.ts';
-import type { ClockAction, ClockState } from './timeclock.ts';
+import { ClockRuleError, THAWED, freezePunch, lastShift, leftOpenHere, markClock, notesOwed, officeKeepsFailing, punchFor, retryAfter } from './timeclock.ts';
+import type { ClockAction, ClockState, Shift } from './timeclock.ts';
 import type { Claim, JobRef, OpenShift, Punch } from './types.ts';
 import { dayKey, dayStart } from './worktime.ts';
 import { CLAIM_WAIT_MS, answerPunch, heldPunches, officeKeepsMark, releaseHeld, shownPunches, shownState, toConfirm } from './unsigned.ts';
@@ -78,6 +78,8 @@ export interface ClockView {
   /** The first day that list was asked about, as `dayKey` gives it. Null for a list the device kept from an earlier time. */
   listedFrom: string | null;
   word: OfficeWord;
+  /** Without a sign-in: when the last shift on this phone began and ended, for the day of its log. Null with one. */
+  hiddenShift: Shift | null;
   /** Punches the office says were sent late, from this phone and, for a signed-in worker, from any other. */
   late: LatePunch[];
 }
@@ -357,6 +359,7 @@ export function clockwork(options: ClockworkOptions): Clockwork {
         listed: who === null ? listed?.punches ?? null : null,
         listedFrom: who === null ? listed?.from ?? null : null,
         word: who !== null || reached === null ? 'waiting' : !reached ? 'unreached' : status ? 'current' : 'waiting',
+        hiddenShift: who === null ? null : lastShift(all),
         late: latePunches(punches, who === null ? listed?.punches ?? null : null),
       };
     },

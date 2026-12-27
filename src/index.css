@@ -272,7 +272,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .status-card > .status-ruler > span { display: block; min-height: 1lh; }
 .face { grid-template-columns: minmax(0, 1fr); }
 /* The clock's buttons changed by themselves a moment ago, and no press is taken yet. */
-.settling .btn-big { opacity: .45; }
+.settling .btn-big, .confirm.settling .btn { opacity: .45; }
 .face-in { background: var(--green-bg); color: var(--green); border-color: var(--green-line); }
 .face-break { background: var(--amber-bg); color: var(--amber); border-color: var(--gold-line); }
 .face-unsaved { background: var(--red-bg); color: var(--red); border: 3px dashed var(--red); }

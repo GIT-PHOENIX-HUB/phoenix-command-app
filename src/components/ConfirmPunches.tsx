@@ -18,7 +18,7 @@ const ConfirmPunches: React.FC<{ field: Field }> = ({ field }) => {
   ];
   if (rows.length === 0) return null;
   return (
-    <section className="confirm" aria-labelledby="confirm-title">
+    <section className={`confirm${field.settling ? ' settling' : ''}`} aria-labelledby="confirm-title">
       <h2 id="confirm-title"><ShieldQuestion size={26} aria-hidden="true" /> {t('confirm.title')}</h2>
       <p>{t('confirm.lead')}</p>
       <p>{t('confirm.help')}</p>

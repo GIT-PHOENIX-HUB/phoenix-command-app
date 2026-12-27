@@ -60,7 +60,11 @@ const AskScreen: React.FC<AskScreenProps> = ({ person, field, draft, view, route
   useEffect(() => {
     if (view !== 'mine') return;
     const newest = field.requests.map((request) => request.answer?.at ?? '').sort().at(-1);
-    if (newest) localStorage.setItem(SEEN_KEY + person.id, newest);
+    try {
+      if (newest) localStorage.setItem(SEEN_KEY + person.id, newest);
+    } catch {
+      // A full phone: the answers go on counting as new. A screen that stopped here would lose a punch held only in the open app.
+    }
   }, [view, field.requests, person.id]);
 
   // The job the worker is on is the likely one. It can always be changed.

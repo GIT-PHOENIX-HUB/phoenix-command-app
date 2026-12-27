@@ -110,6 +110,6 @@ test('a clock that was stopped and started again reads the office, as React\'s d
 });
 
 test('the words about a press that was not taken speak of the buttons, not of the time', () => {
-  assert.equal(translate('en', 'clock.notTaken'), 'The buttons changed just as you pressed, so nothing was punched. Look at them and press again.');
-  assert.equal(translate('es', 'clock.notTaken'), 'Los botones cambiaron justo cuando tocaste, así que no se marcó nada. Míralos y toca otra vez.');
+  assert.equal(translate('en', 'clock.notTaken'), 'The buttons were not ready yet, so nothing was punched. Look at them and press again.');
+  assert.equal(translate('es', 'clock.notTaken'), 'Los botones todavía no estaban listos, así que no se marcó nada. Míralos y toca otra vez.');
 });

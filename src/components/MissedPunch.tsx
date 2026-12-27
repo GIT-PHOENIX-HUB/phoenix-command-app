@@ -36,7 +36,8 @@ const MissedPunch: React.FC<{ field: Field }> = ({ field }) => {
           // A phone that goes by another phone's punches often has no fitting button, so this one is as large as they are.
           big={field.state.elsewhere === true}
           className={field.state.elsewhere ? 'missed-large' : ''}
-          onClick={() => { setOpen(true); setToldAt(null); }}
+          // What it opens may come to lie under the finger.
+          onClick={() => { field.uncover(); setOpen(true); setToldAt(null); }}
         >
           <NotebookPen size={20} aria-hidden="true" /> {t('missed.open')}
         </Button>

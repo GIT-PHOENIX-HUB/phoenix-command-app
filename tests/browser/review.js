@@ -134,7 +134,7 @@ export async function reviewFixes(browser, standIn, { lang, app, shots, scale, o
     await again.tap();
     await other.waitForTimeout(300);
     if (await other.getByText(t('clock.notTaken'), { exact: true }).count() > 0) {
-      await other.locator('.settling').waitFor({ state: 'detached' });
+      await other.locator('.settling').first().waitFor({ state: 'detached' });
       await again.tap();
     }
     await other.getByText(`${t('mark.unsignedNotMine')} ${t('mark.kept')}`).waitFor();

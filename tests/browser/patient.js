@@ -6,7 +6,7 @@
 export const patient = (browser) => ({
   newContext: async (options) => {
     const context = await browser.newContext(options);
-    context.on('page', (page) => { void page.addLocatorHandler(page.locator('.settling'), async () => undefined).catch(() => undefined); });
+    context.on('page', (page) => { void page.addLocatorHandler(page.locator('.settling').first(), async () => undefined).catch(() => undefined); });
     return context;
   },
   contexts: () => browser.contexts(),

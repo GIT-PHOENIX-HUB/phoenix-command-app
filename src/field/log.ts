@@ -2,7 +2,7 @@
 import type { PunchAtOffice } from '../api/contracts.ts';
 import { officeStretches } from './officehours.ts';
 import { counted, isNote, stretches } from './timeclock.ts';
-import type { ClockState } from './timeclock.ts';
+import type { ClockState, Shift } from './timeclock.ts';
 import { dayFromKey, dayKey, dayStart } from './worktime.ts';
 import type { JobRef, LogForm, LogRecord, Punch } from './types.ts';
 
@@ -65,13 +65,18 @@ export const JUST_ENDED_MS = 4 * HOUR_MS;
 /** A shift that has run for a whole day is a forgotten clock-out, and its day is over. */
 const WHOLE_DAY_MS = 24 * HOUR_MS;
 
+/** The day a shift began, while its log is still to be written. After that, today. */
+const dayOfShift = (began: number, sinceEnd: number, now: Date): string => dayKey(
+  now.getTime() - began < WHOLE_DAY_MS && sinceEnd < JUST_ENDED_MS && began <= now.getTime() ? new Date(began) : now,
+);
+
 /**
  * The day a log nobody has started is about: today, or after midnight the day the shift began, while that shift runs and
  * for a while after it ended. A shift from another phone is known from the office's list, or from what the office says of
- * the clock.
+ * the clock. Without a sign-in it is `hidden`, because the punches of an earlier opening are not shown.
  */
-export function logDay(punches: Punch[], state: Pick<ClockState, 'status' | 'since'>, now: Date, listed: PunchAtOffice[] | null = null): string {
-  const today = dayKey(now);
+export function logDay(punches: Punch[], state: Pick<ClockState, 'status' | 'since'>, now: Date, listed: PunchAtOffice[] | null = null, hidden: Shift | null = null): string {
+  if (hidden) return dayOfShift(Date.parse(hidden.from), hidden.to === null ? 0 : now.getTime() - Date.parse(hidden.to), now);
   const known = new Set(listed?.map(({ id }) => id));
   // "Done for the day" on a break ends the shift where the break began, and never goes to the office.
   const own = counted(punches).filter(({ id, state: at }) => at !== 'local' && !known.has(id));
@@ -80,7 +85,7 @@ export function logDay(punches: Punch[], state: Pick<ClockState, 'status' | 'sin
   const began = Date.parse(all.filter(({ reason }) => reason === 'shift_start').at(-1)?.at ?? state.since ?? '');
   const last = all.at(-1);
   const sinceEnd = last?.action === 'out' ? now.getTime() - Date.parse(last.at) : state.status === 'out' ? Infinity : 0;
-  return now.getTime() - began < WHOLE_DAY_MS && sinceEnd < JUST_ENDED_MS && began <= now.getTime() ? dayKey(new Date(began)) : today;
+  return dayOfShift(began, sinceEnd, now);
 }
 
 /** The job a new log is about: the one being worked on, or the one the worker clocked out of today or a moment ago. */

@@ -72,7 +72,7 @@ async function phone(browser, { app, gateway, shots, size, lang, slow = 0, store
   });
   const placesOf = async (keys) => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await placeOf(button(key))])));
   /** The second after the screen was opened is over. */
-  const ready = () => page.locator('.settling').waitFor({ state: 'detached' });
+  const ready = () => page.locator('.settling').first().waitFor({ state: 'detached' });
   const punchesSent = () => office.state.writes.filter((write) => write.path.startsWith('/v1/timeclock')).map((write) => write.sent.reason ?? write.sent.action);
   const still = async (before, when) => assert.deepEqual(moved(before, await placesOf(Object.keys(before))), [], `${size.name} ${lang}, ${when}: the buttons kept their places`);
   /** The answer to a press, in view just above the bottom menu with nothing over it. */
@@ -496,9 +496,51 @@ const WALKS = {
     await refused(CLOCK_BUTTONS, () => button('clock.takeBreak').tap());
     assert.ok(!punchesSent().includes('break_start'), 'and no break began');
     await pass(SETTLE_MS + 100);
-    await page.locator('.settling').waitFor({ state: 'detached' });
+    await page.locator('.settling').first().waitFor({ state: 'detached' });
     await button('missed.open').tap();
     await page.getByText(t('missed.title'), { exact: true }).waitFor();
+    await close();
+  },
+
+  // Two punches nobody signed in for. Two taps on one answer give one answer: the next question lies under the finger then.
+  async 'two-questions'(make) {
+    for (const key of ['confirm.mine', 'confirm.notMine']) {
+      for (const gap of DOUBLE_TAPS) {
+        const stored = [punch({ id: 'q-in', at: ago(5 * HOUR), place: null, unsigned: 'a-visit' }), punch({ id: 'q-out', inId: 'q-in', action: 'out', reason: 'shift_end', at: ago(HOUR), place: null, unsigned: 'a-visit' })];
+        const { page, open, button, placeOf, tapAt, close } = await make({ stored });
+        await open('home');
+        await page.locator('.confirm-one').nth(1).waitFor();
+        await page.waitForTimeout(SETTLE_MS + 500);
+        await button(key).scrollIntoViewIfNeeded();
+        const aimed = await placeOf(button(key));
+        await tapAt(aimed);
+        await page.waitForTimeout(gap);
+        await tapAt(aimed);
+        await page.waitForTimeout(400);
+        assert.equal(await page.locator('.confirm-one').count(), 1, `${key}, ${gap} ms apart: the second question still waits for an answer`);
+        await page.waitForTimeout(SETTLE_MS);
+        await button(key).tap();
+        await page.locator('.confirm').waitFor({ state: 'detached' });
+        await close();
+      }
+    }
+  },
+
+  // Words stand above the menu. The first tap on "Clock out" takes them away, and the second one still clocks out.
+  async 'out-over-words'(make, screen) {
+    const { page, open, says, button, sent, close } = await make({ stored: BREAK(ago(HOUR)) });
+    await open(screen);
+    await button('clock.resume').waitFor();
+    await page.waitForTimeout(SETTLE_MS + 200);
+    await button('clock.resume').tap();
+    await button('clock.takeBreak').waitFor();
+    await button('clock.takeBreak').tap();
+    await says('clock.rule.too_soon');
+    await page.waitForTimeout(DOUBLE_TAP_MS);
+    await button('clock.stop').tap();
+    await page.waitForTimeout(PAUSE_MS + 50);
+    await button('home.tapAgainOut').tap();
+    assert.deepEqual(await sent(2), ['break_end', 'shift_end'], 'two taps are a clock-out');
     await close();
   },
 
@@ -617,7 +659,7 @@ const WALKS = {
     await refused(CLOCK_BUTTONS, () => button('clock.takeBreak').tap());
     assert.deepEqual(punchesSent(), [], `${t('way.lostTold')}: a second tap makes no punch`);
     await pass(SETTLE_MS + 100);
-    await page.locator('.settling').waitFor({ state: 'detached' });
+    await page.locator('.settling').first().waitFor({ state: 'detached' });
     await button('clock.takeBreak').tap();
     assert.deepEqual(await sent(1), ['break_start']);
     await close();
@@ -663,7 +705,7 @@ const WALKS = {
     await refused(CLOCK_BUTTONS, () => button('clock.takeBreak').tap());
     assert.deepEqual(punchesSent(), [], 'no break began');
     await pass(SETTLE_MS + 100);
-    await page.locator('.settling').waitFor({ state: 'detached' });
+    await page.locator('.settling').first().waitFor({ state: 'detached' });
     await button('clock.takeBreak').tap();
     assert.deepEqual(await sent(1), ['break_start'], 'a moment later a press is taken');
     await close();
@@ -714,7 +756,7 @@ const WALKS = {
 
 export const PRESS_STEPS = [['job-arrives'], ['office-word'], ['left-open', 'clock'], ['left-open', 'home'], ['refused'], ['full-phone', 'clock'], ['full-phone', 'home'], ['midnight', 'clock'], ['midnight', 'home'], ['office-out'],
   ['double-in', 'home'], ['double-in', 'clock'], ['extra-out', 'home'], ['extra-out', 'clock'], ['old-break'], ['break-grows-old'], ['was-this-you'],
-  ['that-was-me', 'home'], ['that-was-me', 'clock'], ['held-goes'], ['answer-goes', 'home'], ['answer-goes', 'clock'], ['lost-told', 'home'], ['lost-told', 'clock'], ['screen-left'], ['sign-out'],
+  ['that-was-me', 'home'], ['that-was-me', 'clock'], ['held-goes'], ['two-questions'], ['out-over-words', 'home'], ['out-over-words', 'clock'], ['answer-goes', 'home'], ['answer-goes', 'clock'], ['lost-told', 'home'], ['lost-told', 'clock'], ['screen-left'], ['sign-out'],
   ['opens-clock', 'clock.switch'], ['opens-clock', 'clock.forgotOut'], ['opens-clock', 'nav.clock'], ['stays-put', 'home'], ['stays-put', 'clock']];
 
 /** Every walk at each phone size in both languages, `times` over. `steps` names the walks to take. */

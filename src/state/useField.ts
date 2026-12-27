@@ -25,7 +25,7 @@ import { sendEverything } from '../field/sending.ts';
 import { SETTLE_MS, steady } from '../field/steady.ts';
 import { DeviceFullError, PUNCH_RESERVE, deviceLock, recordList, windowShare } from '../field/store.ts';
 import { markAhead, markClock } from '../field/timeclock.ts';
-import type { ClockAction, ClockState } from '../field/timeclock.ts';
+import type { ClockAction, ClockState, Shift } from '../field/timeclock.ts';
 import type { Claim, JobRef, LogForm, LogRecord, OpenShift, PhotoSend, Punch, Sendable } from '../field/types.ts';
 import { wayToOffice } from '../field/waiting.ts';
 import type { Way } from '../field/waiting.ts';
@@ -85,6 +85,8 @@ export interface Field {
   listed: PunchAtOffice[] | null;
   /** The first day that list was asked about. Null until the office answered about it in this window. */
   listedFrom: string | null;
+  /** Without a sign-in: when the shift on this phone began and ended, for the day of its log. Nothing else of it is told. */
+  hiddenShift: Shift | null;
   /** Whether the office's hours are its word of now. */
   officeWord: OfficeWord;
   /** The clock's buttons changed by themselves a moment ago, and no press is taken yet. */
@@ -97,8 +99,8 @@ export interface Field {
   leaves: (screen: string) => void;
   /** Whether a press may be taken now. When not, the worker is told that it was not. */
   taken: () => boolean;
-  /** A press was taken, so the answer to the one before it goes. */
-  pressed: () => void;
+  /** A press was taken, so the answer to the one before it goes. `asks`: the button only asked to be pressed once more, and that second press may follow at once. */
+  pressed: (asks: boolean) => void;
   /** Logs and photos that are only on this device, and punches, but not the log being written. */
   onlyHere: number;
   /** Whether the browser agreed never to clear this device's records by itself. Null until it answers. */
@@ -316,7 +318,12 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     if (!may) setSaid(say(guard.refusal(now)));
     return may;
   }, [guard]);
-  const pressed = useCallback(() => setSaid((current) => (current && !aboutPlace(current) ? null : current)), []);
+  /** The answer above the menu is on the screen, and its going starts a wait. */
+  const answered = useRef(false);
+  const pressed = useCallback((asks: boolean) => {
+    if (asks) answered.current = false;
+    setSaid((current) => (current && !aboutPlace(current) ? null : current));
+  }, []);
 
   const press = useCallback(async (action: ClockAction, job: JobRef | null = null) => {
     if (!taken()) return false;
@@ -369,6 +376,9 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   }, [requestList, reload, send]);
 
   const answer = useCallback(async (kind: 'punch' | 'log', recordId: string, claim: Claim) => {
+    // The next question comes to lie under the finger, and an answer cannot be taken back.
+    if (!taken()) return;
+    setSaid(null);
     try {
       if (kind === 'punch') await clock.answer(recordId, claim);
       else await logList.update((all) => answerLog(all, recordId, claim));
@@ -380,7 +390,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     uncover(); // The question stood above the clock's buttons.
     reload();
     await send();
-  }, [clock, uncover, logList, reload, send]);
+  }, [clock, taken, uncover, logList, reload, send]);
 
   const sendAgain = useCallback(async (id: string) => {
     const reset = <T extends Sendable>(all: T[]) => all.map((record) => (
@@ -511,7 +521,6 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   });
   // The answer above the menu lies over the buttons. However it goes, the tap that comes next may have been meant for it.
   const covered = said !== null && !aboutPlace(said);
-  const answered = useRef(false);
   useLayoutEffect(() => {
     if (answered.current && !covered) uncover();
     answered.current = covered;
@@ -548,6 +557,7 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     late: view.late,
     listed: view.listed,
     listedFrom: view.listedFrom,
+    hiddenShift: view.hiddenShift,
     settling,
     uncover,
     shows,

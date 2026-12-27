@@ -22,6 +22,6 @@ export function useShown({ shows, uncover, leaves, taken, pressed }: Pick<Field,
     event.stopPropagation();
   }, [taken]);
   // Only after the button did its work. React draws between the two, and the words going away would shut out this very press.
-  const onClick = useCallback((event: MouseEvent) => { if (onButton(event)) pressed(); }, [pressed]);
+  const onClick = useCallback((event: MouseEvent) => { const button = (event.target as Element).closest('button'); if (button) pressed(button.dataset.asks !== undefined); }, [pressed]);
   return { onClickCapture, onClick };
 }

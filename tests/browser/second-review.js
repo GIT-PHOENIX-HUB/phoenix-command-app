@@ -53,7 +53,7 @@ try {
       await button(t('clock.stop')).waitFor();
       await shot(page, 'morning-both-choices');
       // The buttons came with the office's word a moment ago, and take no press for a second: see src/field/steady.ts.
-      await page.locator('.settling').waitFor({ state: 'detached' });
+      await page.locator('.settling').first().waitFor({ state: 'detached' });
       await button(t('clock.forgotOut')).tap();
       await page.getByText(t('clock.restartHelp')).waitFor();
       await page.getByLabel(t('job.type')).fill(JOB_B.id);

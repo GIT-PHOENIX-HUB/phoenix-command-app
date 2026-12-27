@@ -81,7 +81,7 @@ async function walk(browser, lang, workersFrom) {
   };
   const clockOut = async (page) => {
     // Buttons that have just changed by themselves take no press for a second: see src/field/steady.ts.
-    await page.locator('.settling').waitFor({ state: 'detached' });
+    await page.locator('.settling').first().waitFor({ state: 'detached' });
     await page.getByRole('button', { name: t('clock.stop'), exact: true }).tap();
     await page.waitForTimeout(800);
     await page.getByRole('button', { name: t('home.tapAgainOut'), exact: true }).tap();

@@ -31,6 +31,7 @@ const ConfirmButton: React.FC<{
         big={!steady}
         className={armed ? 'armed' : ''}
         disabled={disabled}
+        data-asks=""
         // A key held down repeats, and must not count as the second press.
         onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
         onClick={() => {

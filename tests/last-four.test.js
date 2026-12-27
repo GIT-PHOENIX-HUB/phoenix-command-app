@@ -8,7 +8,7 @@ import test from 'node:test';
 import { readPunchesAtOffice } from '../src/api/contracts.ts';
 import { emptyLog, jobToday, logDay, renewed } from '../src/field/log.ts';
 import { SETTLE_MS, steady } from '../src/field/steady.ts';
-import { clockState, openFrom } from '../src/field/timeclock.ts';
+import { clockState, lastShift, openFrom } from '../src/field/timeclock.ts';
 import { shownState } from '../src/field/unsigned.ts';
 import { en, es } from '../src/i18n/translations.ts';
 import { JOB_A, JOB_B, punch } from './helpers.js';
@@ -89,6 +89,16 @@ test('the log keeps the job of that shift too, and moves on with the day', () =>
   const log = emptyLog({ name: 'Sample Tech', job: JOB_A, now: at(-1) });
   assert.equal(renewed(log, day(shift, 0.2), JOB_A), log);
   assert.deepEqual(renewed(log, day(shift, 7), null), { ...log, date: WEDNESDAY, job: null });
+});
+
+test('without a sign-in the log of a night shift has the same day, though its punches are not shown', () => {
+  const hidden = (punches, now) => logDay([], { status: 'out', since: null }, at(now), null, lastShift(punches));
+  assert.equal(hidden([start(-3)], 1), TUESDAY, 'while it runs');
+  assert.equal(hidden([start(-3), end(0.5)], 1), TUESDAY, 'just after the clock-out');
+  assert.equal(hidden([start(-3), end(0.5)], 5), WEDNESDAY, 'more than four hours after it');
+  assert.equal(hidden([start(-17)], 7.1), WEDNESDAY, 'a shift that has run for a whole day');
+  assert.equal(hidden([], 1), WEDNESDAY);
+  assert.equal(lastShift([]), null);
 });
 
 test('without a sign-in the next morning the phone knows since when, and tells nothing else', () => {

@@ -1141,6 +1141,83 @@ const PARTS = {
     }
   },
 
+  // 8b. One in the morning on a night shift, opened without a sign-in. The log has the day the shift began, though the phone
+  // does not show the punches, and keeps it after the clock-out.
+  hiddenNight: async (browser, standIn, view) => {
+    const start = dayStart(new Date(), 1).getTime() + HOUR;
+    const began = new Date(start - 4 * HOUR);
+    standIn.state.clockOff = start - Date.now();
+    const shift = stored('n-1', { at: began.toISOString() });
+    standIn.keep(shift);
+    const { context, faults, t, format, open } = await phone(browser, standIn, view, { start, seed: { [PUNCHES]: [shift] } });
+    let page;
+    try {
+      await open();
+      await context.pages().at(-1).evaluate(() => navigator.serviceWorker.ready);
+      await context.pages().at(-1).waitForFunction(() => navigator.serviceWorker.controller !== null);
+      await context.pages().at(-1).close();
+      page = await context.newPage();
+      await page.goto(APP);
+      await context.setOffline(true);
+      await page.getByRole('button', { name: t('app.workOffline', { name: 'Sample Tech' }), exact: true }).tap();
+      await page.locator('.timecard-in').waitFor();
+      await page.waitForTimeout(SETTLE_MS + 300);
+      await page.getByRole('navigation').getByRole('button', { name: t('nav.log'), exact: true }).tap();
+      const date = page.locator('input[type=date]');
+      await date.waitFor();
+      assert.equal(await date.inputValue(), dayKey(began), `${view.label}: the log has the day the shift began`);
+      await page.locator('.message-warn', { hasText: t('log.notToday', { date: format.day(began.toISOString()) }) }).first().waitFor();
+      await page.getByRole('navigation').getByRole('button', { name: t('nav.clock'), exact: true }).tap();
+      await tapTwice(page, t('clock.stop'), t('home.tapAgainOut'));
+      await page.locator('.face-out').waitFor();
+      await page.getByRole('navigation').getByRole('button', { name: t('nav.log'), exact: true }).tap();
+      await date.waitFor();
+      assert.equal(await date.inputValue(), dayKey(began), `${view.label}: also just after the clock-out`);
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await page?.screenshot({ path: join(SHOTS, `${view.label}-hiddenNight-stopped-here.png`) }).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
+    }
+  },
+
+  // 8c. A full phone holds a punch only in the open app, and the worker looks at the office's answers. The screen does not
+  // break, so the punch is still there and goes when the signal is back.
+  fullAnswers: async (browser, standIn, view) => {
+    const when = new Date(Date.now() - 2 * HOUR).toISOString();
+    const asked = {
+      id: 'r-1', writtenAt: when, lang: view.lang, state: 'stored', tries: 1, lastTryAt: when, sentAt: when, officeId: 'request-1', officeTime: null, problem: null,
+      form: { kind: 'material', category: 'wire', urgency: 'today', job: null, qty: 1, text: 'Sample words.', needsDecision: false, photos: [], voice: [] },
+      answer: { progress: 'done', reply: 'Sample answer.', by: 'Sample Office', decision: null, at: when },
+    };
+    const { context, faults, t, open, tab, button, shot } = await phone(browser, standIn, view, { seed: { [`phoenix-requests:${PERSON}`]: [asked] } });
+    try {
+      await open();
+      const page = context.pages().at(-1);
+      await page.evaluate(fillPhone);
+      await context.setOffline(true);
+      await tab('nav.clock', 'clock.title');
+      await page.getByLabel(t('job.type')).fill('TEST-1001');
+      await button(t('clock.start')).tap();
+      await page.locator('.sync-unkept').waitFor();
+      await tab('nav.home');
+      await page.locator('.tile', { hasText: t('tile.need') }).tap();
+      await page.getByText('Sample answer.').first().waitFor();
+      await tab('nav.home');
+      await page.locator('.timecard-unsaved').waitFor();
+      await context.setOffline(false);
+      await page.locator('.timecard-in').waitFor({ timeout: 40_000 });
+      assert.deepEqual(standIn.state.writes.filter((write) => write.path === '/v1/timeclock').map(({ sent }) => sent.reason), ['shift_start'], `${view.label}: the punch reached the office`);
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await shot(`${view.label}-fullAnswers-stopped-here`).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
+    }
+  },
+
   // 9. Today and Clock with what only the office knows, on a Wednesday afternoon: hours from another phone make the log the
   // one red button, last week shows last week's punches and no others, and a doubt only the office has is named.
   office: async (browser, standIn, view) => {
