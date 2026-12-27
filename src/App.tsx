@@ -272,7 +272,7 @@ const Workday: React.FC<WorkdayProps> = ({ person, visit, auth, online, display 
           requests={field.requests}
           form={draft.form}
           onSignOut={() => void auth.signOut()}
-          onClose={() => setSettings(false)}
+          onClose={() => { field.uncover(); setSettings(false); }}
         />
       )}
     </>

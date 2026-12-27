@@ -11,11 +11,12 @@ import OlderRecords from '../components/OlderRecords';
 import StatusWords from '../components/StatusWords';
 import { Button, Card, HandIn, HandInPunches, LookBadge, ReadProblem, Reads, StateBadge } from '../components/ui';
 import { jobName } from '../field/job.ts';
+import { logDay } from '../field/log.ts';
 import { lateForToday } from '../field/late.ts';
 import { shownHours } from '../field/officehours.ts';
 import { unreadAnswers } from '../field/requests.ts';
 import type { RequestRoute } from '../field/requests.ts';
-import { beganEarlier, breakNeedsAnswer, looksBetween, looksForgotten, notTakenYet } from '../field/timeclock.ts';
+import { beganEarlier, breakNeedsAnswer, looksBetween, looksForgotten, notTakenYet, openFrom } from '../field/timeclock.ts';
 import type { JobRef } from '../field/types.ts';
 import { dayKey, dayStart, weekStart } from '../field/worktime.ts';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -89,13 +90,15 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
   const officeElsewhere = shown.elsewhere(weekStart(now), dayStart(now, 1));
   const todayLooks = looksBetween(worked, dayStart(now), dayStart(now, 1)) > 0;
   const weekLooks = looksBetween(worked, weekStart(now), dayStart(now, 1)) > 0;
-  const today = field.logs.filter((log) => log.form.date === dayKey(now)).at(-1);
+  const logDate = logDay(field.punches, state, now, field.listed);
+  const today = field.logs.filter((log) => log.form.date === logDate).at(-1);
   const mine = goalsFor(goals, dayKey(now));
   const degrees = (value: number | null) => (value === null ? '' : `${Math.round(value)} °F`);
   const answered = field.requests.filter((request) => request.answer).sort((a, b) => b.answer!.at.localeCompare(a.answer!.at));
   const open = field.requests.filter((request) => request.answer?.progress !== 'done');
   const unread = unreadAnswers(field.requests, answersRead);
   const oldBreak = breakNeedsAnswer(state, now);
+  const from = openFrom(state, now);
   const unsaved = notSaved(field);
   // One red button at a time. After the clock-out the log comes next, and a second clock-in would be a slip.
   const logNext = state.status === 'out' && !today && (todayHours > 0 || worked.some((stretch) => stretch.punchedTo >= dayStart(now)));
@@ -123,13 +126,13 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         <p className="date">{format.day(now)}</p>
       </header>
 
-      <section className={`timecard timecard-${unsaved ? 'unsaved' : state.status}${field.settling ? ' settling' : ''}`} aria-label={t('home.clock')} onClickCapture={held}>
+      <section className={`timecard timecard-${unsaved ? 'unsaved' : state.status}${field.settling ? ' settling' : ''}`} aria-label={t('home.clock')} {...held}>
         <div className="timecard-top">
           <div className="timecard-state">
             <StatusWords card word={unsaved ? 'clock.notSaved' : STATUS_TEXT[state.status]} />
             <p className="timecard-job">{unsaved ? `${t(REASON_TEXT[unsaved.reason])}: ${format.dayTime(unsaved.at)}` : state.job ? jobName(state.job) : '\u00a0'}</p>
-            <p className="timecard-since">{!unsaved && state.since && state.status !== 'out'
-              ? t('clock.since', { time: oldBreak || looksForgotten(state, now) || beganEarlier(state, now) ? format.dayTime(state.since) : format.time(state.since) }) : '\u00a0'}</p>
+            <p className="timecard-since">{!unsaved && (from ?? state.since) && state.status !== 'out'
+              ? t('clock.since', { time: from ? format.dayTime(from) : oldBreak || looksForgotten(state, now) ? format.dayTime(state.since!) : format.time(state.since!) }) : '\u00a0'}</p>
           </div>
           {signedIn && (
             <div className="timecard-hours">

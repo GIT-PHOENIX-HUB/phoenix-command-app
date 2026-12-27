@@ -14,7 +14,7 @@ import { cleanJob, jobName } from '../field/job.ts';
 import { lateOnDay } from '../field/late.ts';
 import { officeChanges, officeDoubts, shownHours } from '../field/officehours.ts';
 import type { OfficeChange } from '../field/officehours.ts';
-import { beganEarlier, breakNeedsAnswer, mondayOf, needsLook, notTakenYet, weekDays, weekPunches } from '../field/timeclock.ts';
+import { beganEarlier, breakNeedsAnswer, mondayOf, needsLook, notTakenYet, openFrom, weekDays, weekPunches } from '../field/timeclock.ts';
 import type { ClockAction, ClockState } from '../field/timeclock.ts';
 import type { JobRef, Punch } from '../field/types.ts';
 import { dayKey, dayStart } from '../field/worktime.ts';
@@ -34,8 +34,9 @@ export const ClockFace: React.FC<{ state: ClockState; unsaved?: Punch | null }> 
   const { t, format } = useLanguage();
   // Three rows of one height each, so the buttons below never move. A job that does not fit is in full in the list of punches.
   const job = unsaved ? `${t(REASON_TEXT[unsaved.reason])}: ${format.dayTime(unsaved.at)}` : state.job ? jobName(state.job) : '';
-  const since = !unsaved && state.since && state.status !== 'out'
-    ? t('clock.since', { time: breakNeedsAnswer(state, new Date()) || beganEarlier(state, new Date()) ? format.dayTime(state.since) : format.time(state.since) }) : '';
+  const from = openFrom(state, new Date());
+  const since = !unsaved && (from ?? state.since) && state.status !== 'out'
+    ? t('clock.since', { time: from ? format.dayTime(from) : breakNeedsAnswer(state, new Date()) ? format.dayTime(state.since!) : format.time(state.since!) }) : '';
   return (
     <div className={`face face-${unsaved ? 'unsaved' : state.status}`}>
       <StatusWords word={unsaved ? 'clock.notSaved' : STATUS_TEXT[state.status]} />
@@ -201,7 +202,7 @@ const ClockScreen: React.FC<ClockScreenProps> = ({ field, way, schedule, schedul
   return (
     <div className="screen">
       <h1>{t('clock.title')}</h1>
-      <div className="columns" onClickCapture={held}>
+      <div className="columns" {...held}>
         <Card className={`clock-card${field.settling ? ' settling' : ''}`}>
           <ClockFace state={state} unsaved={notSaved(field)} />
 

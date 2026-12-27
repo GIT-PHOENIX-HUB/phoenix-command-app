@@ -13,6 +13,7 @@ import { dayStart } from '../../src/field/worktime.ts';
 import { translate } from '../../src/i18n/text.ts';
 import { JOB_A, punch } from '../helpers.js';
 import { tapTwice } from './review.js';
+import { patient } from './patient.js';
 
 const { PLAYWRIGHT, APP, GATEWAY, DATA, SHOTS } = process.env;
 const { chromium } = (await import(pathToFileURL(join(PLAYWRIGHT, 'index.js')).href)).default;
@@ -325,7 +326,7 @@ async function walk(browser, lang, workersFrom) {
   console.log(`ok: a punch that was sent late, and the button for a missing one, ${lang}`);
 }
 
-const browser = await chromium.launch();
+const browser = patient(await chromium.launch());
 try {
   await Promise.all([walk(browser, 'en', 24), walk(browser, 'es', 31)]);
 } finally {

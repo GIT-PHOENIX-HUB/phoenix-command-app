@@ -1,7 +1,7 @@
 /** The daily log form: its empty state and what it still needs. */
 import type { PunchAtOffice } from '../api/contracts.ts';
 import { officeStretches } from './officehours.ts';
-import { isNote, stretches } from './timeclock.ts';
+import { counted, isNote, stretches } from './timeclock.ts';
 import type { ClockState } from './timeclock.ts';
 import { dayFromKey, dayKey, dayStart } from './worktime.ts';
 import type { JobRef, LogForm, LogRecord, Punch } from './types.ts';
@@ -36,7 +36,7 @@ export function isStarted(form: LogForm): boolean {
 
 /**
  * The worker picks the date or the job, or takes it out. The job that is there already is not a pick. One picked on a
- * log of another day than `today` is a job for that day, so the date is the worker's too.
+ * log of another day than `today`, the day the app would fill in, is a job for that day, so the date is the worker's too.
  */
 export function pick<K extends 'date' | 'job'>(form: LogForm, key: K, value: LogForm[K], today = form.date): LogForm {
   const next = { ...form, [key]: value };
@@ -45,7 +45,7 @@ export function pick<K extends 'date' | 'job'>(form: LogForm, key: K, value: Log
 }
 
 /**
- * A log nobody has started is about today and the job of today, whatever day it
+ * A log nobody has started is about `date`, the day `logDay` gives, and the job of that day, whatever day it
  * was opened on first. A date picked by hand stays. A job picked by hand stays
  * as long as the date does. A started log is the worker's and comes back as it is.
  * `open`: the worker has it on the screen, so its day does not turn under their eyes.
@@ -59,12 +59,36 @@ export function renewed(form: LogForm, date: string, job: JobRef | null, open = 
   return form.date === next.date && (form.job?.id ?? null) === (next.job?.id ?? null) ? form : next;
 }
 
-/** The job a new log is about: the one being worked on, or the one the worker clocked out of today. */
+const HOUR_MS = 3_600_000;
+/** A shift that ended less than this long ago is still the one the worker writes a log about. */
+export const JUST_ENDED_MS = 4 * HOUR_MS;
+/** A shift that has run for a whole day is a forgotten clock-out, and its day is over. */
+const WHOLE_DAY_MS = 24 * HOUR_MS;
+
+/**
+ * The day a log nobody has started is about: today, or after midnight the day the shift began, while that shift runs and
+ * for a while after it ended. A shift from another phone is known from the office's list, or from what the office says of
+ * the clock.
+ */
+export function logDay(punches: Punch[], state: Pick<ClockState, 'status' | 'since'>, now: Date, listed: PunchAtOffice[] | null = null): string {
+  const today = dayKey(now);
+  const known = new Set(listed?.map(({ id }) => id));
+  // "Done for the day" on a break ends the shift where the break began, and never goes to the office.
+  const own = counted(punches).filter(({ id, state: at }) => at !== 'local' && !known.has(id));
+  const all = [...(listed ?? []).filter((punch) => !punch.void && !punch.beside), ...own]
+    .sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
+  const began = Date.parse(all.filter(({ reason }) => reason === 'shift_start').at(-1)?.at ?? state.since ?? '');
+  const last = all.at(-1);
+  const sinceEnd = last?.action === 'out' ? now.getTime() - Date.parse(last.at) : state.status === 'out' ? Infinity : 0;
+  return now.getTime() - began < WHOLE_DAY_MS && sinceEnd < JUST_ENDED_MS && began <= now.getTime() ? dayKey(new Date(began)) : today;
+}
+
+/** The job a new log is about: the one being worked on, or the one the worker clocked out of today or a moment ago. */
 export function jobToday(punches: Punch[], state: { job: JobRef | null }, now: Date): JobRef | null {
   if (state.job) return state.job;
   const last = punches.filter((punch) => !isNote(punch)).at(-1);
   if (!last?.job || last.claim === 'not_mine') return null;
-  return dayKey(new Date(last.at)) === dayKey(now) ? last.job : null;
+  return dayKey(new Date(last.at)) === dayKey(now) || now.getTime() - Date.parse(last.at) < JUST_ENDED_MS ? last.job : null;
 }
 
 /**

@@ -3,6 +3,9 @@
  * themselves (the office's word arrives, a punch is refused, a break grows
  * old), a press in the next moment was aimed at what stood there before. So
  * for a short time no press is taken, and the screen says so.
+ *
+ * The same after a press that was meant for something else and brought the clock's buttons under the finger: the
+ * second tap of two was aimed at what stood there before.
  */
 
 import { DOUBLE_TAP_MS } from './timeclock.ts';
@@ -20,6 +23,8 @@ export interface Steady {
   own(slot: string, key: string): void;
   /** The worker's press made a punch. */
   punched(now: number): void;
+  /** What lay under the finger went away or became another screen, so the clock's buttons may lie there now. */
+  uncovered(now: number): void;
   /** The place is gone from the screen. Its next look is a first one. */
   forget(slot: string): void;
   /** Whether a press at `now` may be taken. */
@@ -46,6 +51,9 @@ export function steady(): Steady {
     },
     punched(now) {
       punchedAt = now;
+    },
+    uncovered(now) {
+      movedAt = now;
     },
     forget(slot) {
       keys.delete(slot);

@@ -12,6 +12,7 @@ import { createGatewayClient } from '../../src/api/client.ts';
 import { dayKey } from '../../src/field/worktime.ts';
 import { translate } from '../../src/i18n/text.ts';
 import { JOB_A, punch } from '../helpers.js';
+import { patient } from './patient.js';
 
 const { PLAYWRIGHT, APP, GATEWAY, DATA, SHOTS } = process.env;
 const { chromium } = (await import(pathToFileURL(join(PLAYWRIGHT, 'index.js')).href)).default;
@@ -227,7 +228,7 @@ async function walk(browser, lang, workersFrom) {
   console.log(`ok: the third review's fixes on the screen, ${lang}`);
 }
 
-const browser = await chromium.launch();
+const browser = patient(await chromium.launch());
 try {
   await walk(browser, 'en', 30);
   await walk(browser, 'es', 35);

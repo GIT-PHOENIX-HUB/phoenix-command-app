@@ -14,6 +14,7 @@ import { dayStart, weekStart } from '../../src/field/worktime.ts';
 import { formatter, translate } from '../../src/i18n/text.ts';
 import { JOB_A, punch } from '../helpers.js';
 import { testPerson } from './identity.js';
+import { patient } from './patient.js';
 
 const { PLAYWRIGHT, APP, GATEWAY, DATA, SHOTS } = process.env;
 const SLOW = Number(process.env.SLOW) || 0;
@@ -260,7 +261,7 @@ async function walk(browser, lang, workersFrom) {
   console.log(`ok: the phone says what the office says, ${lang}`);
 }
 
-const browser = await chromium.launch();
+const browser = patient(await chromium.launch());
 try {
   await Promise.all([walk(browser, 'en', 4), walk(browser, 'es', 16)]);
 } finally {

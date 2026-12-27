@@ -31,6 +31,8 @@ export interface ClockState {
   inId: string | null;
   /** This is what the office has, and this phone's own punches do not say it. */
   elsewhere?: boolean;
+  /** Without a sign-in `since` is not told. This is the one moment that is, for `openFrom`. */
+  openSince?: string | null;
   /** With `elsewhere`: what this phone's own punches said instead. */
   disagrees?: ClockState['status'];
 }
@@ -257,6 +259,12 @@ export const LONG_MS = FORGOTTEN_AFTER_HOURS * 3_600_000;
  */
 export function beganEarlier(state: ClockState, now: Date): boolean {
   return state.status === 'in' && state.since !== null && dayKey(new Date(state.since)) < dayKey(now);
+}
+
+/** Since when a worker still clocked in from an earlier day is on the clock, also where nobody signed in. Null on any other day. */
+export function openFrom(state: ClockState, now: Date): string | null {
+  const since = state.since ?? state.openSince ?? null;
+  return beganEarlier({ ...state, since }, now) ? since : null;
 }
 
 /** Shifts this phone left open for the office by starting a new one, oldest first. One the office refused left nothing. */

@@ -4,6 +4,8 @@
 // picked by hand stays, a job picked by hand ends with its day, a job that was not clocked that day, on this phone or any
 // other, is said in red, and midnight changes nothing on an open log. A full phone says how many punches it lost, also
 // while another punch waits, and its red bar covers none of the clock's buttons.
+// A night shift's log keeps its day, a phone opened the next morning without a signal says since when it has the worker
+// clocked in, what only the office knows is shown in its own week, and no word is split.
 // In English and Spanish, 360 and 390 pixels wide, with normal text and both kinds of large text.
 //
 //   node tests/browser/day-fixes.js                                  all of them
@@ -27,6 +29,7 @@ import { punch } from '../helpers.js';
 import { testPerson } from './identity.js';
 import { tapTwice } from './review.js';
 import { STAND_IN_WORKER, createStandIn } from './stand-in-gateway.js';
+import { patient } from './patient.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const require = createRequire(import.meta.url);
@@ -42,6 +45,7 @@ const SLOW_MS = Number(process.env.SLOW_MS) || 0;
 const LARGE = { normal: '', large: 'html { -webkit-text-size-adjust: 130% !important; }', iphone: 'html { font-size: 22px !important; }' };
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const MINUTE = 60_000;
 /** Longer than the guard against clocking in and straight out again. */
 const REST_MS = 3_200;
 const PERSON = testPerson(STAND_IN_WORKER).id;
@@ -697,7 +701,7 @@ const PARTS = {
       await shot(`${view.label}-full-lost`);
       await tab('nav.clock', 'clock.title');
       await line('lost', t('count.punchOne', { count: 1 }));
-      await button(t('way.lostTold')).tap();
+      await tapTwice(page, t('way.lostTold'), t('way.lostAgain'));
       await line('atOffice');
       await page.goto(APP);
       await ready(page);
@@ -803,7 +807,7 @@ const PARTS = {
       await context.setOffline(false);
       await page.locator('.sync-way', { hasText: t('way.noSignal', { what: t('count.punchOne', { count: 1 }) }) }).waitFor({ state: 'detached' });
       await line('lost', all);
-      await button(t('way.lostTold')).tap();
+      await tapTwice(page, t('way.lostTold'), t('way.lostAgain'));
       await page.locator('.sync-lost').waitFor({ state: 'detached' });
       assert.deepEqual(faults, []);
     } catch (error) {
@@ -1013,6 +1017,239 @@ const PARTS = {
       await context.close();
     }
   },
+
+  // 7. A night shift: a log nobody wrote keeps the day the shift began, over midnight and for four hours after the clock-out,
+  // with the red line that its date is not today. Then the log is about the new day.
+  night: async (browser, standIn, view) => {
+    const start = dayStart(new Date()).getTime() + 17 * HOUR;
+    standIn.state.clockOff = start - Date.now();
+    const [first, second] = [0, 1].map((more) => dayKey(new Date(start + more * DAY)));
+    const { context, faults, t, format, open, tab, button, later, line, shot } = await phone(browser, standIn, view, { start });
+    let page;
+    const shows = async (day, onJob, when) => {
+      await page.waitForFunction(([wantDay, wantJob]) => document.querySelector('input[type=date]')?.value === wantDay
+        && document.querySelector('.job-picker input')?.value === wantJob, [day, onJob], { timeout: 4_000 }).catch(() => undefined);
+      await page.waitForTimeout(200);
+      assert.deepEqual([await page.locator('input[type=date]').inputValue(), await page.getByLabel(t('job.type')).inputValue()], [day, onJob], `${view.label}: ${when}`);
+    };
+    const red = async (times, when) => {
+      const words = page.locator('.message-warn', { hasText: t('log.notToday', { date: format.day(new Date(`${first}T18:00:00Z`).toISOString()) }) });
+      if (times > 0) await words.first().waitFor();
+      assert.equal(await words.count(), times, `${view.label}: ${when}`);
+    };
+    const away = async () => { await tab('nav.clock', 'clock.title'); await tab('nav.log', 'log.title'); };
+    try {
+      await open();
+      page = context.pages().at(-1);
+      await tab('nav.clock', 'clock.title');
+      await page.getByLabel(t('job.type')).fill('TEST-1001');
+      await button(t('clock.start')).tap();
+      await page.locator('.face-in').waitFor();
+      await line('atOffice');
+      await tab('nav.log', 'log.title');
+      await shows(first, 'TEST-1001', 'at five in the afternoon');
+      await red(0, 'nothing to say yet');
+      await later(8 * HOUR);
+      await red(2, 'at one in the morning, on the open screen');
+      await away();
+      await shows(first, 'TEST-1001', 'at one in the morning, opened again');
+      await red(2, 'and the red line says so');
+      await shot(`${view.label}-night-log`);
+      await tab('nav.clock', 'clock.title');
+      await tapTwice(page, t('clock.stop'), t('home.tapAgainOut'));
+      await page.locator('.face-out').waitFor();
+      await line('atOffice');
+      await tab('nav.log', 'log.title');
+      await shows(first, 'TEST-1001', 'just after the clock-out');
+      await later(3 * HOUR);
+      await away();
+      await shows(first, 'TEST-1001', 'three hours after the clock-out');
+      // Written, it goes out for that day, and Today does not ask for it again.
+      await page.getByLabel(t('log.work'), { exact: true }).fill('Sample words about the night.');
+      await page.getByLabel(t('log.hours'), { exact: true }).fill('8');
+      await page.getByLabel(t('log.techSign')).check();
+      await button(t('log.send')).tap();
+      await page.locator('.message .badge-stored').waitFor({ timeout: 10_000 + 40 * SLOW_MS });
+      assert.deepEqual(standIn.state.writes.filter((write) => write.path === '/v1/dailylog').map(({ sent }) => [sent.log_date, sent.job_id]), [[first, 'TEST-1001']]);
+      await shows(first, '', 'the next log of the same night');
+      await tab('nav.home');
+      await page.getByText(t('tile.logDone')).waitFor();
+      assert.equal(await page.locator('.tile-main').count(), 0, `${view.label}: the log is written, so it is not asked for in red`);
+      await later(1.5 * HOUR);
+      await tab('nav.log', 'log.title');
+      await shows(second, 'TEST-1001', 'more than four hours after the clock-out');
+      await red(0, 'the new day is today');
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await shot(`${view.label}-night-stopped-here`).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
+    }
+  },
+
+  // 8. The next morning, still clocked in, without a signal. Without a sign-in the phone says since when, and that the
+  // office may already know better. It says that too while a signed-in phone cannot ask, and stops once the office answers.
+  morning: async (browser, standIn, view) => {
+    const start = dayStart(new Date()).getTime() + 7 * HOUR;
+    const began = new Date(start - 21 * HOUR).toISOString();
+    standIn.state.clockOff = start - Date.now();
+    const shift = stored('y-1', { at: began });
+    standIn.keep(shift);
+    standIn.state.lastPunch = { action: 'in', punched_at: began, client_id: 'y-1', job_id: shift.job.id };
+    const { context, faults, t, format, open, tab } = await phone(browser, standIn, view, { start, seed: { [PUNCHES]: [shift] } });
+    const mayKnow = (page) => page.getByText(t('clock.officeMayKnow'));
+    const since = t('clock.since', { time: format.dayTime(began) });
+    let page;
+    try {
+      await open();
+      page = context.pages().at(-1);
+      await page.getByText(t('clock.earlier', { time: format.dayTime(began) })).waitFor();
+      assert.equal(await mayKnow(page).count(), 0, `${view.label}: the office was asked, so its word stands`);
+      await context.setOffline(true);
+      await mayKnow(page).waitFor();
+      await tab('nav.clock', 'clock.title');
+      await mayKnow(page).waitFor();
+      await context.setOffline(false);
+      await mayKnow(page).waitFor({ state: 'detached' });
+      await page.evaluate(() => navigator.serviceWorker.ready);
+      await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+      await page.close();
+
+      // The battery died in the night. Nobody can sign in without a signal.
+      page = await context.newPage();
+      await page.goto(APP);
+      await context.setOffline(true);
+      await page.getByRole('button', { name: t('app.workOffline', { name: 'Sample Tech' }), exact: true }).tap();
+      await page.locator('.timecard-in').waitFor();
+      for (const [screen, row] of [[null, '.timecard-since'], ['nav.clock', '.face-since']]) {
+        if (screen) await page.getByRole('navigation').getByRole('button', { name: t(screen), exact: true }).tap();
+        await page.locator(row).waitFor();
+        assert.equal((await page.locator(row).innerText()).trim(), since, `${view.label}: ${row} says since when`);
+        await page.getByText(t('clock.sinceHere', { time: format.dayTime(began) })).waitFor();
+        assert.equal(await mayKnow(page).count(), 1, `${view.label}: and that the office may know better`);
+        assert.equal(await page.getByText(shift.job.title).count(), 0, `${view.label}: the job is not told without a sign-in`);
+        await mayKnow(page).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: join(SHOTS, `${view.label}-morning${row}.png`) });
+      }
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await page?.screenshot({ path: join(SHOTS, `${view.label}-morning-stopped-here.png`) }).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
+    }
+  },
+
+  // 9. Today and Clock with what only the office knows, on a Wednesday afternoon: hours from another phone make the log the
+  // one red button, last week shows last week's punches and no others, and a doubt only the office has is named.
+  office: async (browser, standIn, view) => {
+    const start = dayStart(weekStart(new Date()), 2).getTime() + 15 * HOUR;
+    const at = (day, hour) => new Date(dayStart(weekStart(new Date(start)), day).getTime() + hour * HOUR).toISOString();
+    standIn.state.clockOff = start - Date.now();
+    const shift = (name, day, from, to, flags = []) => [
+      stored(`${name}-in`, { at: at(day, from) }, flags),
+      stored(`${name}-out`, { at: at(day, to), action: 'out', reason: 'shift_end', inId: `${name}-in` }),
+    ];
+    // Last week: a clock-in nobody ended before the next one. This week: one sent late, one the office corrected, and today.
+    for (const each of [stored('open', { at: at(-6, 7) }), ...shift('last', -5, 7, 15), ...shift('late', 0, 7, 15, ['sent_late']), ...shift('moved', 1, 8, 15, ['corrected']), ...shift('today', 2, 7, 14)]) standIn.keep(each);
+    const { context, faults, t, format, open, tab, button, shot } = await phone(browser, standIn, view, { start });
+    try {
+      await open();
+      const page = context.pages().at(-1);
+      await page.waitForFunction(() => document.querySelector('.timecard-number')?.getAttribute('aria-label')?.startsWith('7'));
+      assert.equal(await page.locator('.tile-main').count(), 1, `${view.label}: after a day on another phone the log is the red button`);
+      assert.equal(await page.locator('.timecard .btn-primary').count(), 0, `${view.label}: and the only one`);
+      await shot(`${view.label}-office-today`);
+
+      await tab('nav.clock', 'clock.title');
+      await page.getByText(t('late.lastWeek')).waitFor();
+      const elsewhere = page.locator('.late-elsewhere li');
+      const times = async () => (await elsewhere.locator('strong').allInnerTexts()).sort();
+      assert.deepEqual(await times(), [at(0, 7), at(1, 8)].map((each) => format.dayTime(each)).sort(), `${view.label}: this week's late and corrected punches`);
+      await button(t('clock.lastWeek')).tap();
+      await page.getByRole('heading', { name: t('clock.punchesLast') }).waitFor();
+      assert.deepEqual(await times(), [], `${view.label}: last week shows none of this week's`);
+      assert.equal(await page.locator('.week li.late').count(), 0);
+
+      // The office's words have a line of their own, and the hours stay whole beside the day.
+      const doubted = page.locator('.week li').nth(1);
+      await doubted.getByText(t('office.doubt.open')).waitFor();
+      const shape = await doubted.evaluate((row) => {
+        const box = (element) => element.getBoundingClientRect();
+        const lines = (element) => { const range = document.createRange(); range.selectNodeContents(element); return new Set([...range.getClientRects()].map((each) => Math.round(each.top))).size; };
+        const padding = Number.parseFloat(getComputedStyle(row).paddingLeft) * 2;
+        return { wide: box(row.querySelector('.office-line')).width / (box(row).width - padding), hours: lines(row.querySelector('strong')), day: lines(row.querySelector('span')) };
+      });
+      assert.ok(shape.wide > 0.98, `${view.label}: the office's words have the whole width, not ${Math.round(shape.wide * 100)}%`);
+      assert.deepEqual([shape.hours, shape.day], [1, 1], `${view.label}: the hours and the day are on one line each`);
+      await doubted.scrollIntoViewIfNeeded();
+      await shot(`${view.label}-office-last-week`);
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await shot(`${view.label}-office-stopped-here`).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
+    }
+  },
+
+  // 10. The office refused a punch. The red "hand in these hours" stands there, and the calm one does not stand beside it.
+  handin: async (browser, standIn, view) => {
+    const refused = punch({ id: 'r-1', at: new Date(Date.now() - 20 * MINUTE).toISOString(), state: 'refused', problem: { kind: 'invalid', status: 422, code: 'VALIDATION_ERROR', detail: '', requestId: 'made-up' } });
+    const { context, faults, t, open, tab, shot } = await phone(browser, standIn, view, { seed: { [PUNCHES]: [refused] } });
+    try {
+      // Nothing gets stored, so the calm words would have a reason to be there.
+      await context.route(`${GATEWAY}/v1/timeclock`, (route) => route.fulfill({ status: 500, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' }));
+      await open();
+      const page = context.pages().at(-1);
+      for (const screen of [null, 'nav.clock']) {
+        if (screen) await tab(screen, 'clock.title');
+        await page.locator('.hand-in .message-warn').waitFor();
+        assert.equal(await page.getByText(t('clock.handIn'), { exact: true }).count(), 0, `${view.label}, ${screen ?? 'Today'}: one of the two, and the red one`);
+      }
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await shot(`${view.label}-handin-stopped-here`).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
+    }
+  },
+
+  // 11. The tiles on Today: every word is whole, with a log to finish as well, and nothing is wider than the screen.
+  tiles: async (browser, standIn, view) => {
+    const { context, faults, t, open, tab, shot } = await phone(browser, standIn, view);
+    try {
+      await open();
+      const page = context.pages().at(-1);
+      const split = () => page.evaluate(() => [...document.querySelectorAll('.tile strong, .tile > span')].flatMap((element) => {
+        const words = element.firstChild;
+        return [...words.data.matchAll(/\S+/g)].filter(({ index, 0: word }) => {
+          const range = document.createRange();
+          range.setStart(words, index);
+          range.setEnd(words, index + word.length);
+          return new Set([...range.getClientRects()].map((each) => Math.round(each.top))).size > 1;
+        }).map(([word]) => word);
+      }));
+      const wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      await page.evaluate(() => document.fonts.ready);
+      assert.deepEqual([await split(), await wide()], [[], 0], `${view.label}: no word is split`);
+      await page.locator('.tiles').scrollIntoViewIfNeeded();
+      await shot(`${view.label}-tiles`);
+      await tab('nav.log', 'log.title');
+      await page.getByLabel(t('log.work'), { exact: true }).fill('Sample words.');
+      await tab('nav.home');
+      await page.getByText(t('home.finishLog')).waitFor();
+      assert.deepEqual([await split(), await wide()], [[], 0], `${view.label}: nor with a log to finish`);
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await shot(`${view.label}-tiles-stopped-here`).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
+    }
+  },
 };
 
 await mkdir(SHOTS, { recursive: true });
@@ -1031,7 +1268,7 @@ const only = process.env.ONLY?.split(',');
 const parts = process.env.PARTS?.split(',') ?? Object.keys(PARTS);
 const failed = [];
 let passed = 0;
-const browser = await chromium.launch();
+const browser = patient(await chromium.launch());
 for (let round = 1; round <= REPEAT; round += 1) {
   for (const text of Object.keys(LARGE)) {
     for (const lang of ['en', 'es']) {

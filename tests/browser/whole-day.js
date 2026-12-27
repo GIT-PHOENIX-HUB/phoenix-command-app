@@ -22,6 +22,7 @@ import { punch } from '../helpers.js';
 import { testPerson } from './identity.js';
 import { tapTwice } from './review.js';
 import { STAND_IN_WORKER, createStandIn } from './stand-in-gateway.js';
+import { patient } from './patient.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const require = createRequire(import.meta.url);
@@ -296,7 +297,7 @@ const server = spawn(process.execPath, ['tests/browser/serve.js', BUILD, String(
 await new Promise((ready) => { server.stdout.once('data', ready); });
 const only = process.env.ONLY?.split(',');
 const failed = [];
-const browser = await chromium.launch();
+const browser = patient(await chromium.launch());
 for (const text of Object.keys(LARGE)) {
   for (const lang of ['en', 'es']) {
     for (const width of [360, 390]) {

@@ -55,7 +55,8 @@ test('the job of today is the one being worked on, or the one clocked out of tod
   // 11 at night in Denver is the next day in UTC: the working day decides.
   const late = [punch({ at: '2026-12-17T06:00:00.000Z', action: 'out', reason: 'shift_end', job: JOB_B })];
   assert.deepEqual(jobToday(late, { job: null }, new Date('2026-12-17T06:30:00.000Z')), JOB_B);
-  assert.equal(jobToday(late, { job: null }, new Date('2026-12-17T07:30:00.000Z')), null, 'after midnight in Denver');
+  assert.deepEqual(jobToday(late, { job: null }, new Date('2026-12-17T07:30:00.000Z')), JOB_B, 'just after midnight in Denver the log is still about the shift that ended');
+  assert.equal(jobToday(late, { job: null }, new Date('2026-12-17T10:30:00.000Z')), null, 'and hours later it is not');
   // A note to the office and a punch the worker said was not theirs name no job for the log.
   const note = punch({ id: 'n', at: at(0.5), action: 'out', reason: 'note_missed', look: 'missed', job: JOB_B });
   assert.deepEqual(jobToday([...worked, note], { job: null }, NOW), JOB_A);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { beganEarlier, looksForgotten } from '../field/timeclock.ts';
+import { beganEarlier, looksForgotten, openFrom } from '../field/timeclock.ts';
 import type { ClockState } from '../field/timeclock.ts';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TextKey } from '../i18n/translations.ts';
@@ -31,6 +31,11 @@ const ClockNotes: React.FC<{ field: Field; now: Date; plain?: boolean }> = ({ fi
   if (state.check) notes.push({ key: 'check', tone: 'warn', text: t('clock.check') });
   if (beganEarlier(state, now)) notes.push({ key: 'earlier', tone: 'warn', text: t('clock.earlier', { time: format.dayTime(state.since!) }) });
   else if (looksForgotten(state, now)) notes.push({ key: 'forgotten', tone: 'warn', text: t('clock.forgotten', { time: format.dayTime(state.since!) }) });
+  const from = openFrom(state, now);
+  if (from && (field.visit !== null || field.officeWord === 'unreached')) {
+    const said = beganEarlier(state, now) ? '' : `${t('clock.sinceHere', { time: format.dayTime(from) })} `;
+    notes.push({ key: 'may-know', tone: 'warn', text: `${said}${t('clock.officeMayKnow')}` });
+  }
   for (const shift of field.leftOpen) {
     notes.push({ key: `open-${shift.at}`, tone: 'warn', text: t('clock.leftOpen', { time: format.dayTime(shift.at) }) });
   }

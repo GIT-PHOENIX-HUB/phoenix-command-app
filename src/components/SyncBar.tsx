@@ -7,6 +7,7 @@ import type { LogForm } from '../field/types.ts';
 import { isStarted } from '../field/log.ts';
 import { ANSWER_MS } from '../field/steady.ts';
 import type { Field, Notice } from '../state/useField.ts';
+import ConfirmButton from './ConfirmButton';
 import { Button, CopyButton, ProblemDetail, STATE_TEXT, problemKey } from './ui';
 
 const NOTICE_TEXT: Record<Notice, TextKey> = {
@@ -65,7 +66,7 @@ export const PressAnswer: React.FC<{ field: Field }> = ({ field: { said, clearNo
  * `way`: the screens with the clock's buttons have it below them, because every row in it comes and goes by itself or
  * changes its height, and nothing above those buttons may. The answer to a press is not in it: see `PressAnswer`.
  * `lost`: what a full phone lost is said above those buttons, because no other record of those hours may be left. It is
- * there when the app opens and goes with the worker's own word, after which no press is taken for a moment.
+ * there when the app opens and goes with the worker's own word, asked for twice, after which no press is taken for a moment.
  */
 export type SyncPart = 'all' | 'way' | 'lost';
 
@@ -106,7 +107,7 @@ const SyncBar: React.FC<{
           ].join('\n')}
         </p>
       </div>
-      <Button look="dark" onClick={field.toldOffice}>{t('way.lostTold')}</Button>
+      <ConfirmButton look="dark" steady again={t('way.lostAgain')} onConfirm={field.toldOffice}>{t('way.lostTold')}</ConfirmButton>
     </div>
   );
   if (part === 'lost') return lostRow && <div className="sync sync-tall" aria-live="polite">{lostRow}</div>;

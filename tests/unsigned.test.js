@@ -16,9 +16,9 @@ const press = (punches, action, time, job = null) => [
   ...punches, { ...punchFor(punches, { action, now: new Date(time), job, newId: counter(`${action}`) }), unsigned: 'visit-2' },
 ];
 
-test('without a sign-in only whether the worker is clocked in is shown', () => {
+test('without a sign-in only whether the worker is clocked in is shown, and since when for the next morning', () => {
   assert.deepEqual(shownPunches(earlier, 'visit-2'), []);
-  assert.deepEqual(shownState(earlier, 'visit-2'), { status: 'in', job: null, since: null, check: false, inId: null });
+  assert.deepEqual(shownState(earlier, 'visit-2'), { status: 'in', job: null, since: null, check: false, inId: null, openSince: '2026-12-15T18:30:00.000Z' });
   assert.deepEqual(shownLogs([logRecord(), logRecord({ id: 'log-2', unsigned: 'visit-1' })], 'visit-2'), []);
 });
 

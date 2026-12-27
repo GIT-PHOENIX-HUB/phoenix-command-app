@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { patient } from './patient.js';
 
 const { PLAYWRIGHT, APP, GATEWAY, DATA, SHOTS } = process.env;
 const { chromium } = (await import(pathToFileURL(join(PLAYWRIGHT, 'index.js')).href)).default;
@@ -72,7 +73,7 @@ const NOT_YET = /^\/v1\/(me|learn|weather|office|requests|improvements)(\/|$)/;
 const results = [];
 let current;
 const only = process.env.ONLY?.split(',');
-const browser = await chromium.launch();
+const browser = patient(await chromium.launch());
 
 try {
 for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
@@ -382,6 +383,7 @@ for (const view of VIEWS.filter((each) => !only || only.includes(each.name))) {
       }
     }
   });
+  await page.locator('.settling').waitFor({ state: 'detached' });
   const fullAt = Date.now();
   await clockOut();
   // There is a signal, so the punch the phone could not keep goes straight to the office.

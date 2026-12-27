@@ -174,6 +174,7 @@ main { display: block; }
 .photo-count { font-weight: 500; }
 .sync-unkept, .sync-lost { flex-wrap: wrap; }
 .sync-unkept > div:first-child, .sync-lost > div:first-child { flex: 1 1 100%; }
+.sync-lost .btn { max-width: 100%; }
 .job-missing:focus { outline: none; }
 .unkept-list { white-space: pre-line; overflow-wrap: anywhere; }
 
@@ -199,6 +200,9 @@ main { display: block; }
 .btn-lines small { font: 600 .9375rem/1.2 system-ui, sans-serif; letter-spacing: 0; text-transform: none; opacity: .95; overflow-wrap: anywhere; }
 .btn-start small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .pair .btn-big { font-size: 1.25rem; padding: .4rem .5rem; gap: .4rem; }
+.same-room { display: grid; grid-template-columns: minmax(0, auto); min-width: 0; }
+.same-room > * { grid-area: 1 / 1; align-self: center; }
+.same-room > [data-word]::before { content: attr(data-word); visibility: hidden; }
 .btn.armed { background: var(--gold-line); border-color: var(--black); color: #111; }
 .btn-primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 .btn-dark { background: var(--black); border-color: var(--black); color: #fff; }
@@ -284,10 +288,12 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .totals div { border-left: 4px solid var(--gold-line); padding-left: .65rem; }
 .totals dt { color: var(--muted); font-size: .9375rem; }
 .totals dd { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.week li { display: flex; justify-content: space-between; align-items: center; min-height: 40px; padding: 0 .65rem; border-radius: 6px; font-variant-numeric: tabular-nums; }
+/* What does not fit beside the day goes under it. */
+.week li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; min-height: 40px; padding: 0 .65rem; border-radius: 6px; font-variant-numeric: tabular-nums; }
 .week li > span:first-child { text-transform: capitalize; }
 .week li .badge { margin: 0 .5rem 0 auto; }
-.week li.late, .week li.differs { flex-wrap: wrap; padding-block: .4rem; }
+.week li:not(.week-total) { padding-block: .4rem; }
+.week li strong { white-space: nowrap; margin-left: auto; }
 .week li .late-line, .week li .office-line { flex: 1 1 100%; }
 .week li.today { background: var(--gold-bg); font-weight: 700; }
 .week li.ahead { color: var(--muted); }
@@ -477,13 +483,15 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .timecard-week strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 .timecard-week > span:last-child { flex: 1 1 100%; }
 .timecard .btn-quiet { justify-self: center; }
-.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+/* Two in a row, and one where a word of either is wider than half the screen, as with large text. */
+.tiles { display: flex; flex-wrap: wrap; gap: .75rem; }
 .tile {
+  flex: 1 1 calc(50% - .375rem); min-width: min-content; max-width: 100%;
   position: relative; display: grid; gap: .2rem; align-content: start; justify-items: start; text-align: left;
   min-height: 132px; padding: .9rem; border-radius: 16px; border: 2px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer;
 }
 .tile svg { color: var(--gold); margin-bottom: .35rem; }
-.tile strong { font: 800 1.65rem/1 var(--display); letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere; }
+.tile strong { font: 800 1.65rem/1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
 .tile span { color: var(--muted); font-size: .9375rem; line-height: 1.25; }
 .tile-main { background: var(--brand); border-color: var(--brand); color: #fff; }
 .tile-main svg, .tile-main span { color: #fff; }
@@ -618,7 +626,7 @@ input:focus, textarea:focus { outline: 3px solid var(--gold-line); outline-offse
 .link-shut .link-says { color: var(--red); font-weight: 700; }
 
 @media (min-width: 720px) {
-  .tiles { grid-template-columns: repeat(4, 1fr); }
+  .tile { flex-basis: calc(25% - .5625rem); }
   .pick-grid { grid-template-columns: repeat(3, 1fr); }
   .screen.home, .screen.ask { max-width: 760px; }
   .confirm-buttons, .decide-buttons { grid-auto-flow: column; grid-auto-columns: 1fr; }

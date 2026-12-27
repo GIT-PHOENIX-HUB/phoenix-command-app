@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { createGatewayClient } from '../../src/api/client.ts';
 import { translate } from '../../src/i18n/text.ts';
 import { JOB_A, JOB_B, punch } from '../helpers.js';
+import { patient } from './patient.js';
 
 const { PLAYWRIGHT, APP, GATEWAY, DATA, SHOTS } = process.env;
 const { chromium } = (await import(pathToFileURL(join(PLAYWRIGHT, 'index.js')).href)).default;
@@ -20,7 +21,7 @@ const office = createGatewayClient({ base: GATEWAY });
 const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
 let used = 20; // The live checks and the full walk use the first ones.
 
-const browser = await chromium.launch();
+const browser = patient(await chromium.launch());
 try {
   for (const lang of ['en', 'es']) {
     const t = (key, values) => translate(lang, key, values);

@@ -22,7 +22,8 @@
     "build:test": "vite build --config tests/browser/vite.config.js",
     "test:screens": "node tests/browser/screens.js",
     "test:whole-day": "node tests/browser/whole-day.js",
-    "test:day-fixes": "node tests/browser/day-fixes.js"
+    "test:day-fixes": "node tests/browser/day-fixes.js",
+    "test:double-tap": "node tests/browser/double-tap.js"
   },
   "dependencies": {
     "@azure/msal-browser": "^4.27.0",

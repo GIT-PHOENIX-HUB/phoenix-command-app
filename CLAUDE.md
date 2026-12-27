@@ -19,6 +19,7 @@ npm run verify:production  # checks dist/: security policy, routes, no test data
 npm run test:screens       # every screen in a browser, with made-up data
 npm run test:whole-day     # one working day without a signal, small phones, both languages, large text
 npm run test:day-fixes     # the log's date and job over several days, "Choose a job first.", and when the green line may show
+npm run test:double-tap    # two quick taps on every button of Today, Clock and Log: the second one never punches
 ```
 
 Node 22.18 or newer: the tests import the TypeScript files directly.

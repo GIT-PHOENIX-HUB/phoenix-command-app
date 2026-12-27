@@ -89,12 +89,16 @@ export interface Field {
   officeWord: OfficeWord;
   /** The clock's buttons changed by themselves a moment ago, and no press is taken yet. */
   settling: boolean;
+  /** The worker's tap took away what stood over the clock's buttons, or opened the screen they are on: for a moment no press there is taken. */
+  uncover: () => void;
   /** A screen says what decides its own buttons besides the clock, such as the job a tap on "Clock in" starts. */
   shows: (screen: string, key: string) => void;
   /** That screen is gone. */
   leaves: (screen: string) => void;
   /** Whether a press may be taken now. When not, the worker is told that it was not. */
   taken: () => boolean;
+  /** A press was taken, so the answer to the one before it goes. */
+  pressed: () => void;
   /** Logs and photos that are only on this device, and punches, but not the log being written. */
   onlyHere: number;
   /** Whether the browser agreed never to clear this device's records by itself. Null until it answers. */
@@ -198,6 +202,10 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   }, []);
   useEffect(() => () => clearTimeout(settleTimer.current), []);
   const shows = useCallback((screen: string, key: string) => { if (guard.shown(screen, key, performance.now())) moved(); }, [guard, moved]);
+  const uncover = useCallback(() => {
+    guard.uncovered(performance.now());
+    moved();
+  }, [guard, moved]);
   const leaves = useCallback((screen: string) => guard.forget(screen), [guard]);
 
   const sender = useMemo(() => {
@@ -305,10 +313,10 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
   const taken = useCallback(() => {
     const now = performance.now();
     const may = guard.taken(now);
-    // The answer to a press goes with the next one.
-    setSaid((current) => (may ? (current && !aboutPlace(current) ? null : current) : say(guard.refusal(now))));
+    if (!may) setSaid(say(guard.refusal(now)));
     return may;
   }, [guard]);
+  const pressed = useCallback(() => setSaid((current) => (current && !aboutPlace(current) ? null : current)), []);
 
   const press = useCallback(async (action: ClockAction, job: JobRef | null = null) => {
     if (!taken()) return false;
@@ -369,10 +377,10 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
       setSaid(say('device_full'));
       return;
     }
-    guard.own('clock', buttonsOf(clock.view()));
+    uncover(); // The question stood above the clock's buttons.
     reload();
     await send();
-  }, [clock, guard, logList, reload, send]);
+  }, [clock, uncover, logList, reload, send]);
 
   const sendAgain = useCallback(async (id: string) => {
     const reset = <T extends Sendable>(all: T[]) => all.map((record) => (
@@ -501,6 +509,13 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     const changed = [guard.shown('clock', buttons, now), guard.shown('lost', String(lost.length + more), now)];
     if (changed.includes(true)) moved();
   });
+  // The answer above the menu lies over the buttons. However it goes, the tap that comes next may have been meant for it.
+  const covered = said !== null && !aboutPlace(said);
+  const answered = useRef(false);
+  useLayoutEffect(() => {
+    if (answered.current && !covered) uncover();
+    answered.current = covered;
+  }, [covered, uncover]);
   const toldOffice = () => {
     noteLost(localStorage, id, inAppNow.current);
     redraw();
@@ -534,9 +549,11 @@ export function useField(person: Person, getToken: Auth['getToken'], online: boo
     listed: view.listed,
     listedFrom: view.listedFrom,
     settling,
+    uncover,
     shows,
     leaves,
     taken,
+    pressed,
     officeWord: signedIn && !online ? 'unreached' : view.word,
     onlyHere: onlyHere(leaving(punches, shown, null, mine)) + olderCount(older),
     lasting,

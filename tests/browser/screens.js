@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 
 import { translate } from '../../src/i18n/text.ts';
 import { reviewFixes, tapTwice } from './review.js';
+import { patient } from './patient.js';
 import { rightButton } from './right-button.js';
 import { devMode } from './dev-mode.js';
 import { fontButtons, stillButtons } from './still-buttons.js';
@@ -456,12 +457,13 @@ await run(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), 'bu
 const standIn = createStandIn();
 await standIn.listen(GATEWAY_PORT);
 const server = spawn(process.execPath, [resolve(root, 'tests/browser/serve.js'), BUILD, String(APP_PORT), GATEWAY], { stdio: 'ignore' });
-let browser;
+let launched;
 let failed = false;
 try {
   await reachable(APP);
   // A made-up microphone, so a voice note can be recorded without a person.
-  browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  launched = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const browser = patient(launched);
   let pictures = 0;
   let walks = 0;
   const only = process.env.ONLY?.split(',');
@@ -519,7 +521,7 @@ try {
     console.log('ok: npm run dev shows the office\'s word');
   }
   if (!only || only.includes('press')) {
-    const ran = await rightButton(browser, { app: APP, gateway: GATEWAY, shots: SHOTS, times: only ? Number(process.env.TIMES) || 1 : 1, slow: Number(process.env.SLOW) || 0, steps: process.env.STEPS?.split(',') });
+    const ran = await rightButton(launched, { app: APP, gateway: GATEWAY, shots: SHOTS, times: only ? Number(process.env.TIMES) || 1 : 1, slow: Number(process.env.SLOW) || 0, steps: process.env.STEPS?.split(',') });
     console.log(`ok: ${ran} walks in which the clock changes by itself: the buttons kept their places and no press landed on another one`);
   }
   console.log(`ok: ${walks} walks of ${SCREENS.length} screens, ${pictures} pictures in ${SHOTS}`);
@@ -527,7 +529,7 @@ try {
   failed = true;
   console.error(error);
 } finally {
-  await browser?.close();
+  await launched?.close();
   server.kill();
   await standIn.close();
 }

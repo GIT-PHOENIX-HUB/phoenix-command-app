@@ -22,12 +22,12 @@ export const shownLogs = (logs: LogRecord[], visit: string | null): LogRecord[] 
   visit === null ? logs : logs.filter((log) => log.unsigned === visit)
 );
 
-/** Whether the worker is clocked in is always shown: without it the next punch would be a guess. */
+/** Whether the worker is clocked in is always shown: without it the next punch would be a guess. So is since when, once a night has passed. */
 export function shownState(punches: Punch[], visit: string | null, office: ClockStatus | null = null): ClockState {
   if (visit === null) return clockState(punches, office);
   const state = clockState(punches);
   const last = shownPunches(punches, visit).filter((punch) => !isNote(punch)).at(-1);
-  if (!last || state.check || last.id !== punches.filter((punch) => !isNote(punch)).at(-1)?.id) return { status: state.status, job: null, since: null, check: false, inId: null };
+  if (!last || state.check || last.id !== punches.filter((punch) => !isNote(punch)).at(-1)?.id) return { status: state.status, job: null, since: null, check: false, inId: null, ...(state.status === 'in' ? { openSince: state.since } : {}) };
   return { ...state, job: state.job && last.job };
 }
 
