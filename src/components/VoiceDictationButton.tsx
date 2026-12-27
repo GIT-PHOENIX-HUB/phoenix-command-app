@@ -1,28 +1,24 @@
-import React, { useContext, useEffect } from 'react';
-import { Mic, MicOff } from 'lucide-react';
-import { LanguageContext } from '../i18n/LanguageContext';
+import React, { useEffect } from 'react';
+import { Mic, MicOff, Square } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import { useVoiceDictation } from '../hooks/useVoiceDictation';
 
 interface VoiceDictationButtonProps {
-  /** Receives each final transcript chunk — append to the bound field's state. */
+  /** The field's label, read aloud with the button. */
+  field: string;
+  /** Receives each final transcript chunk, to append to the field. */
   onText: (text: string) => void;
-  /** Locks this microphone while the other field or form submission is active. */
+  /** Locks this microphone while another field or the sending of the form is active. */
   disabled?: boolean;
-  /** Reports the whole recognition lifecycle, including stop/finalization settling. */
+  /** Reports the whole recognition lifecycle, including the settling after Stop. */
   onActiveChange?: (active: boolean) => void;
 }
 
-/**
- * Mic toggle for dictating into a textarea (Shane's ruling: techs can speak
- * their end-of-day log). Renders three honest states: ready, listening
- * (pulsing + live interim preview), unsupported/denied (disabled + reason).
- */
+/** Microphone for one text field: ready, listening, or unavailable with the reason. */
 const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
-  onText,
-  disabled = false,
-  onActiveChange,
+  field, onText, disabled = false, onActiveChange,
 }) => {
-  const { t, lang } = useContext(LanguageContext);
+  const { t, lang } = useLanguage();
   const { supported, active, listening, stopping, interim, error, start, stop } = useVoiceDictation(lang, onText);
 
   useEffect(() => {
@@ -30,68 +26,34 @@ const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
   }, [active, onActiveChange]);
 
   if (!supported) {
-    return (
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'rgba(255,255,255,0.35)' }}>
-        <MicOff size={14} /> {t('log.voiceUnsupported')}
-      </span>
-    );
+    return <p className="help voice-note"><MicOff size={16} aria-hidden="true" /> {t('voice.unsupported')}</p>;
   }
 
-  const denied = error === 'denied';
-  const failed = error !== null && error !== 'denied' && error !== 'no-speech';
-  const controlDisabled = disabled || stopping;
-
+  const locked = disabled || stopping;
   const toggle = () => {
-    if (controlDisabled) return;
-    if (listening) {
-      stop();
-      return;
-    }
-    if (start()) onActiveChange?.(true);
+    if (locked) return;
+    if (listening) stop();
+    else if (start()) onActiveChange?.(true);
   };
+  const failure = error === 'denied' ? t('voice.denied') : error && error !== 'no-speech' ? t('voice.failed') : '';
 
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+    <div className="voice">
       <button
         type="button"
+        className={`btn btn-voice${listening ? ' on' : ''}`}
         onClick={toggle}
-        disabled={controlDisabled}
+        disabled={locked}
         aria-pressed={active}
         aria-busy={stopping}
-        aria-label={stopping ? t('log.voiceFinishing') : listening ? t('log.voiceStop') : t('log.voiceDictate')}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          padding: '6px 12px',
-          fontSize: '12px',
-          fontWeight: 600,
-          color: listening ? '#fff' : 'rgba(255,255,255,0.75)',
-          background: listening ? 'rgba(220,38,38,0.85)' : 'rgba(255,255,255,0.06)',
-          border: listening ? '1px solid rgba(248,113,113,0.9)' : '1px solid rgba(255,255,255,0.18)',
-          borderRadius: '999px',
-          cursor: controlDisabled ? 'not-allowed' : 'pointer',
-          opacity: controlDisabled ? 0.55 : 1,
-          transition: 'all 0.2s ease',
-          animation: listening ? 'phoenixMicPulse 1.2s ease-in-out infinite' : 'none',
-        }}
+        aria-label={listening ? t('voice.stop') : t('voice.startFor', { field })}
       >
-        <Mic size={14} />
-        {stopping ? t('log.voiceFinishing') : listening ? t('log.voiceStop') : t('log.voiceDictate')}
+        {listening ? <Square size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
+        {stopping ? t('voice.finishing') : listening ? t('voice.stop') : t('voice.start')}
       </button>
-      {listening && interim && (
-        <span style={{ fontSize: '11px', fontStyle: 'italic', color: 'rgba(255,255,255,0.45)' }}>
-          {interim}
-        </span>
-      )}
-      {denied && (
-        <span style={{ fontSize: '11px', color: 'rgba(248,113,113,0.9)' }}>{t('log.voiceDenied')}</span>
-      )}
-      {failed && (
-        <span style={{ fontSize: '11px', color: 'rgba(248,113,113,0.9)' }}>{t('log.voiceError')}</span>
-      )}
-      <style>{`@keyframes phoenixMicPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(220,38,38,0.45); } 50% { box-shadow: 0 0 0 7px rgba(220,38,38,0); } }`}</style>
-    </span>
+      {listening && interim && <span className="voice-heard">{interim}</span>}
+      {failure && <span className="voice-failure" role="alert">{failure}</span>}
+    </div>
   );
 };
 

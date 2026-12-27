@@ -6,6 +6,78 @@
 
 --
 
+## Running the app in this repository
+
+The Phoenix Command App is the phone and tablet app for the crew, the office and the owner. Five tabs: Today, Clock, Log, Ask ("I need…" and "Tell the office", each with the office's answer) and More. Under More: chat, files, team, the office inbox, the lead's signature, the owner's brief, what is connected, and the daily lesson, where I stand, job notes, the idea box, a private journal and the office's billing check, in English and Spanish. It talks to the Phoenix gateway.
+
+What works, what is built but not connected, and what is missing is listed feature by feature in `VERIFICATION.md`. What the office's system stores today, route by route, and what it still needs, is in `docs/CONNECTED.md`. Pictures of the screens are in `docs/screenshots/`.
+
+| Do this | Command |
+|---|---|
+| Install | `npm ci` |
+| Work on it, with a gateway on this machine | `npm run dev`, with the settings in `.env` (copy `.env.example`) |
+| Check the types | `npm run typecheck` |
+| Check the code style | `npm run lint` |
+| Run the tests | `npm test` |
+| All three | `npm run check` |
+| Open every screen in a browser, with made-up data | `npm run test:screens` |
+| Walk one working day without a signal, on small phones, in both languages, with large text | `npm run test:whole-day` |
+| Walk the log's date and job over several days, "Choose a job first.", punches a full phone holds or lost, with every clock button in reach, and the cases where the green line may not show | `npm run test:day-fixes` |
+| Tap every button of Today, Clock and Log twice, in every state of the clock, and see that the second tap never punches | `npm run test:double-tap` |
+| Build it | `npm run build`, with the three settings in `.env.example` |
+| Check the build | `npm run verify:production`, with the same settings |
+
+How records are kept, and why:
+
+- A punch or a log is written to the phone first, with its own number and the time it was made. It is sent when there is a signal, oldest first.
+- The app says **Stored by the office** only when the gateway says it stored the record and gives it a number. Until then the record stays on the phone and the app says so.
+- A location is never made up. A punch waits two seconds at most for the phone to say where it is, and not at all once the app leaves the screen. Then it goes to the office with no place, and the office marks it. The phone starts a reading when the app opens, if location is already allowed, so the reading at the punch is usually there at once.
+- The app keeps a little room back, so a full phone can still write down some twenty punches. A punch the phone cannot keep at all goes straight to the office under its own number. The clock then says "Not saved", the app says how far the punch got, and it is kept after all as soon as there is room.
+- When the phone has no button for what the worker did, because another phone has the shift or this one lost it, "A break or a punch is missing" sends the office a note with the time. The note changes no hours. The phone writes such a note itself when it learns that its clock was wrong at a punch the office already has, and when the office will not take a punch.
+- When the office refuses a punch, or fails on it three times, the clock tells the worker to hand in the hours of that day, whatever else is stored.
+- Hours go first. A record the office refuses, or one it has no route for, is passed over and the records behind it still go. Photos and voice notes are sent beside the hours, never in front of them.
+- A punch somebody adds without signing in carries that mark. At the next sign-in the worker is asked "Was this you?". "Yes" goes to the office with the punch. "No" never goes as plain hours: the punch is sent, marked, only to an office that has shown it keeps that mark and holds such a punch. Until then it is held on the phone, shown with the words to tell the office, and counts for nothing. `docs/CONNECTED.md` has the field and the hold.
+- Sign-in always asks for the password. A worker who is signed in gets a new token without being asked again.
+- The hours shown are the office's once the phone has read the office's list of the worker's punches, with the punches the office does not have yet beside them. Where they are not what the punches on the phone come to, the screen says so. When the office cannot be asked, it says that the hours may be out of date.
+- The clock's buttons keep their places while the jobs load, while a punch is sent, when the office's word arrives, when a punch is refused and at midnight: everything that comes and goes by itself stands below them, and what stands above them has one height.
+- When the buttons themselves change without a press (the office has the worker on another phone, a punch is refused, a break grows old), no button there takes a press for one second. The buttons are shown pale, and a press in that second is answered with "nothing was punched".
+- "Every punch is clean" is said only when the office has just been asked about every day counted, and holds or doubts none of the worker's punches, from whichever phone. A day with a doubt names the reason.
+- Clocking out takes two taps with a short pause between them, on Today and on Clock. A double tap does nothing.
+- A daily log needs one signature, the worker's own. A lead signs from the lead's own phone, with the lead's own sign-in; there is no name to type.
+- A request, and a voice note, is kept on the phone first like a punch. The five steps on a request (on this phone, sent, seen, being handled, done) light up only from the office's own answers.
+- Records belong to a worker's tenant id and object id, and are sent only with that worker's sign-in. Records an older app kept under a username are never sent or counted. The Home screen shows that they are there and copies them for the office.
+- Signing out shuts a worker's records on that device until the same worker signs in again, which needs a signal. Whoever opens an app that was only closed can go on as that worker, with the name in view, but sees and adds only new records until that worker signs in.
+- After the office refuses a punch, the clock shows what the office has, and the worker goes on from there. A clock-out after a job switch the office did not take ends the clock-in the office does have, and says a punch is missing.
+- A phone with no punches of its own asks the office whether the worker is clocked in, and shows that when the office answers.
+- A clock-out, a break and a job switch name the clock-in they end (`in_client_id`).
+- A photo is made 2000 pixels on its long side when it is added. Photos go one at a time after the office has stored their log. One the office does not take stays on the phone with the reason. A photo's copy on the phone is removed only after the office said it stored that photo.
+- When the office has no route for requests, Today and the request form say so before anything is written.
+- Days and weeks are Denver days, whatever the phone is set to. When the phone's clock was changed or a punch is missing, the punch stays as it was made and the total says it needs a look.
+- Switching jobs is one record and one request, so the office has both halves or neither.
+- What each request must look like is in `src/api/contracts.ts`. Requests for routes the gateway does not have yet are in `src/api/proposed.ts` and `src/api/proposed-requests.ts`. A screen that asks for one says "Not connected yet" and shows nothing in its place until the gateway answers with a live record.
+- The app ships no lesson of its own. Lessons come only from the office.
+- Goals, job notes and the journal stay on the phone. The journal is encrypted with a passcode only the worker knows. An idea for the idea box is sent without the sign-in and without a name.
+
+Running the app against a real gateway on this machine, with a made-up worker:
+
+The gateway keeps records, so every run needs new data folders. It needs the gateway's own packages and `pyjwt[crypto]` and `pillow`.
+
+1. `python tests/live/serve_gateway.py <copy of python-runtime> .run/open 9351`, and again for `.run/secured 9353 --secured`.
+2. `LIVE_GATEWAY=http://127.0.0.1:9351 LIVE_DATA=.run/open LIVE_GATEWAY_SECURED=http://127.0.0.1:9353 LIVE_DATA_SECURED=.run/secured npm run test:live`
+3. `TEST_API_BASE=http://127.0.0.1:9351 npm run build:test`, then `node tests/browser/serve.js .run/test-app 9352 http://127.0.0.1:9351`
+4. `tests/browser/walk.js` walks every screen. Its first lines list what it needs.
+5. `tests/browser/second-review.js` tries the second review's fixes on the screen. Its first lines list what it needs.
+6. `tests/browser/third-review.js` tries the third review's fixes on the screen, with browser storage that is really full. Its first lines list what it needs.
+7. `tests/browser/office-word.js` tries what the phone says when the office set a punch aside, corrected it or added one, when a shift was left open from another phone, on a second phone that has none of the punches, and where Today, Clock and the daily log show the office's hours. Its first lines list what it needs.
+8. `tests/browser/late-punch.js` tries a punch that was sent late, on the phone it was pressed on and on another one. Its first lines list what it needs.
+9. Whole seeded working days with a bad signal: `python tests/live/serve_gateway.py <copy of python-runtime> .run/days 9361 --workers 1200 --clock`, then `DAYS_GATEWAY=http://127.0.0.1:9361 DAYS_DATA=.run/days npm run test:days`. It prints every seed that breaks the rule at the top of `tests/live/days.js`, and every day on which a phone shows other hours than the office counts.
+
+The headings are set in Barlow Condensed (SIL Open Font License 1.1), bundled with the app from `@fontsource/barlow-condensed`. No font is fetched from outside.
+
+The made-up worker exists only under `tests/`. `npm run verify:production` fails if it ever reaches a production build.
+
+---
+
 ## The Mission
 
 Phoenix Electric is building an AI companion system for every team member. Not a surveillance tool. Not a task manager. A personal AI that knows you, adapts to you, coaches you, and makes your work life better.
@@ -71,7 +143,7 @@ Cloudflare Tunnel (free) punches outbound from the Mac Studio. No ports opened. 
 |------|-------------------|-----------|
 | Technician | Teams Bot (text + voice) | Phoenix Command App (optional) |
 | Foreman | Teams Bot + PCA for job oversight | |
-| Stephanie | Phoenix Command App (full office) | Teams Bot |
+| Office manager | Phoenix Command App (full office) | Teams Bot |
 | Shane | Everything | Claude Code CLI for engineering |
 
 ---
@@ -102,7 +174,7 @@ Cloudflare Tunnel (free) punches outbound from the Mac Studio. No ports opened. 
 - React + TypeScript + Vite + MSAL Auth + PWA
 - Knowledge Builder page (SDK agent, 30 sec cold start)
 - Job progress tracking, billing verification
-- Performance dashboards (Shane/Stephanie)
+- Performance dashboards (Shane/office manager)
 
 ---
 
@@ -399,7 +471,7 @@ This is a critical feature, not a nice-to-have. Design the system to support voi
 - React + TypeScript + Vite + MSAL Auth + PWA
 - Add: Knowledge Builder page
 - Add: Job progress / billing dashboard
-- Add: Performance review data (for Shane/Stephanie)
+- Add: Performance review data (for Shane/office manager)
 
 ### SharePoint (Phoenix Ops)
 - Job drawings (rotated weekly per schedule)

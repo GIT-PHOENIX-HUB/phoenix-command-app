@@ -1,42 +1,43 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { en, es } from './translations';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { formatter, startingLanguage, translate } from './text.ts';
+import type { Format, Lang, TextValues } from './text.ts';
+import type { TextKey } from './translations.ts';
 
-type Lang = 'en' | 'es';
+const STORAGE_KEY = 'phoenix-lang';
 
-const translations: Record<Lang, Record<string, string>> = { en, es };
+export type Translate = (key: TextKey, values?: TextValues) => string;
 
-interface LanguageContextValue {
+interface LanguageValue {
   lang: Lang;
   setLang: (lang: Lang) => void;
-  t: (key: string) => string;
+  t: Translate;
+  format: Format;
 }
 
-export const LanguageContext = createContext<LanguageContextValue>({
-  lang: 'en',
-  setLang: () => {},
-  t: (key: string) => key,
-});
+const LanguageContext = createContext<LanguageValue | null>(null);
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [lang, setLangState] = useState<Lang>(() => {
-    const saved = localStorage.getItem('phoenix-lang');
-    return saved === 'es' ? 'es' : 'en';
-  });
+  const [lang, setLang] = useState<Lang>(() => (
+    startingLanguage(localStorage.getItem(STORAGE_KEY), navigator.languages ?? [navigator.language])
+  ));
 
   useEffect(() => {
-    localStorage.setItem('phoenix-lang', lang);
+    localStorage.setItem(STORAGE_KEY, lang);
+    document.documentElement.lang = lang;
   }, [lang]);
 
-  const setLang = (newLang: Lang) => setLangState(newLang);
+  const value = useMemo<LanguageValue>(() => ({
+    lang,
+    setLang,
+    t: (key, values) => translate(lang, key, values),
+    format: formatter(lang),
+  }), [lang]);
 
-  const t = (key: string): string =>
-    translations[lang][key] ?? translations['en'][key] ?? key;
-
-  return (
-    <LanguageContext.Provider value={{ lang, setLang, t }}>
-      {children}
-    </LanguageContext.Provider>
-  );
+  return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
 };
 
-export const useLanguage = () => useContext(LanguageContext);
+export function useLanguage(): LanguageValue {
+  const value = useContext(LanguageContext);
+  if (!value) throw new Error('useLanguage needs a LanguageProvider');
+  return value;
+}

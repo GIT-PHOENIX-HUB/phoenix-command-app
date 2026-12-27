@@ -14,7 +14,7 @@ A production-ready PWA that:
 - Reads all Azure identifiers from environment variables with no hardcoded fallbacks
 - Passes `tsc --noEmit`, ESLint, and a basic smoke test in CI (GitHub Actions)
 - Includes the Knowledge Builder screen (calls Phoenix Gateway SDK agent)
-- Includes the billing verification / job progress dashboard for Shane and Stephanie
+- Includes the billing verification / job progress dashboard for Shane and the office manager
 - Deploys cleanly to Azure Static Web Apps via CI
 - Has CLAUDE.md in the repo root for agent governance
 
@@ -39,8 +39,8 @@ A production-ready PWA that:
 
 **Medium term (features):**
 - Add `src/screens/KnowledgeBuilderScreen.tsx` — calls the Knowledge Builder SDK agent through the Phoenix Gateway. Surface: trigger button, progress indicator (30-sec cold start), lesson output display with deep-dive prompt capability.
-- Add `src/screens/BillingDashboardScreen.tsx` — job progress vs. billing verification view (for Shane and Stephanie). Pulls daily log data, flags discrepancies between billed quantities and logged quantities.
-- Add `src/screens/PerformanceScreen.tsx` — tech performance data (for Shane/Stephanie view) and personal data view (for the tech themselves). Transparent, no surprises.
+- Add `src/screens/BillingDashboardScreen.tsx` — job progress vs. billing verification view (for Shane and the office manager). Pulls daily log data, flags discrepancies between billed quantities and logged quantities.
+- Add `src/screens/PerformanceScreen.tsx` — tech performance data (for Shane/office-manager view) and personal data view (for the tech themselves). Transparent, no surprises.
 
 **Long term (platform):**
 - Voice input in the ChatWidget — browser `SpeechRecognition` API for hands-free log entry and AI queries.
@@ -48,14 +48,14 @@ A production-ready PWA that:
 - Service Fusion integration surface in the app — job status, customer lookup from PCA directly.
 
 ## Success Criteria
-- [ ] `npm run typecheck` passes with zero errors (real `tsc --noEmit`, not a skip echo)
-- [ ] `npm run lint` passes with zero errors (real ESLint, not a skip echo)
-- [ ] `npm test` executes at least one smoke test and passes
-- [ ] No hardcoded Azure Client ID or Tenant ID in any source file
-- [ ] `src/main.jsx` and `src/App.jsx` deleted (or archived) — `main.tsx` is the sole entry
-- [ ] Knowledge Builder screen exists and calls Phoenix Gateway SDK agent
-- [ ] CLAUDE.md exists in repo root
-- [ ] Deploy to Azure Static Web Apps via GitHub Actions CI pipeline
+- [x] `npm run typecheck` passes with zero errors (real `tsc --noEmit`, not a skip echo)
+- [x] `npm run lint` passes with zero errors (real ESLint, not a skip echo)
+- [x] `npm test` executes at least one smoke test and passes
+- [x] No hardcoded Azure Client ID or Tenant ID in any source file
+- [x] `src/main.jsx` and `src/App.jsx` deleted (or archived) — `main.tsx` is the sole entry
+- [ ] Knowledge Builder screen exists and calls Phoenix Gateway SDK agent — the screen exists (2026-12-25) and asks the gateway; the gateway has no lesson route yet, so it says "not connected"
+- [x] CLAUDE.md exists in repo root
+- [ ] Deploy to Azure Static Web Apps via GitHub Actions CI pipeline — a workflow that checks and builds exists (2026-12-25); it deploys nothing
 
 ## Dependencies & Blockers
 | Dependency | Status | Owner |
