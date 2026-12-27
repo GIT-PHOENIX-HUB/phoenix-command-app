@@ -142,9 +142,12 @@ main { display: block; }
 .sync-way .detail { font-size: .8125rem; }
 .sync-done { background: var(--green-bg); color: var(--green); border-bottom-color: var(--green-line); }
 /* Below the clock's buttons. */
-.sync-below { position: static; display: grid; gap: .5rem; }
+.sync-below { position: static; display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
 .sync-below:empty { display: none; }
 .sync-below .sync-row { border: 2px solid var(--gold-line); border-radius: 10px; }
+/* With large text the button goes under the words. */
+.sync-way, .sync-below .sync-row { flex-wrap: wrap; }
+.sync-way > div, .sync-below .sync-row > :is(div, p) { flex: 1 1 10em; }
 .sync-below .sync-row .btn { max-width: 100%; }
 .sync-below .sync-alert { border-color: var(--red); }
 .sync-below .sync-done { border-color: var(--green-line); }

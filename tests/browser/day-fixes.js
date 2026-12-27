@@ -893,6 +893,38 @@ const PARTS = {
     }
   },
 
+  // 4b3. The office cannot be reached or fails while the phone has a signal, so "Send now" stands beside the words about
+  // what waits, inside the clock's card. Nothing is wider than the screen, on Today, Clock and Log.
+  waits: async (browser, standIn, view) => {
+    const { context, faults, t, open, tab, button, shot } = await phone(browser, standIn, view);
+    try {
+      await context.route(`${GATEWAY}/v1/timeclock`, (route) => route.fulfill({ status: 500, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' }));
+      await open();
+      const page = context.pages().at(-1);
+      await tab('nav.clock', 'clock.title');
+      await page.getByLabel(t('job.type')).fill('TEST-1001');
+      await button(t('clock.start')).tap();
+      for (const [screen, title] of [['nav.clock', 'clock.title'], ['nav.home', null], ['nav.log', 'log.title']]) {
+        await tab(screen, title);
+        await button(t('sync.sendNow')).waitFor();
+        const wide = await page.evaluate(() => {
+          const row = document.querySelector('.sync-way').getBoundingClientRect();
+          const inside = [...document.querySelectorAll('.sync-way *')].every((each) => each.getBoundingClientRect().right <= row.right + 1);
+          return [document.documentElement.scrollWidth - document.documentElement.clientWidth, inside];
+        });
+        assert.deepEqual(wide, [0, true], `${view.label}, ${screen}: nothing is too wide`);
+        await button(t('sync.sendNow')).scrollIntoViewIfNeeded();
+        await shot(`${view.label}-waits-${screen.slice(4)}`);
+      }
+      assert.deepEqual(faults, []);
+    } catch (error) {
+      await shot(`${view.label}-waits-stopped-here`).catch(() => undefined);
+      throw error;
+    } finally {
+      await context.close();
+    }
+  },
+
   // 4c. Records an older app kept under a username are never sent. The green line does not stand over them.
   older: async (browser, standIn, view) => {
     const before = lastWeek();
