@@ -511,7 +511,7 @@ const WALKS = {
         await open('home');
         await page.locator('.confirm-one').nth(1).waitFor();
         await page.waitForTimeout(SETTLE_MS + 500);
-        await button(key).scrollIntoViewIfNeeded();
+        await button(key).evaluate((element) => element.scrollIntoView({ block: 'center' })); // Not under the menu.
         const aimed = await placeOf(button(key));
         await tapAt(aimed);
         await page.waitForTimeout(gap);
@@ -520,7 +520,7 @@ const WALKS = {
         assert.equal(await page.locator('.confirm-one').count(), 1, `${key}, ${gap} ms apart: the second question still waits for an answer`);
         await page.waitForTimeout(SETTLE_MS);
         await button(key).tap();
-        await page.locator('.confirm').waitFor({ state: 'detached' });
+        await page.locator('.confirm-one').waitFor({ state: 'detached' });
         await close();
       }
     }
